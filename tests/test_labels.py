@@ -54,6 +54,13 @@ def test_prop_and_jet_together_is_unsure():
     assert L[NOON + 3] == Label.UNSURE
 
 
+def test_jet_with_untyped_aircraft_near_is_unsure():
+    jet = straight_track(ST1, 1.0, 1500, 70, NOON, 600, cls="JET", icao24="j1")
+    assert lab(jet)[NOON + 4] == Label.OTHER                       # JET alone in core
+    untyped = straight_track(ST1, 6.0, 1500, 60, NOON, 600, cls="UNKNOWN", icao24="u1")
+    assert lab(jet, untyped)[NOON + 4] == Label.UNSURE              # R26: may be a prop
+
+
 def test_per_class_outer_radius():
     assert lab(straight_track(ST1, 8.0, 1500, 70, NOON, 300, cls="JET"))[NOON + 25] == Label.UNSURE
     assert lab(straight_track(ST1, 8.0, 1500, 70, NOON, 300, cls="HELI"))[NOON + 25] == Label.NONE

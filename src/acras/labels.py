@@ -26,6 +26,7 @@ HOUR_S = 3600
 TRACK_LEAD_S = 600  # tracks are loaded from day - 600 s so labels after 00:00 see earlier aircraft
 LABEL_COLS = ["ts", "label", "prop_icao", "nearest_km", "nearest_cls"]
 _OTHER_CORE = (AircraftClass.JET, AircraftClass.HELI)
+_TYPED = tuple(c for c in AircraftClass if c is not AircraftClass.UNKNOWN)
 
 
 class Label(IntEnum):
@@ -144,16 +145,21 @@ def _grid_rows(app: pd.DataFrame, lo: int, n: int, cfg: Config) -> dict[str, np.
     is_prop = (cls == AircraftClass.PROP).to_numpy()
     prop_core = core & is_prop & (a["elevation_deg"].to_numpy(dtype=float) >= cfg.elev_cutoff_deg)
     other_core = core & cls.isin(_OTHER_CORE).to_numpy()
+    untyped = ~cls.isin(_TYPED).to_numpy()  # UNKNOWN (or unmapped): may be a prop
     zone = (slant <= _radius_km(cls, on_ground, cfg)) | prop_core | other_core
     return {
         "idx": a["ts_sound"].to_numpy(dtype=np.int64) - lo, "slant": slant,
         "icao24": a["icao24"].to_numpy(dtype=object), "cls": cls.to_numpy(dtype=object),
-        "prop_core": prop_core, "other_core": other_core, "zone": zone, "prop_zone": zone & is_prop,
+        "prop_core": prop_core, "other_core": other_core, "zone": zone,
+        "blocks_other": zone & (is_prop | untyped),
     }
 
 
 def _base_labels(r: dict[str, np.ndarray], n: int) -> np.ndarray:
-    """Rule 4: PROP / OTHER / NONE / UNSURE per second before margins."""
+    """Rule 4 (with R26): PROP / OTHER / NONE / UNSURE per second before margins.
+
+    OTHER needs no PROP and no untyped aircraft near: OTHER seconds are training negatives.
+    """
     def count(flag: str) -> np.ndarray:
         return np.bincount(r["idx"][r[flag]], minlength=n)
 
@@ -161,7 +167,7 @@ def _base_labels(r: dict[str, np.ndarray], n: int) -> np.ndarray:
     base = np.full(n, Label.UNSURE, dtype=np.int8)
     base[n_zone == 0] = Label.NONE
     base[(count("prop_core") > 0) & (n_zone == 1)] = Label.PROP
-    base[(count("other_core") > 0) & (count("prop_zone") == 0)] = Label.OTHER
+    base[(count("other_core") > 0) & (count("blocks_other") == 0)] = Label.OTHER
     return base
 
 
