@@ -3,6 +3,7 @@
 import argparse
 import logging
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 from acras.config import CFG, Config, api_key
@@ -43,6 +44,9 @@ def _cmd_download_meteo(args: argparse.Namespace, cfg: Config, client: Any = Non
 def _cmd_build_passes(args: argparse.Namespace, cfg: Config) -> int:
     from acras.flights import build_passes, load_tracks, passes_path
 
+    if not (cfg.data_dir() / "raw" / "flights" / "_done.txt").exists():
+        log.error("no flight tracks found: run `acras download-flights` first")
+        return 1
     tracks = load_tracks(cfg, 0, 2**40)
     passes = build_passes(tracks, cfg)
     path = passes_path(cfg)
@@ -52,18 +56,35 @@ def _cmd_build_passes(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _missing_stage(path: Path, stage: str) -> bool:
+    """Log a one-line hint and return True if the stage output `path` does not exist."""
+    if path.exists():
+        return False
+    log.error("%s not found: run `acras %s` first", path.name, stage)
+    return True
+
+
 def _cmd_plan_slots(args: argparse.Namespace, cfg: Config) -> int:
     import pandas as pd
 
     from acras.config import all_study_days, in_outage
-    from acras.download import plan_slots, slots_path
-    from acras.flights import passes_path
+    from acras.download import estimated_gb, plan_slots, planned_hours, slots_path
+    from acras.flights import missing_flight_days, passes_path
 
-    passes = pd.read_parquet(passes_path(cfg))
+    if _missing_stage(passes_path(cfg), "build-passes"):
+        return 1
     days = {
         st: [d for d in all_study_days(cfg) if not in_outage(st, d, cfg)] for st in cfg.stations
     }
-    slots = plan_slots(passes, days, cfg, cfg.seed)
+    missing = missing_flight_days(cfg, {d for ds in days.values() for d in ds})
+    if missing:
+        log.error(
+            "flights are incomplete for %d study day(s): %s; run `acras download-flights` "
+            "(then `acras build-passes`) first",
+            len(missing), ", ".join(d.isoformat() for d in missing),
+        )
+        return 1
+    slots = plan_slots(pd.read_parquet(passes_path(cfg)), days, cfg, cfg.seed)
     df = pd.DataFrame(
         [(s.station, s.start_ts, s.end_ts, s.kind) for s in slots],
         columns=["station", "start_ts", "end_ts", "kind"],
@@ -71,14 +92,17 @@ def _cmd_plan_slots(args: argparse.Namespace, cfg: Config) -> int:
     path = slots_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(path, index=False)
-    log.info("wrote %d slots to %s", len(df), path)
+    hours = ", ".join(f"{k} {h:.1f} h" for k, h in sorted(planned_hours(slots).items()))
+    log.info("wrote %d slots to %s: %s; about %.1f GB", len(df), path, hours, estimated_gb(slots, cfg))
     return 0
 
 
 def _cmd_download_sound(args: argparse.Namespace, cfg: Config, client: Any = None) -> int:
     from acras.api import ApiClient
-    from acras.download import download_slots, load_slots
+    from acras.download import download_slots, load_slots, slots_path
 
+    if _missing_stage(slots_path(cfg), "plan-slots"):
+        return 1
     client = client or ApiClient(api_key())
     n, failed = download_slots(client, load_slots(cfg), cfg)
     log.info("downloaded %d slot(s), %d failed", n, failed)

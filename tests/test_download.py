@@ -5,10 +5,10 @@ from itertools import pairwise
 
 import pandas as pd
 import pytest
-from helpers import FakeSonicClient, ts
+from helpers import FakeSonicClient, mark_flights_done, ts
 
 from acras.api import AuthError
-from acras.config import CFG
+from acras.config import CFG, all_study_days
 from acras.download import (
     SoundSlot,
     download_slots,
@@ -130,6 +130,7 @@ def test_cli_plan_and_download_sound(tmp_cfg):
     path = passes_path(tmp_cfg)
     path.parent.mkdir(parents=True)
     PASSES.assign(start_ts=lambda d: d.start_ts - 5 * 86_400).to_parquet(path, index=False)
+    mark_flights_done(tmp_cfg, all_study_days(tmp_cfg))
     assert _cmd_plan_slots(None, tmp_cfg) == 0 and slots_path(tmp_cfg).exists()
     slots = load_slots(tmp_cfg)[:2]
     assert slots and all(isinstance(s, SoundSlot) for s in slots)
@@ -170,3 +171,56 @@ def test_cli_download_sound_exit_code_on_failure(tmp_cfg):
     ).to_parquet(slots_path(tmp_cfg), index=False)
     assert cli._cmd_download_sound(None, tmp_cfg, client=_FlakySound(0, RuntimeError("x"))) == 1
     assert cli._cmd_download_sound(None, tmp_cfg, client=FakeSonicClient()) == 0
+
+
+def _write_passes(cfg):
+    from acras.flights import passes_path
+
+    path = passes_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    PASSES.to_parquet(path, index=False)
+
+
+def test_plan_slots_refuses_incomplete_flights(tmp_cfg, caplog):
+    from acras.cli import _cmd_plan_slots
+    from acras.download import slots_path
+
+    _write_passes(tmp_cfg)
+    days = all_study_days(tmp_cfg)
+    mark_flights_done(tmp_cfg, days[1:])  # first study day absent
+    assert _cmd_plan_slots(None, tmp_cfg) == 1
+    assert days[0].isoformat() in caplog.text and "download-flights" in caplog.text
+    assert not slots_path(tmp_cfg).exists()
+
+
+def test_plan_slots_refuses_partial_day(tmp_cfg, caplog):
+    from acras.cli import _cmd_plan_slots
+
+    _write_passes(tmp_cfg)
+    days = all_study_days(tmp_cfg)
+    mark_flights_done(tmp_cfg, days)
+    done = tmp_cfg.data_dir() / "raw" / "flights" / "_done.txt"
+    lines = done.read_text().splitlines()
+    done.write_text("\n".join(lines[:-1]) + "\n")  # last hour of the last day missing
+    assert _cmd_plan_slots(None, tmp_cfg) == 1 and max(days).isoformat() in caplog.text
+
+
+def test_stages_out_of_order_exit_1_with_message(tmp_cfg, caplog):
+    from acras.cli import _cmd_download_sound, _cmd_plan_slots
+
+    assert _cmd_plan_slots(None, tmp_cfg) == 1 and "build-passes" in caplog.text
+    caplog.clear()
+    assert _cmd_download_sound(None, tmp_cfg, client=FakeSonicClient()) == 1
+    assert "plan-slots" in caplog.text
+
+
+def test_plan_slots_logs_hours_and_gb(tmp_cfg, caplog):
+    import logging
+
+    from acras.cli import _cmd_plan_slots
+
+    caplog.set_level(logging.INFO)
+    _write_passes(tmp_cfg)
+    mark_flights_done(tmp_cfg, all_study_days(tmp_cfg))
+    assert _cmd_plan_slots(None, tmp_cfg) == 0
+    assert "none" in caplog.text and "GB" in caplog.text

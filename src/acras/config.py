@@ -135,6 +135,7 @@ class Config:
         "2025-10-26T01:00:00Z",
         "2026-10-25T01:00:00Z",
     )
+    mb_per_station_hour: float = 3.2
     seed: int = 0
     cnn_channels: tuple[int, ...] = (16, 32, 64)
     cnn_lr: float = 1e-3

@@ -112,6 +112,19 @@ def plan_slots(
     return result
 
 
+def planned_hours(slots: list[SoundSlot]) -> dict[str, float]:
+    """Total planned sound hours per slot kind."""
+    out: dict[str, float] = {}
+    for s in slots:
+        out[s.kind] = out.get(s.kind, 0.0) + (s.end_ts - s.start_ts) / HOUR_S
+    return out
+
+
+def estimated_gb(slots: list[SoundSlot], cfg: Config) -> float:
+    """Download size estimate from cfg.mb_per_station_hour."""
+    return sum(planned_hours(slots).values()) * cfg.mb_per_station_hour / 1000.0
+
+
 def plan_eval_slots(
     days: list[date], cfg: Config, kind: Literal["eval", "val"] = "eval"
 ) -> list[SoundSlot]:

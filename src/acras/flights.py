@@ -2,8 +2,8 @@
 
 import logging
 import os
-from collections.abc import Iterator
-from datetime import UTC, datetime
+from collections.abc import Iterable, Iterator
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -144,6 +144,17 @@ def download_flights(
         del batch  # raw rows were already freed inside reduce; drop the reduced frame too
         fetched += 1
     return fetched, failed
+
+
+def missing_flight_days(cfg: Config, days: Iterable[date]) -> list[date]:
+    """Days for which not all 24 hours are listed in the flights _done.txt."""
+    done = _read_done(cfg)
+    missing = []
+    for day in sorted(set(days)):
+        start = int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
+        if any(iso(start + h * HOUR_S) not in done for h in range(24)):
+            missing.append(day)
+    return missing
 
 
 def _hour_paths(cfg: Config, start_ts: int, end_ts: int) -> Iterator[Path]:

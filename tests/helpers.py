@@ -336,3 +336,15 @@ def write_quality(cfg, rows: list[dict]) -> None:
     df = pd.DataFrame(rows, columns=list(quality_row("s", datetime(2026, 1, 1)).keys()))
     df["fault"] = df["fault"].astype(object)
     df.to_parquet(path, index=False)
+
+
+def mark_flights_done(cfg, days) -> None:
+    """Write a flights _done.txt listing all 24 hours of each given date."""
+    from acras.api import iso
+
+    path = cfg.data_dir() / "raw" / "flights" / "_done.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    start = {int(datetime(d.year, d.month, d.day, tzinfo=UTC).timestamp()) for d in days}
+    lines = [iso(s + h * 3600) for s in sorted(start) for h in range(24)]
+    with path.open("a") as fh:
+        fh.write("\n".join(lines) + "\n")
