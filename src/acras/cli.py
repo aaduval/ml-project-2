@@ -236,6 +236,18 @@ def _cmd_noise_maps(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _cmd_build_dataset(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.dataset import build_dataset
+    from acras.download import slots_path
+
+    if _missing_stage(slots_path(cfg), "plan-slots"):
+        return 1
+    if _missing_stage(cfg.data_dir() / "interim" / "labels", "label"):
+        return 1
+    build_dataset(cfg)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acras", description="Propeller aircraft detection from ACRAS stations."
@@ -255,6 +267,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("label", help="Label every second of the selected study days from ADS-B.")
     sub.add_parser("calibrate", help="Fit the sound delay and flag inaudible propeller passes.")
     sub.add_parser("noise-maps", help="Build label-cleaning noise maps from NONE seconds.")
+    sub.add_parser("build-dataset", help="Build the training windows per station and week.")
     return parser
 
 
@@ -278,6 +291,7 @@ def main(argv: list[str] | None = None) -> int:
         "label": _cmd_label,
         "calibrate": _cmd_calibrate,
         "noise-maps": _cmd_noise_maps,
+        "build-dataset": _cmd_build_dataset,
     }
     handler = handlers.get(args.command)
     if handler is None:

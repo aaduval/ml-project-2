@@ -479,3 +479,89 @@ def with_changed_tail(block, from_index: int):
     vlf[from_index:] += 7
     return type(block)(block.station, block.t, lf, vlf, block.lf_az, block.lf_el,
                        block.vlf_az, block.vlf_el)
+
+
+def features_with_ramp(n: int = 100, start_ts: int = SYNTH_START, station: str = "ACRAS1-8"):
+    """Features1s of n consecutive seconds; spec[:, 0] == t - start_ts, everything else 0."""
+    from acras.background import N_AZ, N_EL, Features1s
+
+    t = start_ts + np.arange(n, dtype=np.int64)
+    spec = np.zeros((n, 163), dtype=np.float32)
+    spec[:, 0] = t - start_ts
+    return Features1s(
+        station, t, spec, np.zeros((n, N_AZ), np.float32), np.zeros((n, N_EL), np.float32),
+        np.ones(n, dtype=bool),
+    )
+
+
+def drop_seconds(f, offsets):
+    """Copy of Features1s `f` without the seconds at the given row offsets."""
+    keep = np.ones(len(f.t), dtype=bool)
+    keep[list(offsets)] = False
+    return type(f)(f.station, f.t[keep], f.spec[keep], f.az[keep], f.el[keep], f.hum_ok[keep])
+
+
+def labels_from_runs(runs, start_ts: int = SYNTH_START):
+    """Labels frame (ts, label) from consecutive runs [(Label, n_seconds), ...]."""
+    labels = np.concatenate([np.full(n, int(lab), dtype=np.int8) for lab, n in runs])
+    return pd.DataFrame({"ts": start_ts + np.arange(len(labels), dtype=np.int64), "label": labels})
+
+
+def labels_with_prop(n: int = 900, prop: tuple[int, int] = (400, 460), start_ts: int = SYNTH_START):
+    """NONE labels with a PROP block [prop) and CFG.margin_s UNSURE seconds on both sides."""
+    from acras.labels import Label
+
+    m = CFG.margin_s
+    return labels_from_runs(
+        [
+            (Label.NONE, prop[0] - m),
+            (Label.UNSURE, m),
+            (Label.PROP, prop[1] - prop[0]),
+            (Label.UNSURE, m),
+            (Label.NONE, n - prop[1] - m),
+        ],
+        start_ts,
+    )
+
+
+def one_hot_density(az_bin: int, el_bin: int):
+    """Noise density [180, 45] that is 1 in one cell and 0 elsewhere."""
+    d = np.zeros((180, 45), dtype=np.float32)
+    d[az_bin, el_bin] = 1.0
+    return d
+
+
+def windows_with_peak(n: int, az_bin: int, el_bin: int, W: int = CFG.window_s):
+    """WindowArrays whose every second peaks at (az_bin, el_bin); nd zeros."""
+    from acras.dataset import WindowArrays
+
+    az = np.zeros((n, W, 180), dtype=np.float16)
+    el = np.zeros((n, W, 45), dtype=np.float16)
+    az[:, :, az_bin] = 1
+    el[:, :, el_bin] = 1
+    return WindowArrays(np.zeros((n, W, 163), np.float16), az, el, np.zeros((n, W), np.float32))
+
+
+def write_slot(cfg, station: str, day: date, kind: str, n: int = 900) -> None:
+    """Sound, labels and a slots.parquet row for one slot of n seconds from 10:00 UTC of `day`.
+
+    Labels: whole day NONE except a PROP block 300..360 s into the slot.
+    """
+    from acras.download import SoundSlot, load_slots, save_slots, slot_path, slots_path
+    from acras.labels import Label, save_labels
+    from acras.sound import save_sound
+
+    start = int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp()) + 10 * 3600
+    slot = SoundSlot(station, start, start + n, kind)
+    path = slot_path(cfg, slot)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save_sound(synthetic_block(n=n, station=station, start_ts=start), path)
+    day0 = start - 10 * 3600
+    label = np.full(86_400, int(Label.NONE), dtype=np.int8)
+    label[start - day0 + 300 : start - day0 + 360] = int(Label.PROP)
+    save_labels(
+        cfg, station, day,
+        pd.DataFrame({"ts": day0 + np.arange(86_400, dtype=np.int64), "label": label}),
+    )
+    old = load_slots(cfg) if slots_path(cfg).exists() else []
+    save_slots(cfg, old + [slot])

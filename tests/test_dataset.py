@@ -1,0 +1,200 @@
+from dataclasses import replace
+from datetime import UTC, date, datetime
+
+import numpy as np
+import pytest
+from helpers import (
+    drop_seconds,
+    features_with_ramp,
+    labels_from_runs,
+    labels_with_prop,
+    one_hot_density,
+    ts,
+    windows_with_peak,
+    write_slot,
+)
+
+from acras.background import NoiseMap
+from acras.config import CFG, season_of
+from acras.dataset import (
+    build_dataset,
+    day_rng,
+    fill_noise_density,
+    fold_split,
+    load_windows,
+    sample_ends,
+    sliding_windows,
+    week_groups,
+)
+from acras.labels import Label
+
+
+def _day(t: int) -> date:
+    return datetime.fromtimestamp(int(t), UTC).date()
+
+
+def label_at(labels, ends):
+    return labels.set_index("ts")["label"].loc[ends].to_numpy()
+
+
+def test_window_uses_only_past_seconds():
+    f = features_with_ramp(n=100)
+    x, ok = sliding_windows(f, np.array([f.t[0] + 99]), CFG.window_s)
+    assert ok[0] and x.spec[0, -1, 0] == 99 and x.spec[0, 0, 0] == 99 - CFG.window_s + 1
+
+
+def test_window_with_gap_is_invalid():
+    f = drop_seconds(features_with_ramp(n=100), [90])
+    _, ok = sliding_windows(f, np.array([f.t[0] + 99]), CFG.window_s)
+    assert not ok[0]
+
+
+def test_window_needs_hum_ok_on_every_second():
+    f = features_with_ramp(n=100)
+    bad = f.hum_ok.copy()
+    bad[85] = False  # inside the window of end 99 (80..99), not its last second
+    f = replace(f, hum_ok=bad)
+    _, ok = sliding_windows(f, np.array([f.t[99], f.t[84]]), CFG.window_s)
+    assert not ok[0] and ok[1]
+
+
+def test_window_end_without_enough_history_or_missing_end():
+    f = features_with_ramp(n=100)
+    _, ok = sliding_windows(f, np.array([f.t[0] + 5, f.t[0] + 500]), CFG.window_s)
+    assert not ok.any()
+
+
+def test_sampling_ratio_and_no_unsure():
+    labels = labels_from_runs(
+        [(Label.NONE, 600), (Label.UNSURE, 20), (Label.PROP, 50), (Label.OTHER, 30),
+         (Label.UNSURE, 20), (Label.NONE, 400)]
+    )
+    feats = features_with_ramp(n=len(labels))
+    ends = sample_ends(labels, feats, CFG, np.random.default_rng(0))
+    lab = label_at(labels, ends)
+    n_prop, n_other = (lab == Label.PROP).sum(), (lab == Label.OTHER).sum()
+    assert n_prop > 0 and n_other > 0 and (lab == Label.UNSURE).sum() == 0
+    assert (lab == Label.NONE).sum() == CFG.neg_pos_ratio * n_prop - n_other
+
+
+def test_none_window_holds_only_none_seconds():
+    labels = labels_with_prop(n=900, prop=(400, 460))
+    ends = sample_ends(
+        labels, features_with_ramp(n=900), replace(CFG, neg_pos_ratio=50), np.random.default_rng(0)
+    )
+    lab = labels.set_index("ts")["label"]
+    none_ends = [e for e in ends if lab[e] == Label.NONE]
+    assert none_ends and all(
+        (lab.loc[e - CFG.window_s + 1 : e] == Label.NONE).all() for e in none_ends
+    )
+
+
+def test_sampled_ends_have_valid_windows():
+    labels = labels_with_prop(n=900)
+    f = drop_seconds(features_with_ramp(n=900), [100, 101, 102])
+    ends = sample_ends(labels, f, replace(CFG, neg_pos_ratio=50), np.random.default_rng(0))
+    _, ok = sliding_windows(f, ends, CFG.window_s)
+    assert len(ends) and ok.all()
+
+
+def test_fill_noise_density_per_station_season():
+    nm = NoiseMap("ACRAS1-8", "winter", one_hot_density(az_bin=120, el_bin=16))
+    x = windows_with_peak(n=2, az_bin=120, el_bin=16)
+    out = fill_noise_density(
+        x, np.array(["ACRAS1-8", "ACRAS2-8"]), np.full(2, ts("2026-01-14T12:00:00Z")),
+        {("ACRAS1-8", "winter"): nm},
+    )
+    assert out.nd.shape == (2, CFG.window_s) and (out.nd[0] == 1.0).all()
+    assert (out.nd[1] == 0).all() and not x.nd.any()
+
+
+def test_fill_noise_density_scalar_station_and_season_key():
+    nm = NoiseMap("ACRAS1-8", "summer", one_hot_density(az_bin=3, el_bin=4))
+    x = windows_with_peak(n=1, az_bin=3, el_bin=4)
+    t = np.array([ts("2026-01-14T12:00:00Z")])
+    assert not fill_noise_density(x, "ACRAS1-8", t, {("ACRAS1-8", "summer"): nm}).nd.any()
+    t = np.array([ts("2026-07-14T12:00:00Z")])
+    assert (fill_noise_density(x, "ACRAS1-8", t, {("ACRAS1-8", "summer"): nm}).nd == 1).all()
+
+
+def test_day_rng_per_station_day():
+    def draw(st, d):
+        return day_rng(CFG, st, d).integers(1 << 30)
+
+    assert draw("ACRAS1-8", date(2026, 1, 14)) == draw("ACRAS1-8", date(2026, 1, 14))
+    assert draw("ACRAS1-8", date(2026, 1, 14)) != draw("ACRAS2-8", date(2026, 1, 14))
+    assert draw("ACRAS1-8", date(2026, 1, 14)) != draw("ACRAS1-8", date(2026, 1, 15))
+
+
+def test_build_dataset_skips_eval_and_val_slots(tmp_cfg):
+    for day, kind in [(date(2026, 1, 13), "prop"), (date(2026, 1, 14), "val"),
+                      (date(2026, 2, 21), "eval")]:
+        write_slot(tmp_cfg, "ACRAS1-8", day, kind)
+    build_dataset(tmp_cfg)
+    ws = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups))
+    assert len(ws.ts) > 0 and {_day(t) for t in ws.ts} == {date(2026, 1, 13)}
+
+
+def test_build_dataset_refuses_eval_day(tmp_cfg):
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 2, 21), "prop")
+    with pytest.raises(RuntimeError, match="2026-02-21"):
+        build_dataset(tmp_cfg)
+
+
+def test_build_dataset_windows_content(tmp_cfg):
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
+    build_dataset(tmp_cfg)
+    ws = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups), stations=["ACRAS1-8"])
+    n = len(ws.ts)
+    assert ws.x.spec.shape == (n, CFG.window_s, 163) and ws.x.spec.dtype == np.float16
+    assert ws.x.nd.shape == (n, CFG.window_s) and not ws.x.nd.any()
+    assert set(ws.station) == {"ACRAS1-8"} and set(ws.week) == {"2026-01-12"}
+    assert (ws.y == (ws.label == Label.PROP)).all() and ws.y.sum() > 0
+    assert (ws.group == week_groups(tmp_cfg)["2026-01-12"]).all()
+    assert load_windows(tmp_cfg, groups=[4]).ts.size == 0
+    assert load_windows(tmp_cfg, groups=range(5), stations=["ACRAS2-8"]).ts.size == 0
+    # hum_ok on every second of every window: first window ends after the 60 s history
+    assert (ws.ts >= ts("2026-01-13T10:00:00Z") + CFG.hum_min_history_s + CFG.window_s - 1).all()
+
+
+def test_build_dataset_is_order_independent(tmp_cfg):
+    for d in (date(2026, 1, 13), date(2026, 1, 15)):
+        write_slot(tmp_cfg, "ACRAS1-8", d, "prop")
+    build_dataset(tmp_cfg)
+    a = load_windows(tmp_cfg, groups=range(5))
+    build_dataset(tmp_cfg)
+    b = load_windows(tmp_cfg, groups=range(5))
+    assert (a.ts == b.ts).all() and (a.x.spec == b.x.spec).all()
+
+
+def test_week_groups_mix_seasons():
+    g = week_groups(CFG)
+    for k in range(CFG.n_groups):
+        weeks = [w for w, v in g.items() if v == k]
+        assert sorted(season_of(ts(w)) for w in weeks) == ["summer", "winter"]
+
+
+def test_fold_split():
+    tr, va, te = fold_split(4, 5)
+    assert (va, te) == (0, 4) and sorted(tr + [va, te]) == [0, 1, 2, 3, 4]
+
+
+def test_assert_not_eval():
+    from acras.download import assert_not_eval
+
+    assert_not_eval([ts("2026-01-13T10:00:00Z"), date(2026, 1, 14)], CFG)
+    assert_not_eval(np.array([], dtype=np.int64), CFG)
+    with pytest.raises(RuntimeError, match="2026-02-21"):
+        assert_not_eval(np.array([ts("2026-02-21T00:00:01Z")]), CFG)
+    with pytest.raises(RuntimeError, match="2025-12-16"):
+        assert_not_eval([date(2025, 12, 16)], CFG)
+
+
+def test_cli_build_dataset_needs_slots(tmp_cfg):
+    import argparse
+
+    from acras.cli import _cmd_build_dataset
+
+    assert _cmd_build_dataset(argparse.Namespace(), tmp_cfg) == 1
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
+    assert _cmd_build_dataset(argparse.Namespace(), tmp_cfg) == 0

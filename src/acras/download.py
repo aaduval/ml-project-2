@@ -2,6 +2,7 @@
 
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -157,10 +158,13 @@ def _sound_dir(cfg: Config) -> Path:
     return cfg.data_dir() / "raw" / "sound"
 
 
-def _slot_path(cfg: Config, slot: SoundSlot) -> Path:
+def slot_path(cfg: Config, slot: SoundSlot) -> Path:
     day = _day_of(slot.start_ts).isoformat()
     name = f"{slot.start_ts}_{slot.end_ts}_{slot.kind}.npz"
     return _sound_dir(cfg) / slot.station / day / name
+
+
+_slot_path = slot_path  # historic private name, still used by older tests
 
 
 def download_slots(client: Any, slots: list[SoundSlot], cfg: Config) -> tuple[int, int]:
@@ -171,7 +175,7 @@ def download_slots(client: Any, slots: list[SoundSlot], cfg: Config) -> tuple[in
     """
     n = failed = 0
     for i, slot in enumerate(slots, 1):
-        path = _slot_path(cfg, slot)
+        path = slot_path(cfg, slot)
         if path.exists():
             continue
         log.info(
@@ -223,6 +227,20 @@ def load_sound(cfg: Config, station: str, start_ts: int, end_ts: int) -> SoundBl
     return slice_time(concat(blocks), start_ts, end_ts)
 
 
+def assert_not_eval(ts_or_days: Iterable[Any] | np.ndarray, cfg: Config) -> None:
+    """Raise RuntimeError naming the first eval day among epoch seconds or dates."""
+    items = np.asarray(ts_or_days) if isinstance(ts_or_days, np.ndarray) else list(ts_or_days)
+    days: set[date] = set()
+    if isinstance(items, np.ndarray):
+        days = {_day_of(int(d) * DAY_S) for d in np.unique(items // DAY_S)}
+    else:
+        for x in items:
+            days.add(x if isinstance(x, date) else _day_of(int(x)))
+    bad = sorted(d.isoformat() for d in days if d.isoformat() in cfg.eval_days)
+    if bad:
+        raise RuntimeError(f"eval day {bad[0]} must never enter training data")
+
+
 def slots_path(cfg: Config) -> Path:
     return cfg.data_dir() / "interim" / "slots.parquet"
 
@@ -233,3 +251,13 @@ def load_slots(cfg: Config) -> list[SoundSlot]:
         SoundSlot(str(r.station), int(r.start_ts), int(r.end_ts), r.kind)  # type: ignore[arg-type]
         for r in df.itertuples()
     ]
+
+
+def save_slots(cfg: Config, slots: list[SoundSlot]) -> None:
+    df = pd.DataFrame(
+        [(s.station, s.start_ts, s.end_ts, s.kind) for s in slots],
+        columns=["station", "start_ts", "end_ts", "kind"],
+    )
+    path = slots_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(path, index=False)
