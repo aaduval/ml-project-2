@@ -5,13 +5,13 @@ import io
 import json
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Self
 
 import numpy as np
 import pandas as pd
 
-from acras.config import Station
+from acras.config import CFG, Station
 
 
 def ts(iso: str) -> int:
@@ -131,6 +131,24 @@ def straight_track(
 
 MIDNIGHT = ts("2026-07-18T00:00:00Z")
 T0 = MIDNIGHT + 10 * 3600
+
+# A summer study day (week of 2026-07-13) and its station for the label/calibration tests.
+DAY = date(2026, 7, 18)
+DAY_TS = MIDNIGHT
+NOON = DAY_TS + 12 * 3600
+ST1 = CFG.stations["ACRAS1-8"]
+
+
+def write_tracks(cfg, tracks: pd.DataFrame) -> None:
+    """Store tracks as the hourly parquet files `load_tracks` reads; missing columns are null."""
+    from acras.flights import TRACK_COLS, _hour_path
+
+    full = tracks.reindex(columns=TRACK_COLS)
+    hour = (full["ts"] // 3600 * 3600).astype("int64")
+    for h, part in full.groupby(hour):
+        path = _hour_path(cfg, int(h))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part.to_parquet(path, index=False)
 
 
 def _iso_z(epoch: float) -> str:

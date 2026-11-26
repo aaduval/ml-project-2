@@ -143,6 +143,29 @@ def _cmd_quality(args: argparse.Namespace, cfg: Config) -> int:
     return 1 if len(bad) else 0
 
 
+def _cmd_label(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.flights import missing_flight_days, passes_path
+    from acras.labels import build_labels
+    from acras.quality import select_days
+
+    if _missing_stage(cfg.data_dir() / "raw" / "flights" / "_done.txt", "download-flights"):
+        return 1
+    if _missing_stage(passes_path(cfg), "build-passes"):
+        return 1
+    days = select_days(cfg)
+    missing = missing_flight_days(cfg, {d for ds in days.values() for d in ds})
+    if missing:
+        log.error(
+            "flights are incomplete for %d study day(s): %s; run `acras download-flights` "
+            "(then `acras build-passes`) first",
+            len(missing), ", ".join(d.isoformat() for d in missing),
+        )
+        return 1
+    n = build_labels(cfg, days)
+    log.info("labelled %d station-day(s)", n)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acras", description="Propeller aircraft detection from ACRAS stations."
@@ -159,6 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("download-sound", help="Download planned sound slots.")
     sub.add_parser("download-eval", help="Download eval and val days of sound.")
     sub.add_parser("quality", help="Write the data quality report and gate eval/val days.")
+    sub.add_parser("label", help="Label every second of the selected study days from ADS-B.")
     return parser
 
 
@@ -179,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
         "download-sound": _cmd_download_sound,
         "download-eval": _cmd_download_eval,
         "quality": _cmd_quality,
+        "label": _cmd_label,
     }
     handler = handlers.get(args.command)
     if handler is None:
