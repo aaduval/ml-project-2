@@ -1,7 +1,8 @@
 # Data run — runbook
 
-How to download the ACRAS dataset on a laptop (plan Task 19, steps 1–3).
-Later steps (calibration, labels, dataset, training) are added when their code lands.
+How to download and preprocess the ACRAS dataset on a laptop (plan Task 19): download (§3),
+quality gate (§4), preprocessing into labelled training windows (§5), data summary (§6).
+Model training is not covered yet.
 
 ## Rules
 
@@ -14,7 +15,8 @@ Later steps (calibration, labels, dataset, training) are added when their code l
 ## 1. Setup (once)
 
 ```bash
-git clone -b aaduval/foundation https://github.com/aaduval/ml-project-2.git ~/Developer/ml-project-2
+git clone -b aaduval/ml-pipeline https://github.com/aaduval/ml-project-2.git ~/Developer/ml-project-2
+# already cloned from aaduval/foundation? → git fetch && git checkout aaduval/ml-pipeline && uv sync
 cd ~/Developer/ml-project-2
 curl -LsSf https://astral.sh/uv/install.sh | sh   # if uv is missing
 uv sync
@@ -73,6 +75,38 @@ uv run acras quality; echo "exit $?"        # quality gate on eval/validation da
   Jul–Sep 2026) or incomplete. Follow plan Task 19 step 3 (replace the day in `src/acras/config.py`, rerun
   `uv run acras download-eval && uv run acras quality`), and tell the team which days changed — one person
   commits the config change.
+
+## 5. Preprocessing (after `quality` passes)
+
+Turns the downloaded data into labelled training windows. Needs the `aaduval/ml-pipeline` code
+(`git pull` it first, then `uv sync`). Runs locally, no API calls; roughly 15–40 min.
+
+```bash
+caffeinate -i bash -c '
+uv run acras calibrate && uv run acras label && uv run acras noise-maps && uv run acras label && uv run acras build-dataset
+' 2>&1 | tee -a logs/preprocess.log
+```
+
+`label` runs twice on purpose: the first pass gives the "nothing flying" seconds that `noise-maps` learns each
+station's usual noise directions from; the second pass uses those maps to mark seconds with an untracked
+aircraft overhead as "unsure".
+
+Check after the run (aggregate numbers only — fine to share with the team):
+
+| Stage | Check | Expected | If not |
+|---|---|---|---|
+| `calibrate` | `cat data/interim/calibration.json` | `delta_s` per station between −4 and +1 s, `n_passes` ≥ 50, `fallback` false | stop and report: labels would be shifted |
+| `label` | `duckdb -c "SELECT label, count(*) FROM 'data/interim/labels/*/*.parquet' GROUP BY 1 ORDER BY 1"` | labels 0 none, 1 propeller, 2 jet/heli, 3 unsure; propeller > 0 | stop and report |
+| `noise-maps` | `ls data/interim/noise_maps/` | 4 files (2 stations × summer/winter) | a missing file means no "overhead" check for that station-season |
+| `build-dataset` | `uv run python -c "from acras.config import CFG; from acras.dataset import load_windows; [print(g, len(w.y), int(w.y.sum())) for g in range(5) for w in [load_windows(CFG, [g])]]"` | per group: windows, of which propeller; ≥ 3 000 propeller windows in total | fewer → more study days needed (plan Task 19) |
+
+Every command can be rerun; `calibrate` must be rerun (and then `label` onwards) if flights or sound change.
+
+## 6. Data summary
+
+Write the aggregate numbers from §4 and §5 (passes per station, `delta_s`, label counts, windows per group,
+days replaced by the quality gate) to `report/data_summary.md`, commit it on your own branch and open a PR
+into `development`. Never commit data files.
 
 ## Known limits
 
