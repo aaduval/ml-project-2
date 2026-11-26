@@ -19,7 +19,7 @@ import pandas as pd
 from acras.background import Features1s, NoiseMap, noise_density, preprocess
 from acras.config import Config, season_of
 from acras.download import SoundSlot, assert_not_eval, load_slots, load_sound
-from acras.labels import Label, load_labels
+from acras.labels import Label, labels_path, load_labels
 
 log = logging.getLogger(__name__)
 
@@ -153,6 +153,7 @@ def none_quota(cfg: Config, cands: Iterable[EndCandidates]) -> int:
 def allocate_none(quota: int, counts: list[int]) -> list[int]:
     """Split `quota` over buckets in proportion to `counts` (largest remainder, ties: first)."""
     total = sum(counts)
+    assert quota <= total, "quota exceeds the available candidates"
     if quota <= 0 or total == 0:
         return [0] * len(counts)
     share = [quota * c for c in counts]
@@ -319,8 +320,21 @@ def build_dataset(cfg: Config) -> None:
             ]
         for week, days in weeks.items():
             if week not in groups:
-                raise RuntimeError(f"{station} slots lie in {week}, which is not a study week")
+                _check_outside_study(cfg, station, week, days)
+                continue
             _build_week(cfg, station, week, days)
+
+
+def _check_outside_study(
+    cfg: Config, station: str, week: str, days: dict[date, list[SoundSlot]]
+) -> None:
+    """Slots may spill over a block edge: unlabelled days are skipped, labelled ones are an error."""
+    for day in sorted(days):
+        if labels_path(cfg, station, day).exists():
+            raise RuntimeError(
+                f"{station} {day} has labels but lies in {week}, which is not a study week"
+            )
+        log.warning("skipping %s %s: slot spills outside the study weeks (no labels)", station, day)
 
 
 def load_windows(

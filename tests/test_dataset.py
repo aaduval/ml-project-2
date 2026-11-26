@@ -172,10 +172,12 @@ def test_none_quota_is_per_station_week_and_prop_free_days_contribute(tmp_cfg):
 
 def test_allocate_none_is_proportional_and_deterministic():
     assert allocate_none(10, [30, 10, 0]) == [8, 2, 0]
-    assert allocate_none(5, [1, 1, 1]) == [2, 2, 1]  # remainder ties go to the earlier day
-    assert allocate_none(5, [1, 1, 1]) == allocate_none(5, [1, 1, 1])
-    assert allocate_none(0, [3, 4]) == [0, 0] and allocate_none(4, [0, 0]) == [0, 0]
+    assert allocate_none(4, [2, 2, 2]) == [2, 1, 1]  # remainder ties go to the earlier day
+    assert allocate_none(2, [2, 2, 2]) == [1, 1, 0]
+    assert allocate_none(0, [3, 4]) == [0, 0] and allocate_none(0, [0, 0]) == [0, 0]
     assert sum(allocate_none(7, [5, 3, 9])) == 7
+    with pytest.raises(AssertionError):
+        allocate_none(4, [1, 1])
 
 
 def test_build_dataset_is_order_independent(tmp_cfg):
@@ -219,3 +221,42 @@ def test_cli_build_dataset_needs_slots(tmp_cfg):
     assert _cmd_build_dataset(argparse.Namespace(), tmp_cfg) == 1
     write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
     assert _cmd_build_dataset(argparse.Namespace(), tmp_cfg) == 0
+
+
+def _slot_across_midnight(cfg, station, day_before, day_after, n=1200):
+    """A 'prop' slot from 10 min before midnight; labels only for day_after."""
+    import pandas as pd
+    from helpers import synthetic_block
+
+    from acras.download import SoundSlot, save_slots, slot_path
+    from acras.labels import save_labels
+    from acras.sound import save_sound
+
+    mid = int(datetime(day_after.year, day_after.month, day_after.day, tzinfo=UTC).timestamp())
+    slot = SoundSlot(station, mid - 600, mid - 600 + n, "prop")
+    path = slot_path(cfg, slot)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save_sound(synthetic_block(n=n, station=station, start_ts=slot.start_ts), path)
+    label = np.full(86_400, int(Label.NONE), dtype=np.int8)
+    label[400:460] = int(Label.PROP)
+    save_labels(cfg, station, day_after, pd.DataFrame(
+        {"ts": mid + np.arange(86_400, dtype=np.int64), "label": label}))
+    save_slots(cfg, [slot])
+
+
+def test_slot_crossing_block_boundary_builds_in_week_part_only(tmp_cfg, caplog):
+    _slot_across_midnight(tmp_cfg, "ACRAS1-8", date(2026, 1, 11), date(2026, 1, 12))
+    build_dataset(tmp_cfg)
+    ws = load_windows(tmp_cfg, groups=range(5))
+    assert len(ws.ts) > 0 and {_day(t) for t in ws.ts} == {date(2026, 1, 12)}
+    assert "2026-01-11" in caplog.text
+
+
+def test_unstudied_day_with_labels_still_raises(tmp_cfg):
+    _slot_across_midnight(tmp_cfg, "ACRAS1-8", date(2026, 1, 11), date(2026, 1, 12))
+    from acras.labels import save_labels
+
+    save_labels(tmp_cfg, "ACRAS1-8", date(2026, 1, 11), __import__("pandas").DataFrame(
+        {"ts": np.arange(86_400, dtype=np.int64), "label": np.zeros(86_400, np.int8)}))
+    with pytest.raises(RuntimeError, match="2026-01-11"):
+        build_dataset(tmp_cfg)
