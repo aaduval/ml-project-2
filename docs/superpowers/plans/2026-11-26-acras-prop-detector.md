@@ -10,7 +10,7 @@ Amended 2026-11-26 after an mle-workflow audit (Tasks 8–20); see the ledger fo
 
 **Tech Stack:** Python 3.12, uv, numpy, pandas, pyarrow, scikit-learn (HistGradientBoosting), PyTorch (CPU / Apple MPS), matplotlib; pytest, pytest-cov, ruff.
 
-**Spec:** `docs/superpowers/specs/2026-11-25-acras-prop-detector-design.md` (read it first; section numbers below refer to it). Throwaway reference code from the data audit: `spikes/` (do not import it).
+**Spec:** `docs/superpowers/specs/2026-11-25-acras-prop-detector-design.md` (read it first; section numbers below refer to it). Data-audit findings are summarised in the spec §3.
 
 ## Global Constraints
 
