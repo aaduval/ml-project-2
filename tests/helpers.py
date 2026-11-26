@@ -127,3 +127,99 @@ def straight_track(
             "cls": cls,
         }
     )
+
+
+MIDNIGHT = ts("2026-07-18T00:00:00Z")
+T0 = MIDNIGHT + 10 * 3600
+
+
+def _iso_z(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def flight_row(
+    km_east: float = 2.0,
+    geo: float | None = 1200.0,
+    baro: float | None = None,
+    source: str = "ADSB_RECEIVER",
+    pos: str | None = "2026-07-18T10:00:00Z",
+    icao24: str = "abc123",
+    type_code: str | None = "C172",
+    on_ground: bool = False,
+) -> dict:
+    """One realistic flight-data row, km_east of ACRAS1-8 (same latitude)."""
+    from acras.config import CFG
+
+    st = CFG.stations["ACRAS1-8"]
+    lon = st.lon + km_east / (KM_PER_DEG_LON_EQ * np.cos(np.radians(st.lat)))
+    return {
+        "source": source,
+        "sourceId": "x",
+        "dateTime": pos,
+        "icao24": icao24,
+        "callsign": "TEST1",
+        "positionDateTime": pos,
+        "lastContactDateTime": pos,
+        "longitude": lon,
+        "latitude": st.lat,
+        "baroAltitudeM": baro,
+        "geoAltitudeM": geo,
+        "onGround": on_ground,
+        "groundSpeedMs": 60.0,
+        "trueTrackDeg": 90.0,
+        "verticalRateMs": 0.0,
+        "squawk": None,
+        "spi": False,
+        "positionSource": 0,
+        "category": "A1",
+        "registration": None,
+        "icaoTypeCode": type_code,
+        "photoUrl": None,
+    }
+
+
+class FakeClient:
+    """Fake ApiClient for flights: a few rows per hour; raises at call index fail_at."""
+
+    def __init__(self, hours: int, fail_at: int | None = None) -> None:
+        self.hours = hours
+        self.fail_at = fail_at
+        self.calls = 0
+
+    def get_json(self, path: str, params: dict[str, str]) -> list[dict]:
+        idx = self.calls
+        self.calls += 1
+        if self.fail_at is not None and idx == self.fail_at:
+            raise RuntimeError("simulated network failure")
+        start = ts(params["from"])
+        rows = []
+        for k in range(3):
+            pos = _iso_z(start + 600 * k)
+            for src in ("OPENSKY", "ADSB_RECEIVER"):
+                rows.append(flight_row(km_east=1.0 + k, source=src, pos=pos))
+        return rows
+
+
+def tracks_for(
+    spans: list[tuple[float, float]],
+    closest_km: float = 2.0,
+    alt_m: float = 1000.0,
+    icao24: str = "abc123",
+) -> pd.DataFrame:
+    """Reduced-track frame: one straight pass per (start, end) offset from MIDNIGHT-free epoch 0."""
+    parts = [
+        straight_track(
+            _ST1(), closest_km, alt_m, 60.0, (a + b) / 2, b - a, icao24=icao24
+        )
+        for a, b in spans
+    ]
+    out = pd.concat(parts, ignore_index=True)
+    out["callsign"] = "TEST1"
+    out["type_code"] = "C172"
+    return out
+
+
+def _ST1() -> Station:
+    from acras.config import CFG
+
+    return CFG.stations["ACRAS1-8"]
