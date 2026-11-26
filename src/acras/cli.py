@@ -2,7 +2,7 @@
 
 import argparse
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from acras.config import CFG, Config, api_key
@@ -27,6 +27,19 @@ def _cmd_download_flights(args: argparse.Namespace, cfg: Config, client: Any = N
     return 0
 
 
+def _cmd_download_meteo(args: argparse.Namespace, cfg: Config, client: Any = None) -> int:
+    from acras.api import ApiClient
+    from acras.meteo import download_meteo
+
+    start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
+    if end <= start:
+        raise SystemExit("--end must be after --start (end is exclusive)")
+    client = client or ApiClient(api_key())
+    n = download_meteo(client, start, end, cfg)
+    log.info("downloaded %d day(s)", n)
+    return 0
+
+
 def _cmd_build_passes(args: argparse.Namespace, cfg: Config) -> int:
     from acras.flights import build_passes, load_tracks, passes_path
 
@@ -47,6 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
     dl = sub.add_parser("download-flights", help="Download flights in hourly batches.")
     dl.add_argument("--start", required=True, help="first day, YYYY-MM-DD (UTC)")
     dl.add_argument("--end", required=True, help="end day YYYY-MM-DD, exclusive")
+    dm = sub.add_parser("download-meteo", help="Download meteo grid, one file per day.")
+    dm.add_argument("--start", required=True, help="first day, YYYY-MM-DD (UTC)")
+    dm.add_argument("--end", required=True, help="end day YYYY-MM-DD, exclusive")
     sub.add_parser("build-passes", help="Build per-station passes from stored tracks.")
     return parser
 
@@ -60,6 +76,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO)
     if args.command == "download-flights":
         return _cmd_download_flights(args, CFG)
+    if args.command == "download-meteo":
+        return _cmd_download_meteo(args, CFG)
     if args.command == "build-passes":
         return _cmd_build_passes(args, CFG)
     return 0

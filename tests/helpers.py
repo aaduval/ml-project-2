@@ -223,3 +223,52 @@ def _ST1() -> Station:
     from acras.config import CFG
 
     return CFG.stations["ACRAS1-8"]
+
+
+_METEO_CURRENT = {
+    "interval": 900,
+    "wind_speed_10m": 3.3,
+    "wind_direction_10m": 13,
+    "wind_gusts_10m": 7.6,
+    "relative_humidity_2m": 93,
+    "surface_pressure": 957.3,
+    "cloud_cover": 100,
+}
+
+
+def meteo_row(
+    lat: float = 46.31,
+    lon: float = 6.13,
+    temp: float = 5.0,
+    ts: str = "2026-01-12T10:00:00Z",
+    kind: str = "GRID",
+    success: bool = True,
+    content: dict | None | str = "default",
+) -> dict:
+    """One meteo-data/historic record; content="default" builds a realistic payload."""
+    if isinstance(content, str):
+        current = {**_METEO_CURRENT, "time": ts[:16], "temperature_2m": temp}
+        content = {"latitude": lat, "longitude": lon, "elevation": 451.0, "current": current}
+    return {
+        "id": f"{kind}-{lat}-{lon}-{ts}",
+        "kind": kind,
+        "zoneId": "z",
+        "stationId": None,
+        "dateTime": ts,
+        "latitude": lat,
+        "longitude": lon,
+        "success": success,
+        "httpStatusCode": 200 if success else 503,
+        "content": content,
+    }
+
+
+class FakeMeteoClient:
+    """Fake ApiClient for meteo: one GRID record per requested day-window."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def get_json(self, path: str, params: dict[str, str]) -> list[dict]:
+        self.calls += 1
+        return [meteo_row(ts=params["from"], temp=3.0)]
