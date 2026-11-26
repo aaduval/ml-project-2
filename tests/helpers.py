@@ -8,6 +8,11 @@ import urllib.request
 from datetime import UTC, datetime
 from typing import Self
 
+import numpy as np
+import pandas as pd
+
+from acras.config import Station
+
 
 def ts(iso: str) -> int:
     """Parse an ISO date or datetime (UTC assumed) to int epoch seconds."""
@@ -87,3 +92,38 @@ class FakeOpener:
                 req.full_url, code, "error", msg, io.BytesIO(json.dumps(body).encode())
             )
         return _FakeResponse(json.dumps(body).encode())
+
+
+KM_PER_DEG_LAT = 111.2
+KM_PER_DEG_LON_EQ = 111.32
+
+
+def straight_track(
+    station: Station,
+    closest_km: float,
+    alt_m: float,
+    speed_ms: float,
+    t_closest: float,
+    duration_s: float,
+    cls: str = "PROP",
+    icao24: str = "abc123",
+) -> pd.DataFrame:
+    """Aircraft flying due east, 1 point/s; at t_closest it is closest_km due south of station.
+
+    alt_m is absolute (above sea level) and may be NaN. Flat-earth conversion.
+    """
+    ts_arr = np.arange(t_closest - duration_s / 2, t_closest + duration_s / 2 + 1e-9, 1.0)
+    lat = station.lat - closest_km / KM_PER_DEG_LAT
+    km_per_deg_lon = KM_PER_DEG_LON_EQ * np.cos(np.radians(lat))
+    lon = station.lon + speed_ms * (ts_arr - t_closest) / 1000.0 / km_per_deg_lon
+    return pd.DataFrame(
+        {
+            "icao24": icao24,
+            "ts": ts_arr,
+            "lat": lat,
+            "lon": lon,
+            "alt_m": float(alt_m),
+            "on_ground": False,
+            "cls": cls,
+        }
+    )
