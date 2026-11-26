@@ -1,0 +1,133 @@
+from collections import Counter
+from dataclasses import replace
+from datetime import date
+from itertools import pairwise
+
+import pandas as pd
+from helpers import FakeSonicClient, ts
+
+from acras.config import CFG
+from acras.download import (
+    SoundSlot,
+    download_slots,
+    eval_slots,
+    load_sound,
+    plan_eval_slots,
+    plan_slots,
+)
+
+DAY = date(2026, 1, 12)
+DAYS = {"ACRAS1-8": [DAY], "ACRAS2-8": [DAY]}
+NOON = ts("2026-01-12T12:00:00Z")
+COLS = [
+    "pass_id", "station", "icao24", "callsign", "type_code", "cls", "start_ts",
+    "end_ts", "tmin_ts", "min_slant_km", "elev_at_min_deg", "airborne",
+]  # fmt: skip
+
+
+def _pass(i: int, cls: str, start: int, slant: float = 1.0, st: str = "ACRAS1-8") -> dict:
+    return {
+        "pass_id": f"p{i}", "station": st, "icao24": f"a{i}", "callsign": "X",
+        "type_code": "C172", "cls": cls, "start_ts": start, "end_ts": start + 120,
+        "tmin_ts": start + 60, "min_slant_km": slant, "elev_at_min_deg": 30.0,
+        "airborne": True,
+    }  # fmt: skip
+
+
+PASSES = pd.DataFrame(
+    [_pass(i, "PROP" if i % 2 else "JET", NOON + 1800 * i) for i in range(12)], columns=COLS
+)
+ONE_PROP_PASS = pd.DataFrame([_pass(0, "PROP", NOON)], columns=COLS)
+NO_PASSES = PASSES.iloc[0:0]
+SLOTS = [
+    SoundSlot("ACRAS1-8", NOON, NOON + 60, "prop"),
+    SoundSlot("ACRAS2-8", NOON, NOON + 60, "none"),
+]
+ADJACENT_SLOTS = [
+    SoundSlot("ACRAS1-8", NOON, NOON + 60, "prop"),
+    SoundSlot("ACRAS1-8", NOON + 60, NOON + 120, "none"),
+]
+
+
+def test_plan_eval_slots_kind():
+    ev = plan_eval_slots([date(2026, 2, 21)], CFG)
+    va = plan_eval_slots([date(2026, 1, 14)], CFG, kind="val")
+    assert {s.kind for s in ev} == {"eval"} and {s.kind for s in va} == {"val"}
+    assert sorted(s.station for s in va) == sorted(CFG.stations)
+    assert all(s.end_ts - s.start_ts == 86_400 for s in va)
+
+
+def test_eval_slots_cover_eval_and_val_days():
+    got = Counter(s.kind for s in eval_slots(CFG))
+    assert got == {"eval": 2 * len(CFG.eval_days), "val": 2 * len(CFG.val_days)}
+
+
+def test_plan_is_deterministic_and_merges():
+    a = plan_slots(PASSES, DAYS, CFG, seed=0)
+    b = plan_slots(PASSES, DAYS, CFG, seed=0)
+    assert a == b
+    for st in CFG.stations:
+        s = sorted((x for x in a if x.station == st), key=lambda x: x.start_ts)
+        assert s and all(p.end_ts < q.start_ts for p, q in pairwise(s))
+
+
+def test_plan_other_is_capped_and_far_prop_excluded():
+    rows = [_pass(i, "JET", NOON + 3000 * i) for i in range(20)]
+    rows.append(_pass(99, "PROP", NOON, slant=CFG.outer_km["PROP"] + 1))
+    cfg = replace(CFG, none_slots_per_day=0)
+    s = plan_slots(pd.DataFrame(rows, columns=COLS), DAYS, cfg, 0)
+    assert len(s) <= cfg.other_slots_per_day and {x.kind for x in s} == {"other"}
+
+
+def test_merge_priority_prop_wins():
+    rows = [_pass(0, "PROP", NOON), _pass(1, "JET", NOON + 100)]
+    cfg = replace(CFG, none_slots_per_day=0)
+    s = plan_slots(pd.DataFrame(rows, columns=COLS), DAYS, cfg, 0)
+    assert [x.kind for x in s] == ["prop"]
+
+
+def test_prop_slot_has_hum_history():
+    cfg = replace(CFG, none_slots_per_day=0, other_slots_per_day=0)
+    s = next(x for x in plan_slots(ONE_PROP_PASS, DAYS, cfg, 0) if x.kind == "prop")
+    assert s.start_ts == ONE_PROP_PASS["start_ts"].iloc[0] - CFG.hum_window_s - CFG.slot_pad_s
+
+
+def test_none_slot_count_and_inside_own_hour():
+    s = plan_slots(NO_PASSES, {"ACRAS1-8": [date(2026, 1, 12)]}, CFG, 0)
+    assert sum(x.kind == "none" for x in s) == CFG.none_slots_per_day
+    for x in s:
+        hour = x.start_ts + CFG.hum_window_s - (x.start_ts + CFG.hum_window_s) % 3600
+        assert x.start_ts >= hour and x.end_ts <= hour + 3600
+        assert x.end_ts - x.start_ts == CFG.hum_window_s + CFG.none_slot_s
+
+
+def test_download_skips_existing(tmp_cfg):
+    download_slots(FakeSonicClient(), SLOTS, tmp_cfg)
+    c = FakeSonicClient()
+    assert download_slots(c, SLOTS, tmp_cfg) == 0 and c.calls == 0
+
+
+def test_empty_slot_marked_done(tmp_cfg):
+    download_slots(FakeSonicClient(empty=True), SLOTS[:1], tmp_cfg)
+    c = FakeSonicClient()
+    assert download_slots(c, SLOTS[:1], tmp_cfg) == 0
+    assert len(load_sound(tmp_cfg, "ACRAS1-8", NOON, NOON + 60).t) == 0
+
+
+def test_load_sound_spans_files(tmp_cfg):
+    download_slots(FakeSonicClient(), ADJACENT_SLOTS, tmp_cfg)
+    b = load_sound(tmp_cfg, "ACRAS1-8", ADJACENT_SLOTS[0].start_ts, ADJACENT_SLOTS[1].end_ts)
+    assert len(b.t) == ADJACENT_SLOTS[1].end_ts - ADJACENT_SLOTS[0].start_ts
+
+
+def test_cli_plan_and_download_sound(tmp_cfg):
+    from acras.cli import _cmd_plan_slots
+    from acras.download import load_slots, slots_path
+    from acras.flights import passes_path
+
+    path = passes_path(tmp_cfg)
+    path.parent.mkdir(parents=True)
+    PASSES.assign(start_ts=lambda d: d.start_ts - 5 * 86_400).to_parquet(path, index=False)
+    assert _cmd_plan_slots(None, tmp_cfg) == 0 and slots_path(tmp_cfg).exists()
+    slots = load_slots(tmp_cfg)[:2]
+    assert slots and all(isinstance(s, SoundSlot) for s in slots)

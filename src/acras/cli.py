@@ -52,6 +52,49 @@ def _cmd_build_passes(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _cmd_plan_slots(args: argparse.Namespace, cfg: Config) -> int:
+    import pandas as pd
+
+    from acras.config import all_study_days, in_outage
+    from acras.download import plan_slots, slots_path
+    from acras.flights import passes_path
+
+    passes = pd.read_parquet(passes_path(cfg))
+    days = {
+        st: [d for d in all_study_days(cfg) if not in_outage(st, d, cfg)] for st in cfg.stations
+    }
+    slots = plan_slots(passes, days, cfg, cfg.seed)
+    df = pd.DataFrame(
+        [(s.station, s.start_ts, s.end_ts, s.kind) for s in slots],
+        columns=["station", "start_ts", "end_ts", "kind"],
+    )
+    path = slots_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(path, index=False)
+    log.info("wrote %d slots to %s", len(df), path)
+    return 0
+
+
+def _cmd_download_sound(args: argparse.Namespace, cfg: Config, client: Any = None) -> int:
+    from acras.api import ApiClient
+    from acras.download import download_slots, load_slots
+
+    client = client or ApiClient(api_key())
+    n = download_slots(client, load_slots(cfg), cfg)
+    log.info("downloaded %d slot(s)", n)
+    return 0
+
+
+def _cmd_download_eval(args: argparse.Namespace, cfg: Config, client: Any = None) -> int:
+    from acras.api import ApiClient
+    from acras.download import download_slots, eval_slots
+
+    client = client or ApiClient(api_key())
+    n = download_slots(client, eval_slots(cfg), cfg)
+    log.info("downloaded %d eval/val day file(s)", n)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acras", description="Propeller aircraft detection from ACRAS stations."
@@ -64,6 +107,9 @@ def build_parser() -> argparse.ArgumentParser:
     dm.add_argument("--start", required=True, help="first day, YYYY-MM-DD (UTC)")
     dm.add_argument("--end", required=True, help="end day YYYY-MM-DD, exclusive")
     sub.add_parser("build-passes", help="Build per-station passes from stored tracks.")
+    sub.add_parser("plan-slots", help="Plan sound slots from passes.")
+    sub.add_parser("download-sound", help="Download planned sound slots.")
+    sub.add_parser("download-eval", help="Download eval and val days of sound.")
     return parser
 
 
@@ -80,4 +126,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_download_meteo(args, CFG)
     if args.command == "build-passes":
         return _cmd_build_passes(args, CFG)
+    if args.command == "plan-slots":
+        return _cmd_plan_slots(args, CFG)
+    if args.command == "download-sound":
+        return _cmd_download_sound(args, CFG)
+    if args.command == "download-eval":
+        return _cmd_download_eval(args, CFG)
     return 0

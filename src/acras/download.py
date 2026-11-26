@@ -1,0 +1,197 @@
+"""Plan, download and load the sound slots used for training and evaluation."""
+
+import logging
+import os
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+import pandas as pd
+
+from acras.api import fetch_sonic
+from acras.config import Config
+from acras.sound import (
+    SoundBlock,
+    concat,
+    empty,
+    load_sound_file,
+    save_sound,
+    slice_time,
+)
+
+log = logging.getLogger(__name__)
+
+DAY_S = 86_400
+HOUR_S = 3_600
+Kind = Literal["prop", "other", "none", "eval", "val"]
+_PRIORITY: dict[str, int] = {"none": 0, "other": 1, "prop": 2}
+_TMP_SUFFIX = ".tmp.npz"
+
+
+@dataclass(frozen=True)
+class SoundSlot:
+    station: str
+    start_ts: int
+    end_ts: int
+    kind: Kind
+
+
+def _day_start(day: date) -> int:
+    return int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
+
+
+def _day_of(ts: int) -> date:
+    return datetime.fromtimestamp(ts, UTC).date()
+
+
+def _none_slots(station: str, day: date, cfg: Config, rng: np.random.Generator) -> list[SoundSlot]:
+    """Random slots, one per distinct hour, each lying inside its own UTC hour."""
+    n = min(cfg.none_slots_per_day, 24)
+    hours = np.sort(rng.choice(24, size=n, replace=False))
+    lo, hi = cfg.hum_window_s, HOUR_S - cfg.none_slot_s
+    out = []
+    for h in hours:
+        s = _day_start(day) + int(h) * HOUR_S + int(rng.integers(lo, hi + 1))
+        out.append(SoundSlot(station, s - cfg.hum_window_s, s + cfg.none_slot_s, "none"))
+    return out
+
+
+def _pass_slots(rows: pd.DataFrame, station: str, kind: Kind, cfg: Config) -> list[SoundSlot]:
+    return [
+        SoundSlot(
+            station,
+            int(r.start_ts) - cfg.hum_window_s - cfg.slot_pad_s,
+            int(r.end_ts) + cfg.slot_pad_s,
+            kind,
+        )
+        for r in rows.itertuples()
+    ]
+
+
+def _merge(slots: list[SoundSlot]) -> list[SoundSlot]:
+    """Merge overlapping or touching slots of one station; highest-priority kind wins."""
+    out: list[SoundSlot] = []
+    for s in sorted(slots, key=lambda x: (x.start_ts, x.end_ts)):
+        if out and s.start_ts <= out[-1].end_ts:
+            last = out[-1]
+            kind = max(last.kind, s.kind, key=lambda k: _PRIORITY[k])
+            out[-1] = SoundSlot(last.station, last.start_ts, max(last.end_ts, s.end_ts), kind)
+        else:
+            out.append(s)
+    return out
+
+
+def plan_slots(
+    passes: pd.DataFrame, days: dict[str, list[date]], cfg: Config, seed: int
+) -> list[SoundSlot]:
+    """Prop, other and none slots per station and day, merged per station."""
+    rng = np.random.default_rng(seed)
+    result: list[SoundSlot] = []
+    for station in sorted(days):
+        mine = passes[passes["station"] == station]
+        day_of_pass = mine["tmin_ts"].map(_day_of)
+        slots: list[SoundSlot] = []
+        for day in sorted(days[station]):
+            today = mine[day_of_pass == day]
+            prop = today[
+                (today["cls"] == "PROP")
+                & today["airborne"]
+                & (today["min_slant_km"] <= cfg.outer_km["PROP"])
+            ]
+            cand = today[
+                today["cls"].isin(["JET", "HELI"]) & (today["min_slant_km"] <= cfg.core_km)
+            ].sort_values("pass_id")
+            k = min(cfg.other_slots_per_day, len(cand))
+            chosen = cand.iloc[np.sort(rng.choice(len(cand), size=k, replace=False))]
+            slots += _pass_slots(prop, station, "prop", cfg)
+            slots += _pass_slots(chosen, station, "other", cfg)
+            slots += _none_slots(station, day, cfg, rng)
+        result += _merge(slots)
+    return result
+
+
+def plan_eval_slots(
+    days: list[date], cfg: Config, kind: Literal["eval", "val"] = "eval"
+) -> list[SoundSlot]:
+    """Whole UTC days for every station."""
+    return [
+        SoundSlot(st, _day_start(d), _day_start(d) + DAY_S, kind)
+        for d in sorted(days)
+        for st in sorted(cfg.stations)
+    ]
+
+
+def eval_slots(cfg: Config) -> list[SoundSlot]:
+    """Eval days (kind eval) and val days (kind val)."""
+    ev = [date.fromisoformat(d) for d in cfg.eval_days]
+    va = [date.fromisoformat(d) for d in cfg.val_days]
+    return plan_eval_slots(ev, cfg, "eval") + plan_eval_slots(va, cfg, "val")
+
+
+def _sound_dir(cfg: Config) -> Path:
+    return cfg.data_dir() / "raw" / "sound"
+
+
+def _slot_path(cfg: Config, slot: SoundSlot) -> Path:
+    day = _day_of(slot.start_ts).isoformat()
+    name = f"{slot.start_ts}_{slot.end_ts}_{slot.kind}.npz"
+    return _sound_dir(cfg) / slot.station / day / name
+
+
+def download_slots(client: Any, slots: list[SoundSlot], cfg: Config) -> int:
+    """Fetch missing slots one at a time; return the number fetched.
+
+    An empty response is stored as an empty block so a rerun skips it.
+    """
+    n = 0
+    for slot in slots:
+        path = _slot_path(cfg, slot)
+        if path.exists():
+            continue
+        block = fetch_sonic(client, slot.station, slot.start_ts, slot.end_ts)
+        if len(block.t) == 0:
+            log.warning("empty response for %s %d-%d", slot.station, slot.start_ts, slot.end_ts)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.stem + _TMP_SUFFIX)
+        save_sound(block, tmp)
+        os.replace(tmp, path)
+        del block
+        n += 1
+    return n
+
+
+def _parse_name(path: Path) -> tuple[int, int] | None:
+    parts = path.stem.split("_")
+    if path.name.endswith(_TMP_SUFFIX) or len(parts) != 3:
+        return None
+    return int(parts[0]), int(parts[1])
+
+
+def load_sound(cfg: Config, station: str, start_ts: int, end_ts: int) -> SoundBlock:
+    """All stored seconds of `station` in [start_ts, end_ts), merged across files."""
+    root = _sound_dir(cfg) / station
+    blocks = []
+    day = _day_of(start_ts) - timedelta(days=1)  # a file may start the day before
+    while _day_start(day) < end_ts:
+        for path in sorted((root / day.isoformat()).glob("*.npz")):
+            span = _parse_name(path)
+            if span and span[0] < end_ts and span[1] > start_ts:
+                blocks.append(load_sound_file(path))
+        day += timedelta(days=1)
+    if not blocks:
+        return empty(station)
+    return slice_time(concat(blocks), start_ts, end_ts)
+
+
+def slots_path(cfg: Config) -> Path:
+    return cfg.data_dir() / "interim" / "slots.parquet"
+
+
+def load_slots(cfg: Config) -> list[SoundSlot]:
+    df = pd.read_parquet(slots_path(cfg))
+    return [
+        SoundSlot(str(r.station), int(r.start_ts), int(r.end_ts), r.kind)  # type: ignore[arg-type]
+        for r in df.itertuples()
+    ]

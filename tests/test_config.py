@@ -93,3 +93,19 @@ def test_cli_no_command_returns_nonzero(capsys):
     from acras.cli import main
 
     assert main([]) != 0
+
+
+def test_val_days_one_per_study_week():
+    from datetime import timedelta
+
+    def monday(d: str) -> str:
+        day = date.fromisoformat(d)
+        return (day - timedelta(days=day.weekday())).isoformat()
+
+    assert sorted(monday(d) for d in CFG.val_days) == sorted(
+        CFG.study_weeks_summer + CFG.study_weeks_winter
+    )
+    assert not set(CFG.val_days) & set(CFG.eval_days)
+    assert not any(
+        in_outage(st, date.fromisoformat(d), CFG) for st in CFG.stations for d in CFG.val_days
+    )

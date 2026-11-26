@@ -272,3 +272,16 @@ class FakeMeteoClient:
     def get_json(self, path: str, params: dict[str, str]) -> list[dict]:
         self.calls += 1
         return [meteo_row(ts=params["from"], temp=3.0)]
+
+
+class FakeSonicClient:
+    """Fake ApiClient for sound: one synthetic second per requested second."""
+
+    def __init__(self, empty: bool = False) -> None:
+        self.empty = empty
+        self.calls = 0
+
+    def get_json(self, path: str, params: dict[str, str]) -> dict:
+        self.calls += 1
+        a, b = ts(params["from"]), ts(params["to"])
+        return historic_payload(a, 0 if self.empty else b - a)
