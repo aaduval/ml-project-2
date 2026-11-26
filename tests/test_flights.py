@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 from helpers import MIDNIGHT, T0, FakeClient, flight_row, tracks_for
 
+from acras.api import AuthError
 from acras.config import CFG
 from acras.flights import (
     build_passes,
@@ -44,13 +45,14 @@ def test_download_resumes(tmp_cfg):
     c = FakeClient(hours=3)
     download_flights(c, T0, T0 + 3 * 3600, tmp_cfg)
     c2 = FakeClient(hours=3)
-    assert download_flights(c2, T0, T0 + 3 * 3600, tmp_cfg) == 0 and c2.calls == 0
+    assert download_flights(c2, T0, T0 + 3 * 3600, tmp_cfg) == (0, 0) and c2.calls == 0
 
 
-def test_crash_mid_run_then_resume_no_duplicates(tmp_cfg):
-    with pytest.raises(RuntimeError):
-        download_flights(FakeClient(hours=3, fail_at=1), T0, T0 + 3 * 3600, tmp_cfg)
-    download_flights(FakeClient(hours=3), T0, T0 + 3 * 3600, tmp_cfg)
+def test_failed_hour_is_isolated_then_resumed_no_duplicates(tmp_cfg, caplog):
+    got = download_flights(FakeClient(hours=3, fail_at=1), T0, T0 + 3 * 3600, tmp_cfg)
+    assert got == (2, 1) and "simulated network failure" in caplog.text
+    c = FakeClient(hours=3)
+    assert download_flights(c, T0, T0 + 3 * 3600, tmp_cfg) == (1, 0) and c.calls == 1
     t = load_tracks(tmp_cfg, T0, T0 + 3 * 3600)
     assert len(t) == 9 and not t.duplicated(["icao24", "ts"]).any()
 
@@ -63,8 +65,8 @@ def test_empty_hour_is_marked_done(tmp_cfg):
             self.calls += 1
             return []
 
-    assert download_flights(Empty(), T0, T0 + 3600, tmp_cfg) == 1
-    assert download_flights(Empty(), T0, T0 + 3600, tmp_cfg) == 0
+    assert download_flights(Empty(), T0, T0 + 3600, tmp_cfg) == (1, 0)
+    assert download_flights(Empty(), T0, T0 + 3600, tmp_cfg) == (0, 0)
     assert load_tracks(tmp_cfg, T0, T0 + 3600).empty
 
 
@@ -105,3 +107,24 @@ def test_cli_download_and_build_passes(tmp_cfg):
     cli._cmd_download_flights(args, tmp_cfg, client=FakeClient(hours=24))
     assert cli._cmd_build_passes(argparse.Namespace(), tmp_cfg) == 0
     assert not pd.read_parquet(passes_path(tmp_cfg)).empty
+
+
+def test_auth_error_propagates_from_flights(tmp_cfg):
+    class Denied:
+        def get_json(self, path, params):
+            raise AuthError("denied")
+
+    with pytest.raises(AuthError):
+        download_flights(Denied(), T0, T0 + 3600, tmp_cfg)
+    assert not (tmp_cfg.data_dir() / "raw" / "flights" / "_done.txt").exists()
+
+
+def test_cli_download_flights_exit_code_on_failure(tmp_cfg):
+    import argparse
+
+    from acras import cli
+
+    args = argparse.Namespace(start="2026-07-18", end="2026-07-19")
+    rc = cli._cmd_download_flights(args, tmp_cfg, client=FakeClient(hours=24, fail_at=3))
+    assert rc == 1
+    assert cli._cmd_download_flights(args, tmp_cfg, client=FakeClient(hours=24)) == 0

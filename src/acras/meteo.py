@@ -9,7 +9,7 @@ from typing import Any
 
 import pandas as pd
 
-from acras.api import fetch_meteo
+from acras.api import AuthError, fetch_meteo
 from acras.config import Config
 
 log = logging.getLogger(__name__)
@@ -92,18 +92,29 @@ def _write_parquet_atomic(df: pd.DataFrame, path: Path) -> None:
     os.replace(tmp, path)
 
 
-def download_meteo(client: Any, start_day: date, end_day: date, cfg: Config) -> int:
-    """Fetch and store [start_day, end_day) one day at a time; return days fetched.
+def download_meteo(
+    client: Any, start_day: date, end_day: date, cfg: Config
+) -> tuple[int, int]:
+    """Fetch and store [start_day, end_day) one day at a time; return (fetched, failed).
 
-    Days whose parquet already exists are skipped.
+    Days whose parquet already exists are skipped. A failed day is logged and left
+    missing (a rerun retries it); AuthError aborts.
     """
-    fetched = 0
+    fetched = failed = 0
     day = start_day
     while day < end_day:
         path = _day_path(cfg, day)
         if not path.exists():
             a = int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
-            rows = fetch_meteo(client, a, a + DAY_S)
+            try:
+                rows = fetch_meteo(client, a, a + DAY_S)
+            except AuthError:
+                raise
+            except RuntimeError as e:
+                log.error("meteo %s failed: %s", day, e)
+                failed += 1
+                day += timedelta(days=1)
+                continue
             reduced = reduce_meteo(rows, cfg)
             n_raw = len(rows)
             del rows  # free the raw day before moving on
@@ -111,7 +122,7 @@ def download_meteo(client: Any, start_day: date, end_day: date, cfg: Config) -> 
             log.info("meteo %s: %d raw records, %d rows kept", day, n_raw, len(reduced))
             fetched += 1
         day += timedelta(days=1)
-    return fetched
+    return fetched, failed
 
 
 def load_meteo(cfg: Config, start_ts: int, end_ts: int) -> pd.DataFrame:

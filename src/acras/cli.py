@@ -22,9 +22,9 @@ def _cmd_download_flights(args: argparse.Namespace, cfg: Config, client: Any = N
     if end <= start:
         raise SystemExit("--end must be after --start (end is exclusive)")
     client = client or ApiClient(api_key())
-    n = download_flights(client, start, end, cfg)
-    log.info("downloaded %d hour(s)", n)
-    return 0
+    n, failed = download_flights(client, start, end, cfg)
+    log.info("downloaded %d hour(s), %d failed", n, failed)
+    return 1 if failed else 0
 
 
 def _cmd_download_meteo(args: argparse.Namespace, cfg: Config, client: Any = None) -> int:
@@ -35,9 +35,9 @@ def _cmd_download_meteo(args: argparse.Namespace, cfg: Config, client: Any = Non
     if end <= start:
         raise SystemExit("--end must be after --start (end is exclusive)")
     client = client or ApiClient(api_key())
-    n = download_meteo(client, start, end, cfg)
-    log.info("downloaded %d day(s)", n)
-    return 0
+    n, failed = download_meteo(client, start, end, cfg)
+    log.info("downloaded %d day(s), %d failed", n, failed)
+    return 1 if failed else 0
 
 
 def _cmd_build_passes(args: argparse.Namespace, cfg: Config) -> int:
@@ -80,9 +80,9 @@ def _cmd_download_sound(args: argparse.Namespace, cfg: Config, client: Any = Non
     from acras.download import download_slots, load_slots
 
     client = client or ApiClient(api_key())
-    n = download_slots(client, load_slots(cfg), cfg)
-    log.info("downloaded %d slot(s)", n)
-    return 0
+    n, failed = download_slots(client, load_slots(cfg), cfg)
+    log.info("downloaded %d slot(s), %d failed", n, failed)
+    return 1 if failed else 0
 
 
 def _cmd_download_eval(args: argparse.Namespace, cfg: Config, client: Any = None) -> int:
@@ -90,9 +90,9 @@ def _cmd_download_eval(args: argparse.Namespace, cfg: Config, client: Any = None
     from acras.download import download_slots, eval_slots
 
     client = client or ApiClient(api_key())
-    n = download_slots(client, eval_slots(cfg), cfg)
-    log.info("downloaded %d eval/val day file(s)", n)
-    return 0
+    n, failed = download_slots(client, eval_slots(cfg), cfg)
+    log.info("downloaded %d eval/val day file(s), %d failed", n, failed)
+    return 1 if failed else 0
 
 
 def _cmd_quality(args: argparse.Namespace, cfg: Config) -> int:

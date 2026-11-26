@@ -4,8 +4,10 @@ from datetime import date
 from itertools import pairwise
 
 import pandas as pd
+import pytest
 from helpers import FakeSonicClient, ts
 
+from acras.api import AuthError
 from acras.config import CFG
 from acras.download import (
     SoundSlot,
@@ -104,13 +106,13 @@ def test_none_slot_count_and_inside_own_hour():
 def test_download_skips_existing(tmp_cfg):
     download_slots(FakeSonicClient(), SLOTS, tmp_cfg)
     c = FakeSonicClient()
-    assert download_slots(c, SLOTS, tmp_cfg) == 0 and c.calls == 0
+    assert download_slots(c, SLOTS, tmp_cfg) == (0, 0) and c.calls == 0
 
 
 def test_empty_slot_marked_done(tmp_cfg):
     download_slots(FakeSonicClient(empty=True), SLOTS[:1], tmp_cfg)
     c = FakeSonicClient()
-    assert download_slots(c, SLOTS[:1], tmp_cfg) == 0
+    assert download_slots(c, SLOTS[:1], tmp_cfg) == (0, 0)
     assert len(load_sound(tmp_cfg, "ACRAS1-8", NOON, NOON + 60).t) == 0
 
 
@@ -131,3 +133,40 @@ def test_cli_plan_and_download_sound(tmp_cfg):
     assert _cmd_plan_slots(None, tmp_cfg) == 0 and slots_path(tmp_cfg).exists()
     slots = load_slots(tmp_cfg)[:2]
     assert slots and all(isinstance(s, SoundSlot) for s in slots)
+
+
+class _FlakySound(FakeSonicClient):
+    def __init__(self, fail_on_call: int, exc: Exception) -> None:
+        super().__init__()
+        self.fail_on_call, self.exc = fail_on_call, exc
+
+    def get_json(self, path, params):
+        if self.calls == self.fail_on_call:
+            self.calls += 1
+            raise self.exc
+        return super().get_json(path, params)
+
+
+def test_failed_slot_is_isolated_and_retried_later(tmp_cfg, caplog):
+    got = download_slots(_FlakySound(0, RuntimeError("boom")), SLOTS, tmp_cfg)
+    assert got == (1, 1) and "boom" in caplog.text
+    c = FakeSonicClient()
+    assert download_slots(c, SLOTS, tmp_cfg) == (1, 0) and c.calls == 1
+
+
+def test_auth_error_propagates_from_sound(tmp_cfg):
+    with pytest.raises(AuthError):
+        download_slots(_FlakySound(0, AuthError("no")), SLOTS, tmp_cfg)
+
+
+def test_cli_download_sound_exit_code_on_failure(tmp_cfg):
+    from acras import cli
+    from acras.download import slots_path
+
+    slots_path(tmp_cfg).parent.mkdir(parents=True)
+    pd.DataFrame(
+        [(s.station, s.start_ts, s.end_ts, s.kind) for s in SLOTS],
+        columns=["station", "start_ts", "end_ts", "kind"],
+    ).to_parquet(slots_path(tmp_cfg), index=False)
+    assert cli._cmd_download_sound(None, tmp_cfg, client=_FlakySound(0, RuntimeError("x"))) == 1
+    assert cli._cmd_download_sound(None, tmp_cfg, client=FakeSonicClient()) == 0

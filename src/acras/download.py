@@ -10,7 +10,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
-from acras.api import fetch_sonic
+from acras.api import AuthError, fetch_sonic
 from acras.config import Config
 from acras.sound import (
     SoundBlock,
@@ -140,17 +140,28 @@ def _slot_path(cfg: Config, slot: SoundSlot) -> Path:
     return _sound_dir(cfg) / slot.station / day / name
 
 
-def download_slots(client: Any, slots: list[SoundSlot], cfg: Config) -> int:
-    """Fetch missing slots one at a time; return the number fetched.
+def download_slots(client: Any, slots: list[SoundSlot], cfg: Config) -> tuple[int, int]:
+    """Fetch missing slots one at a time; return (fetched, failed).
 
-    An empty response is stored as an empty block so a rerun skips it.
+    An empty response is stored as an empty block so a rerun skips it. A failed slot
+    is logged and left missing (a rerun retries it); AuthError aborts.
     """
-    n = 0
+    n = failed = 0
     for slot in slots:
         path = _slot_path(cfg, slot)
         if path.exists():
             continue
-        block = fetch_sonic(client, slot.station, slot.start_ts, slot.end_ts)
+        try:
+            block = fetch_sonic(client, slot.station, slot.start_ts, slot.end_ts)
+        except AuthError:
+            raise
+        except RuntimeError as e:
+            log.error(
+                "slot %s %d-%d (%s) failed: %s",
+                slot.station, slot.start_ts, slot.end_ts, slot.kind, e,
+            )
+            failed += 1
+            continue
         if len(block.t) == 0:
             log.warning("empty response for %s %d-%d", slot.station, slot.start_ts, slot.end_ts)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -159,7 +170,7 @@ def download_slots(client: Any, slots: list[SoundSlot], cfg: Config) -> int:
         os.replace(tmp, path)
         del block
         n += 1
-    return n
+    return n, failed
 
 
 def _parse_name(path: Path) -> tuple[int, int] | None:

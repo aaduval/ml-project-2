@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from acras.aircraft_types import classify
-from acras.api import HOUR_S, chunks, fetch_flights, iso
+from acras.api import HOUR_S, AuthError, chunks, fetch_flights, iso
 from acras.config import Config
 from acras.geometry import station_geometry
 
@@ -111,8 +111,12 @@ def _write_parquet_atomic(df: pd.DataFrame, path: Path) -> None:
     os.replace(tmp, path)
 
 
-def download_flights(client: Any, start_ts: int, end_ts: int, cfg: Config) -> int:
-    """Fetch, reduce and store [start_ts, end_ts) one hour at a time; return hours fetched.
+def download_flights(
+    client: Any, start_ts: int, end_ts: int, cfg: Config
+) -> tuple[int, int]:
+    """Fetch, reduce and store [start_ts, end_ts) one hour at a time; return (fetched, failed).
+
+    A failed hour is logged and left undone (a rerun retries it); AuthError aborts.
 
     Hours already listed in _done.txt are skipped. The hour's parquet is written first
     (atomically, overwriting any leftover from a crash), then the hour is appended to
@@ -120,19 +124,26 @@ def download_flights(client: Any, start_ts: int, end_ts: int, cfg: Config) -> in
     """
     done = _read_done(cfg)
     done_path = _flights_dir(cfg) / "_done.txt"
-    fetched = 0
+    fetched = failed = 0
     for a, b in chunks(start_ts - start_ts % HOUR_S, end_ts, HOUR_S):
         key = iso(a)
         if key in done:
             continue
-        batch = reduce_flight_batch(fetch_flights(client, a, min(b, end_ts)), cfg)
+        try:
+            batch = reduce_flight_batch(fetch_flights(client, a, min(b, end_ts)), cfg)
+        except AuthError:
+            raise
+        except RuntimeError as e:
+            log.error("flights %s failed: %s", key, e)
+            failed += 1
+            continue
         _write_parquet_atomic(batch, _hour_path(cfg, a))
         with done_path.open("a") as fh:
             fh.write(key + "\n")
         log.info("flights %s: %d rows kept", key, len(batch))
         del batch  # raw rows were already freed inside reduce; drop the reduced frame too
         fetched += 1
-    return fetched
+    return fetched, failed
 
 
 def _hour_paths(cfg: Config, start_ts: int, end_ts: int) -> Iterator[Path]:
