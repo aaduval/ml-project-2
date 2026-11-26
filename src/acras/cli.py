@@ -1,9 +1,7 @@
 """Command-line entry point; later tasks add subcommands."""
 
 import argparse
-import contextlib
 import logging
-from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -163,36 +161,25 @@ def _cmd_label(args: argparse.Namespace, cfg: Config) -> int:
             len(missing), ", ".join(d.isoformat() for d in missing),
         )
         return 1
-    with _sweep_veto(cfg):
-        n = build_labels(cfg, days)
+    n = build_labels(cfg, days, _sweep_provider(cfg))
     log.info("labelled %d station-day(s)", n)
     return 0
 
 
-@contextlib.contextmanager
-def _sweep_veto(cfg: Config) -> Iterator[None]:
-    """Give `label_station_day` the sweep mask from the noise maps on disk (none: no-op)."""
+def _sweep_provider(cfg: Config) -> Any:
+    """`(station, day) -> sweep mask` from the noise maps on disk, or None when there are none."""
     maps_dir = cfg.data_dir() / "interim" / "noise_maps"
     if not maps_dir.is_dir() or not any(maps_dir.glob("*.npz")):
-        yield
-        return
-    from acras import labels
+        return None
     from acras.background import day_sweep, load_noise_map, noise_map_path
     from acras.config import season_of
+    from acras.labels import _day_start
 
-    original = labels.label_station_day
+    def sweep_for(station: str, day: date) -> Any:
+        path = noise_map_path(cfg, station, season_of(_day_start(day)))
+        return day_sweep(cfg, station, day, load_noise_map(path)) if path.exists() else None
 
-    def with_sweep(station: Any, day: date, *rest: Any, sweep: Any = None) -> Any:
-        path = noise_map_path(cfg, station.name, season_of(labels._day_start(day)))
-        if sweep is None and path.exists():
-            sweep = day_sweep(cfg, station.name, day, load_noise_map(path))
-        return original(station, day, *rest, sweep=sweep)
-
-    labels.label_station_day = with_sweep
-    try:
-        yield
-    finally:
-        labels.label_station_day = original
+    return sweep_for
 
 
 def _cmd_noise_maps(args: argparse.Namespace, cfg: Config) -> int:
