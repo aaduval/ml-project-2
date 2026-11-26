@@ -89,7 +89,7 @@ class ApiClient:
                 else:
                     raise RuntimeError(f"{where}: HTTP {code}") from None
                 cause = f"HTTP {code}"
-            except (OSError, http.client.HTTPException) as e:
+            except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
                 wait = min(_NET_BACKOFF_S * attempt, _MAX_BACKOFF_S)
                 cause = type(e).__name__
             log.warning(

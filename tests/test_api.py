@@ -186,3 +186,28 @@ def test_retry_log_has_no_key(caplog):
     c, _ = _client([ConnectionResetError("reset"), _ok([])])
     c.get_json("x", {"from": "f"})
     assert "ConnectionResetError" in caplog.text and "SECRET" not in caplog.text
+
+
+class _RawResp:
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+
+def test_truncated_json_retried_once():
+    c, slept = _client([_RawResp(b'{"a": [1, 2'), _RawResp(b'{"a": 1}')])
+    assert c.get_json("x", {}) == {"a": 1} and slept == [5]
+
+
+def test_truncated_json_every_time_gives_up_naming_cause():
+    c, _ = _client([_RawResp(b'{"a":')] * 3, max_tries=3)
+    with pytest.raises(RuntimeError, match="JSONDecodeError"):
+        c.get_json("x", {"from": "f"})
