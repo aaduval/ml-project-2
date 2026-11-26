@@ -1,5 +1,6 @@
 import json
 
+import numpy as np
 import pandas as pd
 from helpers import (
     DAY,
@@ -131,3 +132,38 @@ def test_calibrate_cli_runs(tmp_cfg):
     _two_pass_setup(tmp_cfg)
     assert _cmd_calibrate(argparse.Namespace(), tmp_cfg) == 0
     assert (tmp_cfg.data_dir() / "interim" / "inaudible.parquet").exists()
+
+
+def test_fit_delta_without_evidence_keeps_configured_offset(caplog):
+    trk = _track(1.0, 800, 60)
+    with caplog.at_level("WARNING"):
+        got = fit_delta([(trk, random_block(trk))], ST1, 20.0, CFG)
+    assert got == CFG.delay_offset_s["ACRAS1-8"]
+    assert "ACRAS1-8" in caplog.text
+
+
+def test_fit_delta_tie_prefers_configured_offset(monkeypatch):
+    import acras.calibrate as cal
+
+    monkeypatch.setattr(cal, "_grid_score", lambda *a, **k: 50.0)
+    trk = _track(1.0, 800, 60)
+    pair = [(trk, measured_direction(block_with_peak(0, 0)))]
+    assert cal._fit_delta_meas(pair, ST1, 20.0, CFG, np.arange(-10, 11)) == (-2.0, False)
+    st2 = CFG.stations["ACRAS2-8"]
+    assert cal._fit_delta_meas(pair, st2, 20.0, CFG, np.arange(-10, 11)) == (-1.0, False)
+
+
+def test_calibrate_records_fallback(tmp_cfg):
+    result = None
+    from acras.flights import build_passes, load_tracks, passes_path
+
+    mute = straight_track(ST1, 1.0, ST1.alt_m + 800, 60, NOON, 400, icao24="bbb222")
+    write_tracks(tmp_cfg, mute.assign(callsign="X", type_code="C172"))
+    mark_flights_done(tmp_cfg, [DAY])
+    passes = build_passes(load_tracks(tmp_cfg, 0, 2**40), tmp_cfg).assign(cls="PROP")
+    passes_path(tmp_cfg).parent.mkdir(parents=True, exist_ok=True)
+    passes.to_parquet(passes_path(tmp_cfg), index=False)
+    _store(tmp_cfg, random_block(interpolate_tracks(mute, 120)))
+    result = calibrate(tmp_cfg)
+    assert result["delta_s"]["ACRAS1-8"] == tmp_cfg.delay_offset_s["ACRAS1-8"]
+    assert result["fallback"]["ACRAS1-8"] is True

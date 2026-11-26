@@ -122,10 +122,23 @@ def _fit_delta_meas(
     temp_c: float | list[float],
     cfg: Config,
     grid: np.ndarray,
-) -> float:
+) -> tuple[float, bool]:
+    """(delta, fell_back). Without evidence the configured offset is kept.
+
+    Ties go to the candidate closest to the configured offset.
+    """
+    configured = float(cfg.delay_offset_s.get(station.name, 0.0))
     temps = temp_c if isinstance(temp_c, list) else [temp_c] * len(pairs)
     scores = [_grid_score(pairs, station, temps, float(d), cfg) for d in grid]
-    return float(grid[max(range(len(scores)), key=scores.__getitem__)])
+    best = max(scores, default=0.0)
+    if best < cfg.audible_min_seconds:
+        log.warning(
+            "%s: best delay score %.1f < %d: no evidence, keeping configured %.1f s",
+            station.name, best, cfg.audible_min_seconds, configured,
+        )
+        return configured, True
+    tied = [float(d) for d, sc in zip(grid, scores, strict=True) if np.isclose(sc, best)]
+    return min(tied, key=lambda d: abs(d - configured)), False
 
 
 def fit_delta(
@@ -137,7 +150,7 @@ def fit_delta(
 ) -> float:
     """Delay offset on `grid` (s) maximising the soft agreement (closer alignment scores higher)."""
     meas_pairs = [(trk, measured_direction(blk)) for trk, blk in pairs]
-    return _fit_delta_meas(meas_pairs, station, temp_c, cfg, grid)
+    return _fit_delta_meas(meas_pairs, station, temp_c, cfg, grid)[0]
 
 
 @dataclass(frozen=True)
@@ -201,6 +214,7 @@ def calibrate(cfg: Config) -> dict:
     days = select_days(cfg)
     delta_s: dict[str, float] = {}
     n_passes: dict[str, int] = {}
+    fallback: dict[str, bool] = {}
     collected: dict[str, list[_PassData]] = {}
     for station, st in cfg.stations.items():
         data = _collect(cfg, station, passes, {d.isoformat() for d in days[station]})
@@ -208,12 +222,13 @@ def calibrate(cfg: Config) -> dict:
         n_passes[station] = len(data)
         if not data:
             log.warning("%s: no passes with sound; keeping the configured delay", station)
+            fallback[station] = True
             continue
-        delta_s[station] = _fit_delta_meas(
+        delta_s[station], fallback[station] = _fit_delta_meas(
             [(d.track, d.meas) for d in data], st, [d.temp_c for d in data], cfg, DELTA_GRID
         )
         log.info("%s: delta %.1f s from %d pass(es)", station, delta_s[station], len(data))
-    result = {"delta_s": delta_s, "n_passes": n_passes}
+    result = {"delta_s": delta_s, "n_passes": n_passes, "fallback": fallback}
     path = calibration_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, indent=2))
