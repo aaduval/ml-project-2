@@ -1,7 +1,9 @@
 """Command-line entry point; later tasks add subcommands."""
 
 import argparse
+import contextlib
 import logging
+from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -161,8 +163,75 @@ def _cmd_label(args: argparse.Namespace, cfg: Config) -> int:
             len(missing), ", ".join(d.isoformat() for d in missing),
         )
         return 1
-    n = build_labels(cfg, days)
+    with _sweep_veto(cfg):
+        n = build_labels(cfg, days)
     log.info("labelled %d station-day(s)", n)
+    return 0
+
+
+@contextlib.contextmanager
+def _sweep_veto(cfg: Config) -> Iterator[None]:
+    """Give `label_station_day` the sweep mask from the noise maps on disk (none: no-op)."""
+    maps_dir = cfg.data_dir() / "interim" / "noise_maps"
+    if not maps_dir.is_dir() or not any(maps_dir.glob("*.npz")):
+        yield
+        return
+    from acras import labels
+    from acras.background import day_sweep, load_noise_map, noise_map_path
+    from acras.config import season_of
+
+    original = labels.label_station_day
+
+    def with_sweep(station: Any, day: date, *rest: Any, sweep: Any = None) -> Any:
+        path = noise_map_path(cfg, station.name, season_of(labels._day_start(day)))
+        if sweep is None and path.exists():
+            sweep = day_sweep(cfg, station.name, day, load_noise_map(path))
+        return original(station, day, *rest, sweep=sweep)
+
+    labels.label_station_day = with_sweep
+    try:
+        yield
+    finally:
+        labels.label_station_day = original
+
+
+def _cmd_noise_maps(args: argparse.Namespace, cfg: Config) -> int:
+    import numpy as np
+
+    from acras.background import (
+        map_from_counts,
+        noise_map_path,
+        peak_counts,
+        save_noise_map,
+    )
+    from acras.config import season_of
+    from acras.download import load_sound
+    from acras.labels import DAY_S, Label, _day_start, labels_path, load_labels
+    from acras.quality import select_days
+
+    if _missing_stage(cfg.data_dir() / "interim" / "labels", "label"):
+        return 1
+    counts: dict[tuple[str, str], Any] = {}
+    for st, days in select_days(cfg).items():
+        for day in days:
+            if not labels_path(cfg, st, day).exists():
+                continue
+            start = _day_start(day)
+            block = load_sound(cfg, st, start, start + DAY_S)
+            if not len(block.t):
+                continue
+            lab = load_labels(cfg, st, day).set_index("ts")["label"]
+            none = lab.reindex(block.t, fill_value=Label.UNSURE).to_numpy() == Label.NONE
+            key = (st, season_of(start))
+            counts[key] = counts.get(key, 0) + peak_counts(block.lf_az, block.lf_el, none)
+    for (st, season), c in sorted(counts.items()):
+        path = noise_map_path(cfg, st, season)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save_noise_map(map_from_counts(np.asarray(c), st, season), path)
+        log.info("noise map %s %s from %d background seconds", st, season, int(np.sum(c)))
+    if not counts:
+        log.error("no labelled station-day has sound yet: run `acras download-sound` first")
+        return 1
     return 0
 
 
@@ -183,6 +252,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("download-eval", help="Download eval and val days of sound.")
     sub.add_parser("quality", help="Write the data quality report and gate eval/val days.")
     sub.add_parser("label", help="Label every second of the selected study days from ADS-B.")
+    sub.add_parser("noise-maps", help="Build label-cleaning noise maps from NONE seconds.")
     return parser
 
 
@@ -204,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
         "download-eval": _cmd_download_eval,
         "quality": _cmd_quality,
         "label": _cmd_label,
+        "noise-maps": _cmd_noise_maps,
     }
     handler = handlers.get(args.command)
     if handler is None:
