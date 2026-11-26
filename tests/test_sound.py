@@ -64,3 +64,11 @@ def test_concat_dedupes_and_sorts():
 def test_slice_end_exclusive():
     a = parse_sonic_payload(historic_payload(100, n=10), "ACRAS1-8")
     assert slice_time(a, 102, 105).t.tolist() == [102, 103, 104]
+
+
+def test_last_record_with_empty_stream_is_zero_filled():
+    rec = last_record(1_784_340_000)
+    rec["vlfAzimuth"] = []
+    rec["lfElevation"] = None
+    b = parse_sonic_payload(rec, "ACRAS1-8")
+    assert b.t.tolist() == [1_784_340_000] and b.vlf_az.sum() == 0 and b.lf_el.sum() == 0

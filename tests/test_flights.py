@@ -174,3 +174,38 @@ def test_type_resolution_most_frequent_then_smallest(tmp_cfg):
     shutil.rmtree(other)
     download_flights(_RowsClient(pts), base, base + 3600, tmp_cfg)
     assert set(load_tracks(tmp_cfg, base, base + 3600)["type_code"]) == {"PC12"}
+
+
+@pytest.mark.parametrize("start,end", [(T0 + 1, T0 + 3600), (T0, T0 + 3601)])
+def test_download_flights_rejects_unaligned_bounds(tmp_cfg, start, end):
+    with pytest.raises(ValueError, match="multiple of 3600"):
+        download_flights(FakeClient(hours=1), start, end, tmp_cfg)
+
+
+def test_icao24_is_normalised():
+    rows = [
+        flight_row(icao24=" ABC123 ", pos="2026-07-18T10:00:00Z"),
+        flight_row(icao24="abc123", pos="2026-07-18T10:00:00Z"),
+    ]
+    out = reduce_flight_batch(rows, CFG)
+    assert out["icao24"].tolist() == ["abc123"]
+
+
+@pytest.mark.parametrize("bad", ["2026-07-18T10:00:00", "2026-07-18T00:00:00Z", "nope"])
+def test_cli_rejects_non_date_arguments(bad, capsys):
+    from acras.cli import main
+
+    with pytest.raises(SystemExit) as e:
+        main(["download-flights", "--start", bad, "--end", "2026-07-20"])
+    assert e.value.code == 2 and "YYYY-MM-DD" in capsys.readouterr().err
+
+
+def test_main_exits_1_on_auth_error(monkeypatch, caplog):
+    from acras import cli
+
+    def boom(args, cfg, client=None):
+        raise AuthError("HTTP 401")
+
+    monkeypatch.setattr(cli, "_cmd_download_flights", boom)
+    assert cli.main(["download-flights", "--start", "2026-07-18", "--end", "2026-07-19"]) == 1
+    assert "HTTP 401" in caplog.text

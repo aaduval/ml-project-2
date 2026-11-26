@@ -57,7 +57,7 @@ def _stream_rows(records: list[dict], key: str, width: int) -> dict[int, list]:
     rows: dict[int, list] = {}
     for rec in records:
         if "dateTime" in rec:
-            pairs = [(_last_second(rec), rec[key])] if rec.get(key) is not None else []
+            pairs = [(_last_second(rec), rec[key])] if rec.get(key) else []
         else:
             pairs = [(int(i["startTime"]) // 1000, i["values"]) for i in rec.get(key) or []]
         for sec, values in pairs:

@@ -243,3 +243,11 @@ def test_changing_one_day_leaves_other_days_slots_identical():
     a = plan_slots(passes(0), plan_days, CFG, seed=3)
     b = plan_slots(passes(6), plan_days, CFG, seed=3)
     assert a != b and outside_middle(a) == outside_middle(b)
+
+
+def test_download_slots_logs_progress(tmp_cfg, caplog):
+    import logging
+
+    caplog.set_level(logging.INFO)
+    download_slots(FakeSonicClient(), SLOTS, tmp_cfg)
+    assert "slot 1/2 ACRAS1-8" in caplog.text and "slot 2/2 ACRAS2-8" in caplog.text

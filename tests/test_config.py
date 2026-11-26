@@ -44,8 +44,24 @@ def test_api_key_from_env(monkeypatch, tmp_path):
     assert api_key() == "fromenv"
 
 
-def test_missing_api_key_raises(monkeypatch, tmp_path):
+def test_api_key_found_from_subdirectory_via_repo_root(monkeypatch, tmp_path):
+    from acras import config
+
     monkeypatch.delenv("ACRAS_API_KEY", raising=False)
+    root = tmp_path / "repo"
+    sub = root / "src" / "deep"
+    sub.mkdir(parents=True)
+    (root / ".env").write_text("ACRAS_API_KEY='fromroot'\n")
+    monkeypatch.setattr(config, "_repo_root", lambda: root)
+    monkeypatch.chdir(sub)
+    assert api_key() == "fromroot"
+
+
+def test_missing_api_key_raises(monkeypatch, tmp_path):
+    from acras import config
+
+    monkeypatch.delenv("ACRAS_API_KEY", raising=False)
+    monkeypatch.setattr(config, "_repo_root", lambda: tmp_path / "nowhere")
     monkeypatch.chdir(tmp_path)
     with pytest.raises(RuntimeError, match="ACRAS_API_KEY"):
         api_key()

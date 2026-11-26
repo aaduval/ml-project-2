@@ -6,13 +6,24 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from acras.api import AuthError
 from acras.config import CFG, Config, api_key
 
 log = logging.getLogger(__name__)
 
 
+def _day_arg(text: str) -> str:
+    """argparse type: a plain YYYY-MM-DD date (no time of day)."""
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a date, use YYYY-MM-DD") from None
+    return text
+
+
 def _day_ts(text: str) -> int:
-    return int(datetime.fromisoformat(text).replace(tzinfo=UTC).timestamp())
+    day = date.fromisoformat(text)
+    return int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
 
 
 def _cmd_download_flights(args: argparse.Namespace, cfg: Config, client: Any = None) -> int:
@@ -138,11 +149,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     dl = sub.add_parser("download-flights", help="Download flights in hourly batches.")
-    dl.add_argument("--start", required=True, help="first day, YYYY-MM-DD (UTC)")
-    dl.add_argument("--end", required=True, help="end day YYYY-MM-DD, exclusive")
+    dl.add_argument("--start", required=True, type=_day_arg, help="first day, YYYY-MM-DD (UTC)")
+    dl.add_argument("--end", required=True, type=_day_arg, help="end day YYYY-MM-DD, exclusive")
     dm = sub.add_parser("download-meteo", help="Download meteo grid, one file per day.")
-    dm.add_argument("--start", required=True, help="first day, YYYY-MM-DD (UTC)")
-    dm.add_argument("--end", required=True, help="end day YYYY-MM-DD, exclusive")
+    dm.add_argument("--start", required=True, type=_day_arg, help="first day, YYYY-MM-DD (UTC)")
+    dm.add_argument("--end", required=True, type=_day_arg, help="end day YYYY-MM-DD, exclusive")
     sub.add_parser("build-passes", help="Build per-station passes from stored tracks.")
     sub.add_parser("plan-slots", help="Plan sound slots from passes.")
     sub.add_parser("download-sound", help="Download planned sound slots.")
@@ -157,19 +168,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return 2
-    logging.basicConfig(level=logging.INFO)
-    if args.command == "download-flights":
-        return _cmd_download_flights(args, CFG)
-    if args.command == "download-meteo":
-        return _cmd_download_meteo(args, CFG)
-    if args.command == "build-passes":
-        return _cmd_build_passes(args, CFG)
-    if args.command == "plan-slots":
-        return _cmd_plan_slots(args, CFG)
-    if args.command == "download-sound":
-        return _cmd_download_sound(args, CFG)
-    if args.command == "download-eval":
-        return _cmd_download_eval(args, CFG)
-    if args.command == "quality":
-        return _cmd_quality(args, CFG)
-    return 0
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    handlers = {
+        "download-flights": _cmd_download_flights,
+        "download-meteo": _cmd_download_meteo,
+        "build-passes": _cmd_build_passes,
+        "plan-slots": _cmd_plan_slots,
+        "download-sound": _cmd_download_sound,
+        "download-eval": _cmd_download_eval,
+        "quality": _cmd_quality,
+    }
+    handler = handlers.get(args.command)
+    if handler is None:
+        return 0
+    try:
+        return handler(args, CFG)
+    except AuthError as e:
+        log.error("aborting: %s", e)
+        return 1

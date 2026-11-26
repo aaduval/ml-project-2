@@ -10,7 +10,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
-from acras.api import AuthError, fetch_sonic
+from acras.api import AuthError, fetch_sonic, iso
 from acras.config import Config
 from acras.sound import (
     SoundBlock,
@@ -170,10 +170,14 @@ def download_slots(client: Any, slots: list[SoundSlot], cfg: Config) -> tuple[in
     is logged and left missing (a rerun retries it); AuthError aborts.
     """
     n = failed = 0
-    for slot in slots:
+    for i, slot in enumerate(slots, 1):
         path = _slot_path(cfg, slot)
         if path.exists():
             continue
+        log.info(
+            "slot %d/%d %s %s -> %s %s",
+            i, len(slots), slot.station, iso(slot.start_ts), iso(slot.end_ts), slot.kind,
+        )
         try:
             block = fetch_sonic(client, slot.station, slot.start_ts, slot.end_ts)
         except AuthError:

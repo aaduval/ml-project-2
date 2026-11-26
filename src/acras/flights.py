@@ -63,7 +63,7 @@ def reduce_flight_batch(rows: list[dict], cfg: Config) -> pd.DataFrame:
         return _empty_tracks()
     df = pd.DataFrame(
         {
-            "icao24": raw["icao24"].astype(str).to_numpy(),
+            "icao24": raw["icao24"].astype(str).str.strip().str.lower().to_numpy(),
             "callsign": raw["callsign"].to_numpy(),
             "type_code": [_norm_type(c) for c in raw["icaoTypeCode"]],
             "category": raw["category"].to_numpy(),
@@ -122,15 +122,17 @@ def download_flights(
     (atomically, overwriting any leftover from a crash), then the hour is appended to
     _done.txt, so a rerun never produces duplicate rows.
     """
+    if start_ts % HOUR_S or end_ts % HOUR_S:
+        raise ValueError("start_ts and end_ts must be a multiple of 3600 (whole UTC hours)")
     done = _read_done(cfg)
     done_path = _flights_dir(cfg) / "_done.txt"
     fetched = failed = 0
-    for a, b in chunks(start_ts - start_ts % HOUR_S, end_ts, HOUR_S):
+    for a, b in chunks(start_ts, end_ts, HOUR_S):
         key = iso(a)
         if key in done:
             continue
         try:
-            batch = reduce_flight_batch(fetch_flights(client, a, min(b, end_ts)), cfg)
+            batch = reduce_flight_batch(fetch_flights(client, a, b), cfg)
         except AuthError:
             raise
         except RuntimeError as e:

@@ -158,20 +158,24 @@ def data_dir() -> Path:
     override = os.environ.get(_ENV_DATA_DIR)
     if override:
         return Path(override)
-    return Path(__file__).resolve().parents[2] / "data"
+    return _repo_root() / "data"
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
 
 
 def api_key() -> str:
-    """API key from env or `.env` in cwd. Errors never contain a value."""
+    """API key from env or `.env` (cwd first, then the repo root). Errors never contain a value."""
     value = os.environ.get(_ENV_KEY)
     if value:
         return value
-    env_file = Path.cwd() / ".env"
-    if env_file.is_file():
-        for line in env_file.read_text().splitlines():
-            name, sep, rest = line.partition("=")
-            if sep and name.strip() == _ENV_KEY and rest.strip():
-                return rest.strip().strip("\"'")
+    for env_file in (Path.cwd() / ".env", _repo_root() / ".env"):
+        if env_file.is_file():
+            for line in env_file.read_text().splitlines():
+                name, sep, rest = line.partition("=")
+                if sep and name.strip() == _ENV_KEY and rest.strip():
+                    return rest.strip().strip("\"'")
     raise RuntimeError(f"{_ENV_KEY} is not set (environment variable or .env file)")
 
 
