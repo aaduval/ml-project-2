@@ -1,10 +1,10 @@
 .env
-data/
+/data/
 .DS_Store
 __pycache__/
 .venv/
 .coverage
-models/
-results/
+/models/
+/results/
 .pytest_cache/
-logs/
+/logs/
