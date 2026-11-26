@@ -95,6 +95,19 @@ def _cmd_download_eval(args: argparse.Namespace, cfg: Config, client: Any = None
     return 0
 
 
+def _cmd_quality(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.quality import check_eval_days, quality_report
+
+    quality_report(cfg)
+    bad = check_eval_days(cfg)
+    for row in bad.itertuples(index=False):
+        log.warning(
+            "%s %s %s: complete_hours=%s fault=%s",
+            row.kind, row.station, row.day, row.complete_hours, row.fault,
+        )
+    return 1 if len(bad) else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acras", description="Propeller aircraft detection from ACRAS stations."
@@ -110,6 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("plan-slots", help="Plan sound slots from passes.")
     sub.add_parser("download-sound", help="Download planned sound slots.")
     sub.add_parser("download-eval", help="Download eval and val days of sound.")
+    sub.add_parser("quality", help="Write the data quality report and gate eval/val days.")
     return parser
 
 
@@ -132,4 +146,6 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_download_sound(args, CFG)
     if args.command == "download-eval":
         return _cmd_download_eval(args, CFG)
+    if args.command == "quality":
+        return _cmd_quality(args, CFG)
     return 0

@@ -285,3 +285,54 @@ class FakeSonicClient:
         self.calls += 1
         a, b = ts(params["from"]), ts(params["to"])
         return historic_payload(a, 0 if self.empty else b - a)
+
+
+def _flat_block(station: str, start: int, n: int, level_db: float):
+    """SoundBlock of n consecutive seconds from start, every LF bin at level_db."""
+    from acras.sound import _STREAMS, SoundBlock
+
+    t = np.arange(start, start + n, dtype=np.int64)
+    arrays = {f: np.zeros((n, w), dtype=np.int16) for f, _, w in _STREAMS}
+    arrays["lf"][:] = int(level_db)
+    return SoundBlock(station, t, **arrays)
+
+
+def night_block(level_db: float, station: str = "ACRAS2-8", n: int = 60):
+    """n seconds inside the fault hours (01:00 UTC)."""
+    return _flat_block(station, ts("2026-07-18T01:00:00Z"), n, level_db)
+
+
+def noon_block(level_db: float, station: str = "ACRAS2-8", n: int = 60):
+    """n seconds outside the fault hours (12:00 UTC)."""
+    return _flat_block(station, ts("2026-07-18T12:00:00Z"), n, level_db)
+
+
+def block_with_seconds(n: int, station: str = "ACRAS1-8"):
+    """n consecutive seconds from the start of an hour."""
+    return _flat_block(station, ts("2026-07-18T12:00:00Z"), n, -100.0)
+
+
+def quality_row(
+    station: str,
+    day,
+    kind: str = "study",
+    n_records: int = 86_400,
+    complete_hours: int = 24,
+    fault: bool | None = None,
+) -> dict:
+    return {
+        "station": station,
+        "day": day.isoformat(),
+        "kind": kind,
+        "n_records": n_records,
+        "complete_hours": complete_hours,
+        "fault": fault,
+    }
+
+
+def write_quality(cfg, rows: list[dict]) -> None:
+    path = cfg.data_dir() / "interim" / "quality.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df = pd.DataFrame(rows, columns=list(quality_row("s", datetime(2026, 1, 1)).keys()))
+    df["fault"] = df["fault"].astype(object)
+    df.to_parquet(path, index=False)

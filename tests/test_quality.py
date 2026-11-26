@@ -1,0 +1,93 @@
+from datetime import date
+
+from helpers import (
+    block_with_seconds,
+    night_block,
+    noon_block,
+    quality_row,
+    ts,
+    write_quality,
+)
+
+from acras.cli import main
+from acras.config import CFG
+from acras.quality import (
+    check_eval_days,
+    excluded_day,
+    excluded_hour,
+    fault_flag,
+    hour_completeness,
+    quality_report,
+    select_days,
+)
+
+
+def test_outage_and_missing_days():
+    assert excluded_day("ACRAS2-8", date(2025, 11, 1), CFG) and not excluded_day(
+        "ACRAS1-8", date(2025, 11, 1), CFG
+    )
+    assert excluded_day("ACRAS1-8", date(2025, 12, 1), CFG)
+
+
+def test_dst_hour_excluded():
+    assert excluded_hour(ts("2026-10-25T01:30:00Z"), CFG) and not excluded_hour(
+        ts("2026-10-25T02:30:00Z"), CFG
+    )
+
+
+def test_fault_flag():
+    assert fault_flag(night_block(level_db=-50), CFG) is True
+    assert fault_flag(night_block(level_db=-110), CFG) is False
+    assert fault_flag(noon_block(level_db=-50), CFG) is None
+
+
+def test_hour_completeness():
+    q = hour_completeness(block_with_seconds(3590))
+    assert q["n_records"].iloc[0] == 3590 and not q["complete"].iloc[0]
+
+
+def test_select_days_counts(tmp_cfg):
+    d = select_days(tmp_cfg)
+    assert len(d["ACRAS1-8"]) == 70 and len(d["ACRAS2-8"]) == 70
+
+
+def test_select_days_drops_faulty(tmp_cfg):
+    write_quality(
+        tmp_cfg,
+        [
+            quality_row("ACRAS2-8", date(2026, 7, 14), fault=True),
+            quality_row("ACRAS2-8", date(2026, 7, 15), fault=None),
+        ],
+    )
+    d = select_days(tmp_cfg)["ACRAS2-8"]
+    assert date(2026, 7, 14) not in d and date(2026, 7, 15) in d
+
+
+def test_quality_report_covers_study_val_eval(tmp_cfg):
+    q = quality_report(tmp_cfg)
+    assert list(q.columns) == ["station", "day", "kind", "n_records", "complete_hours", "fault"]
+    assert q.groupby("kind").size().to_dict() == {"eval": 8, "study": 120, "val": 20}
+    assert q["fault"].isna().all()
+    assert (tmp_cfg.data_dir() / "interim" / "quality.parquet").exists()
+
+
+def test_check_eval_days(tmp_cfg):
+    write_quality(
+        tmp_cfg,
+        [
+            quality_row("ACRAS2-8", date(2026, 7, 29), kind="eval", fault=True),
+            quality_row("ACRAS1-8", date(2026, 7, 29), kind="eval", complete_hours=23),
+            quality_row("ACRAS1-8", date(2026, 1, 14), kind="val", fault=None),
+            quality_row("ACRAS2-8", date(2026, 7, 14), kind="study", complete_hours=0, fault=True),
+        ],
+    )
+    bad = check_eval_days(tmp_cfg)
+    assert sorted(zip(bad["station"], bad["kind"], strict=True)) == [
+        ("ACRAS1-8", "eval"),
+        ("ACRAS2-8", "eval"),
+    ]
+
+
+def test_cli_quality_exit_code(monkeypatch, tmp_path):
+    monkeypatch.setenv("ACRAS_DATA_DIR", str(tmp_path))
+    assert main(["quality"]) == 1
