@@ -1,5 +1,7 @@
 """Serial ACRAS API client: one request at a time, 429-aware, key kept out of errors."""
 
+import email.utils
+import http.client
 import json
 import logging
 import time
@@ -19,8 +21,30 @@ HOUR_S = 3600
 DAY_S = 86400
 _DEFAULT_RETRY_AFTER_S = 5.0
 _NET_BACKOFF_S = 5
+_MAX_BACKOFF_S = 300
+_MIN_WAIT_S = 1.0
+_RETRY_HTTP = frozenset({500, 502, 503, 504})
+_AUTH_HTTP = frozenset({401, 403})
 _TIMEOUT_S = 120
 _HTTP_TOO_MANY = 429
+
+
+class AuthError(RuntimeError):
+    """The API rejected the key (HTTP 401/403); retrying or continuing is pointless."""
+
+
+def _retry_after_s(value: str | None) -> float:
+    """Seconds from a Retry-After header (number or HTTP-date); default 5, at least 1."""
+    if not value:
+        return _DEFAULT_RETRY_AFTER_S
+    try:
+        wait = float(value)
+    except ValueError:
+        try:
+            wait = (email.utils.parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()
+        except (TypeError, ValueError):
+            return _DEFAULT_RETRY_AFTER_S
+    return max(wait, _MIN_WAIT_S)
 
 
 class ApiClient:
@@ -46,20 +70,35 @@ class ApiClient:
         if params:
             url += "?" + urllib.parse.urlencode(params)
         req = urllib.request.Request(url, headers={"X-API-Key": self._key})
+        where = f"{path} {params.get('from')}"
+        cause = "no attempt"
         for attempt in range(1, self._max_tries + 1):
             try:
                 with self._opener(req, timeout=_TIMEOUT_S) as resp:
                     return json.loads(resp.read())
             except urllib.error.HTTPError as e:
-                if e.code != _HTTP_TOO_MANY:
-                    raise RuntimeError(f"{path} {params.get('from')}: HTTP {e.code}") from None
-                wait = float(e.headers.get("Retry-After") or _DEFAULT_RETRY_AFTER_S)
-                log.info("%s: HTTP 429, retry in %.0fs (try %d)", path, wait, attempt)
-                self._sleep(wait)
-            except (urllib.error.URLError, TimeoutError):
-                log.info("%s: network error, retry (try %d)", path, attempt)
-                self._sleep(_NET_BACKOFF_S * attempt)
-        raise RuntimeError(f"{path} {params.get('from')}: gave up after {self._max_tries} tries")
+                code = e.code
+                headers = e.headers
+                e.close()
+                if code in _AUTH_HTTP:
+                    raise AuthError(f"{where}: HTTP {code} (check the API key)") from None
+                if code == _HTTP_TOO_MANY:
+                    wait = _retry_after_s(headers.get("Retry-After") if headers else None)
+                elif code in _RETRY_HTTP:
+                    wait = min(_NET_BACKOFF_S * attempt, _MAX_BACKOFF_S)
+                else:
+                    raise RuntimeError(f"{where}: HTTP {code}") from None
+                cause = f"HTTP {code}"
+            except (OSError, http.client.HTTPException) as e:
+                wait = min(_NET_BACKOFF_S * attempt, _MAX_BACKOFF_S)
+                cause = type(e).__name__
+            log.warning(
+                "%s: %s, retry %d/%d in %.0fs", where, cause, attempt, self._max_tries, wait
+            )
+            self._sleep(wait)
+        raise RuntimeError(
+            f"{where}: gave up after {self._max_tries} tries (last cause: {cause})"
+        )
 
 
 def iso(ts: int) -> str:

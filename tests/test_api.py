@@ -1,9 +1,13 @@
+import email.utils
+import http.client
+import logging
+import time
 import urllib.error
 
 import pytest
 from helpers import FakeOpener, historic_payload
 
-from acras.api import ApiClient, chunks, fetch_sonic
+from acras.api import ApiClient, AuthError, chunks, fetch_sonic
 
 
 def test_429_honours_retry_after():
@@ -21,7 +25,7 @@ def test_429_defaults_to_5s():
 
 
 def test_http_error_hides_key():
-    c = ApiClient("SECRET", opener=FakeOpener([(500, {}, {})]), sleep=lambda s: None)
+    c = ApiClient("SECRET", opener=FakeOpener([(404, {}, {})]), sleep=lambda s: None)
     with pytest.raises(RuntimeError) as e:
         c.get_json("zones", {})
     assert "SECRET" not in str(e.value) and "SECRET" not in repr(c)
@@ -83,3 +87,102 @@ def test_fetch_flights_and_meteo_chunking():
     m = Fake()
     assert len(fetch_meteo(m, 0, 86400 + 5)) == 2
     assert m.calls[0][0] == "meteo-data/historic"
+
+
+class RaisingOpener:
+    """Opener replaying a script of exceptions (raised) and results (returned)."""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.requests = []
+
+    def __call__(self, req, timeout=None):
+        self.requests.append(req)
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def _ok(body):
+    return FakeOpener([(200, body, {})])(None)
+
+
+def _client(script, **kw):
+    slept: list[float] = []
+    return ApiClient("SECRET", opener=RaisingOpener(script), sleep=slept.append, **kw), slept
+
+
+def test_connection_reset_then_ok():
+    c, slept = _client([ConnectionResetError("reset"), _ok({"ok": 1})])
+    assert c.get_json("x", {}) == {"ok": 1} and slept == [5]
+
+
+def test_incomplete_read_then_ok():
+    c, _ = _client([http.client.IncompleteRead(b"ab"), _ok([1])])
+    assert c.get_json("x", {}) == [1]
+
+
+def test_remote_disconnected_then_ok():
+    c, _ = _client([http.client.RemoteDisconnected("gone"), _ok([1])])
+    assert c.get_json("x", {}) == [1]
+
+
+def test_http_503_then_ok():
+    c = ApiClient("k", opener=FakeOpener([(503, {}, {}), (200, [2], {})]), sleep=lambda s: None)
+    assert c.get_json("x", {}) == [2]
+
+
+def test_retry_after_http_date():
+    when = email.utils.formatdate(time.time() + 30, usegmt=True)
+    op = FakeOpener([(429, {}, {"Retry-After": when}), (200, [], {})])
+    slept: list[float] = []
+    ApiClient("k", opener=op, sleep=slept.append).get_json("x", {})
+    assert 25 <= slept[0] <= 31
+
+
+def test_retry_after_garbage_and_past_clamped():
+    op = FakeOpener([(429, {}, {"Retry-After": "soon"}), (429, {}, {"Retry-After": "0"}), (200, [], {})])
+    slept: list[float] = []
+    ApiClient("k", opener=op, sleep=slept.append).get_json("x", {})
+    assert slept == [5.0, 1.0]
+
+
+def test_404_raises_runtime_error_without_retry():
+    op = FakeOpener([(404, {}, {})])
+    with pytest.raises(RuntimeError, match="HTTP 404") as e:
+        ApiClient("k", opener=op, sleep=lambda s: None).get_json("x", {"from": "f"})
+    assert not isinstance(e.value, AuthError) and len(op.requests) == 1
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_auth_errors_abort(code):
+    op = FakeOpener([(code, {}, {})])
+    with pytest.raises(AuthError) as e:
+        ApiClient("SECRET", opener=op, sleep=lambda s: None).get_json("x", {})
+    assert isinstance(e.value, RuntimeError) and "SECRET" not in str(e.value) and len(op.requests) == 1
+
+
+def test_give_up_message_names_cause():
+    c, _ = _client([ConnectionResetError("reset")] * 2, max_tries=2)
+    with pytest.raises(RuntimeError, match="ConnectionResetError"):
+        c.get_json("x", {"from": "f"})
+
+
+def test_give_up_message_names_http_cause():
+    op = FakeOpener([(503, {}, {})] * 2)
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        ApiClient("k", opener=op, sleep=lambda s: None, max_tries=2).get_json("x", {})
+
+
+def test_backoff_is_capped():
+    c, slept = _client([TimeoutError()] * 70 + [_ok([])], max_tries=71)
+    c.get_json("x", {})
+    assert max(slept) == 300 and slept[:3] == [5, 10, 15]
+
+
+def test_retry_log_has_no_key(caplog):
+    caplog.set_level(logging.WARNING)
+    c, _ = _client([ConnectionResetError("reset"), _ok([])])
+    c.get_json("x", {"from": "f"})
+    assert "ConnectionResetError" in caplog.text and "SECRET" not in caplog.text
