@@ -125,3 +125,15 @@ def test_val_days_one_per_study_week():
     assert not any(
         in_outage(st, date.fromisoformat(d), CFG) for st in CFG.stations for d in CFG.val_days
     )
+
+
+def test_robustness_days_disjoint_from_other_days():
+    study = {d.isoformat() for d in all_study_days(CFG)}
+    assert not set(CFG.robustness_days) & set(CFG.eval_days)
+    assert not set(CFG.robustness_days) & set(CFG.val_days)
+    assert not set(CFG.robustness_days) & study
+    assert not any(
+        in_outage(st, date.fromisoformat(d), CFG)
+        for st in CFG.stations
+        for d in CFG.robustness_days
+    )

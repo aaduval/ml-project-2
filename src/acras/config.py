@@ -115,6 +115,7 @@ class Config:
         "2026-02-07",
         "2026-02-11",
     )
+    robustness_days: tuple[str, ...] = ()
     outage_days: dict[str, tuple[DateRange, ...]] = field(
         default_factory=lambda: {
             "ACRAS2-8": (
