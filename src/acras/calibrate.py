@@ -1,0 +1,229 @@
+"""Sound-delay calibration and per-pass audibility from the station's own direction streams."""
+
+import json
+import logging
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from acras.config import Config, Station
+from acras.download import load_sound
+from acras.flights import load_tracks, passes_path
+from acras.geometry import apparent_geometry, interpolate_tracks
+from acras.labels import calibration_path, inaudible_path, load_delta
+from acras.meteo import load_meteo, temperature_at
+from acras.quality import select_days
+from acras.sound import SoundBlock
+
+log = logging.getLogger(__name__)
+
+LEVEL_BINS = slice(50, 401)  # LF column k is k Hz: 50-400 Hz
+LEVEL_WINDOW_S = 120
+LEAD_S = 120  # sound loaded before a pass so the trailing level median has history
+TAIL_S = 60  # sound delay of a 15 km pass is about 45 s
+FIT_CLASSES = ("PROP", "JET")
+INAUDIBLE_COLS = ["station", "pass_id", "icao24", "start_ts", "end_ts"]
+DELTA_GRID = np.arange(-10, 11)
+
+
+@dataclass(frozen=True)
+class PassAgreement:
+    n_seconds: int
+    n_agree: int
+    median_az_err: float
+    median_el_err: float
+
+
+def measured_direction(block: SoundBlock) -> pd.DataFrame:
+    """Per second: dominant azimuth and elevation (deg), azimuth peak height and LF level."""
+    if len(block.t) == 0:
+        return pd.DataFrame(
+            {c: pd.Series(dtype=float) for c in ("az_deg", "el_deg", "peak", "level_db")}
+        ).assign(ts=pd.Series(dtype="int64"))[["ts", "az_deg", "el_deg", "peak", "level_db"]]
+    return pd.DataFrame(
+        {
+            "ts": block.t.astype(np.int64),
+            "az_deg": block.lf_az.argmax(axis=1) * 2.0,
+            "el_deg": block.lf_el.argmax(axis=1) * 2.0,
+            "peak": block.lf_az.max(axis=1).astype(float),
+            "level_db": block.lf[:, LEVEL_BINS].mean(axis=1),
+        }
+    )
+
+
+def _circular_err(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    d = np.abs(a - b) % 360.0
+    return np.minimum(d, 360.0 - d)
+
+
+def pass_agreement(app: pd.DataFrame, meas: pd.DataFrame, cfg: Config) -> PassAgreement:
+    """How many seconds within core_km the measured direction matches the aircraft."""
+    return _evaluate(app, meas, cfg)[0]
+
+
+def _evaluate(
+    app: pd.DataFrame, meas: pd.DataFrame, cfg: Config
+) -> tuple[PassAgreement, float]:
+    """Agreement plus a soft score: each agreeing second counts 1 - error / tolerance."""
+    meas = meas.sort_values("ts").assign(
+        level_med=lambda m: m["level_db"].rolling(LEVEL_WINDOW_S, min_periods=1).median()
+    )
+    m = app.drop_duplicates("ts_sound").merge(meas, left_on="ts_sound", right_on="ts")
+    m = m[m["slant_km"] <= cfg.core_km]
+    if m.empty:
+        return PassAgreement(0, 0, float("nan"), float("nan")), 0.0
+    az_err = _circular_err(m["az_deg"].to_numpy(), m["azimuth_deg"].to_numpy())
+    el_err = np.abs(m["el_deg"].to_numpy() - m["elevation_deg"].to_numpy())  # NaN if no altitude
+    overhead = m["elevation_deg"].to_numpy() >= cfg.overhead_elev_deg
+    loud = m["level_db"].to_numpy() >= m["level_med"].to_numpy() + cfg.audible_level_db
+    with np.errstate(invalid="ignore"):
+        agree_side = ~overhead & (az_err <= cfg.audible_az_tol_deg)
+        agree_over = overhead & (el_err <= cfg.audible_el_tol_deg) & loud
+        soft = np.where(
+            agree_side, 1.0 - az_err / cfg.audible_az_tol_deg,
+            np.where(agree_over, 1.0 - el_err / cfg.audible_el_tol_deg, 0.0),
+        )
+    agr = PassAgreement(
+        n_seconds=len(m),
+        n_agree=int((agree_side | agree_over).sum()),
+        median_az_err=float(np.median(az_err[~overhead])) if (~overhead).any() else float("nan"),
+        median_el_err=_nan_median(el_err),
+    )
+    return agr, float(soft.sum())
+
+
+def _nan_median(x: np.ndarray) -> float:
+    x = x[np.isfinite(x)]
+    return float(np.median(x)) if len(x) else float("nan")
+
+
+def is_audible(a: PassAgreement, cfg: Config) -> bool:
+    return a.n_agree >= cfg.audible_min_seconds
+
+
+def _grid_score(
+    pairs: list[tuple[pd.DataFrame, pd.DataFrame]],
+    station: Station,
+    temps: list[float],
+    delta: float,
+    cfg: Config,
+) -> float:
+    """Soft agreement over all passes at one delta: larger is better."""
+    return sum(
+        _evaluate(apparent_geometry(trk, station, t, delta), meas, cfg)[1]
+        for (trk, meas), t in zip(pairs, temps, strict=True)
+    )
+
+
+def _fit_delta_meas(
+    pairs: list[tuple[pd.DataFrame, pd.DataFrame]],
+    station: Station,
+    temp_c: float | list[float],
+    cfg: Config,
+    grid: np.ndarray,
+) -> float:
+    temps = temp_c if isinstance(temp_c, list) else [temp_c] * len(pairs)
+    scores = [_grid_score(pairs, station, temps, float(d), cfg) for d in grid]
+    return float(grid[max(range(len(scores)), key=scores.__getitem__)])
+
+
+def fit_delta(
+    pairs: list[tuple[pd.DataFrame, SoundBlock]],
+    station: Station,
+    temp_c: float,
+    cfg: Config,
+    grid: np.ndarray = DELTA_GRID,
+) -> float:
+    """Delay offset on `grid` (s) maximising the soft agreement (closer alignment scores higher)."""
+    meas_pairs = [(trk, measured_direction(blk)) for trk, blk in pairs]
+    return _fit_delta_meas(meas_pairs, station, temp_c, cfg, grid)
+
+
+@dataclass(frozen=True)
+class _PassData:
+    row: pd.Series
+    track: pd.DataFrame
+    meas: pd.DataFrame
+    temp_c: float
+
+
+def _collect(cfg: Config, station: str, passes: pd.DataFrame, days: set[str]) -> list[_PassData]:
+    sel = passes[
+        (passes["station"] == station)
+        & passes["cls"].isin(FIT_CLASSES)
+        & (passes["min_slant_km"] <= cfg.core_km)
+    ]
+    sel = sel[pd.to_datetime(sel["tmin_ts"], unit="s", utc=True).dt.strftime("%Y-%m-%d").isin(days)]
+    if sel.empty:
+        return []
+    meteo = load_meteo(cfg, int(sel["start_ts"].min()), int(sel["end_ts"].max()) + 1)
+    out: list[_PassData] = []
+    for row in sel.itertuples(index=False):
+        start, end = int(row.start_ts), int(row.end_ts)
+        blk = load_sound(cfg, station, start - LEAD_S, end + TAIL_S + 1)
+        if len(blk.t) == 0:
+            continue
+        pts = load_tracks(cfg, start, end + 1)
+        pts = pts[pts["icao24"] == row.icao24]
+        if pts.empty:
+            continue
+        trk = interpolate_tracks(pts, cfg.pass_gap_s)
+        out.append(
+            _PassData(
+                pd.Series(row._asdict()), trk, measured_direction(blk),
+                temperature_at(meteo, station, int(row.tmin_ts), cfg),
+            )
+        )
+    return out
+
+
+def _inaudible_rows(
+    cfg: Config, station: str, data: list[_PassData], delta: float
+) -> list[tuple[str, str, str, int, int]]:
+    rows = []
+    for d in data:
+        if d.row["cls"] != "PROP":
+            continue
+        trk = apparent_geometry(d.track, cfg.stations[station], d.temp_c, delta)
+        if trk.empty or is_audible(pass_agreement(trk, d.meas, cfg), cfg):
+            continue
+        rows.append(
+            (station, d.row["pass_id"], d.row["icao24"],
+             int(trk["ts_sound"].min()), int(trk["ts_sound"].max()))
+        )
+    return rows
+
+
+def calibrate(cfg: Config) -> dict:
+    """Fit the sound delay per station, flag inaudible PROP passes, write both results."""
+    passes = pd.read_parquet(passes_path(cfg))
+    days = select_days(cfg)
+    delta_s: dict[str, float] = {}
+    n_passes: dict[str, int] = {}
+    collected: dict[str, list[_PassData]] = {}
+    for station, st in cfg.stations.items():
+        data = _collect(cfg, station, passes, {d.isoformat() for d in days[station]})
+        collected[station] = data
+        n_passes[station] = len(data)
+        if not data:
+            log.warning("%s: no passes with sound; keeping the configured delay", station)
+            continue
+        delta_s[station] = _fit_delta_meas(
+            [(d.track, d.meas) for d in data], st, [d.temp_c for d in data], cfg, DELTA_GRID
+        )
+        log.info("%s: delta %.1f s from %d pass(es)", station, delta_s[station], len(data))
+    result = {"delta_s": delta_s, "n_passes": n_passes}
+    path = calibration_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, indent=2))
+    delta = load_delta(cfg)
+    rows = [
+        r for st, data in collected.items() for r in _inaudible_rows(cfg, st, data, delta[st])
+    ]
+    inaudible = pd.DataFrame(rows, columns=INAUDIBLE_COLS).astype(
+        {"start_ts": "int64", "end_ts": "int64"}
+    )
+    inaudible.to_parquet(inaudible_path(cfg), index=False)
+    log.info("%d inaudible PROP pass(es) of %d checked", len(inaudible), sum(n_passes.values()))
+    return result

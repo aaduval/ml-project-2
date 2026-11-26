@@ -366,3 +366,55 @@ def mark_flights_done(cfg, days) -> None:
     lines = [iso(s + h * 3600) for s in sorted(start) for h in range(24)]
     with path.open("a") as fh:
         fh.write("\n".join(lines) + "\n")
+
+
+def block_with_peak(az_bin: int, el_bin: int, station: str = "ACRAS1-8", n: int = 1):
+    """n seconds from NOON whose direction peaks sit at az_bin / el_bin."""
+    blk = _flat_block(station, NOON, n, 20.0)
+    blk.lf_az[:, az_bin] = 50
+    blk.lf_el[:, el_bin] = 50
+    return blk
+
+
+def _peak_block(station: str, t: np.ndarray, az_bin: np.ndarray, el_bin: np.ndarray, level):
+    blk = _flat_block(station, int(t[0]), len(t), 20.0)
+    rows = t - t[0]
+    blk.lf[:] = (20 + np.asarray(level))[:, None].astype(np.int16)
+    blk.lf_az[rows, az_bin] = 50
+    blk.lf_el[rows, el_bin] = 50
+    return blk
+
+
+def block_following(
+    track: pd.DataFrame,
+    station: Station,
+    delta_s: float,
+    temp_c: float,
+    az_noise: bool = False,
+    level_rise_db: float = 0.0,
+):
+    """Sound whose direction peaks follow the aircraft's apparent azimuth/elevation.
+
+    Seconds with slant <= 1 km get level_rise_db added; az_noise draws random azimuth peaks
+    (as when the azimuth is meaningless overhead).
+    """
+    from acras.geometry import apparent_geometry
+
+    app = apparent_geometry(track, station, temp_c, delta_s).drop_duplicates("ts_sound")
+    t = app["ts_sound"].to_numpy(dtype=np.int64)
+    rng = np.random.default_rng(0)
+    az = np.round(app["azimuth_deg"].to_numpy() / 2).astype(int) % 180
+    if az_noise:
+        az = rng.integers(0, 180, len(t))
+    el = np.clip(np.round(app["elevation_deg"].to_numpy() / 2), 0, 44).astype(int)
+    level = np.where(app["slant_km"].to_numpy() <= 1.0, level_rise_db, 0.0)
+    return _peak_block(station.name, t, az, el, level)
+
+
+def random_block(track: pd.DataFrame, station: Station = ST1, seed: int = 1):
+    """Sound over the track's time span with random direction peaks."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(track["ts"].min()), int(track["ts"].max()) + 40, dtype=np.int64)
+    return _peak_block(
+        station.name, t, rng.integers(0, 180, len(t)), rng.integers(0, 45, len(t)), np.zeros(len(t))
+    )

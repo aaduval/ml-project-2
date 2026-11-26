@@ -166,6 +166,20 @@ def _cmd_label(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _cmd_calibrate(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.calibrate import calibrate
+    from acras.download import _sound_dir
+    from acras.flights import passes_path
+
+    if _missing_stage(passes_path(cfg), "build-passes"):
+        return 1
+    if _missing_stage(_sound_dir(cfg), "download-sound"):
+        return 1
+    result = calibrate(cfg)
+    log.info("delta_s=%s from n_passes=%s", result["delta_s"], result["n_passes"])
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acras", description="Propeller aircraft detection from ACRAS stations."
@@ -183,6 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("download-eval", help="Download eval and val days of sound.")
     sub.add_parser("quality", help="Write the data quality report and gate eval/val days.")
     sub.add_parser("label", help="Label every second of the selected study days from ADS-B.")
+    sub.add_parser("calibrate", help="Fit the sound delay and flag inaudible propeller passes.")
     return parser
 
 
@@ -204,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
         "download-eval": _cmd_download_eval,
         "quality": _cmd_quality,
         "label": _cmd_label,
+        "calibrate": _cmd_calibrate,
     }
     handler = handlers.get(args.command)
     if handler is None:
