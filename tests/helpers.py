@@ -1,6 +1,12 @@
 """Shared synthetic-data builders for tests."""
 
+import email.message
+import io
+import json
+import urllib.error
+import urllib.request
 from datetime import UTC, datetime
+from typing import Self
 
 
 def ts(iso: str) -> int:
@@ -47,3 +53,37 @@ def last_record(ts: int) -> dict:
     for j, (name, width) in enumerate(STREAM_WIDTHS.items()):
         rec[name] = _values(ts, width, j)
     return rec
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+class FakeOpener:
+    """Stand-in for urllib.request.urlopen: replays (status, json, headers) in order."""
+
+    def __init__(self, responses: list[tuple[int, dict | list, dict[str, str]]]) -> None:
+        self._responses = list(responses)
+        self.requests: list[urllib.request.Request] = []
+
+    def __call__(self, req: urllib.request.Request, timeout: float | None = None) -> _FakeResponse:
+        self.requests.append(req)
+        code, body, headers = self._responses.pop(0)
+        if code >= 400:
+            msg = email.message.Message()
+            for k, v in headers.items():
+                msg[k] = v
+            raise urllib.error.HTTPError(
+                req.full_url, code, "error", msg, io.BytesIO(json.dumps(body).encode())
+            )
+        return _FakeResponse(json.dumps(body).encode())
