@@ -1,5 +1,7 @@
 # ACRAS Propeller-Aircraft Detector Implementation Plan
 
+Amended 2026-11-26 after an mle-workflow audit (Tasks 8–20); see the ledger for rulings R6–R7.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A Python package that downloads ACRAS flight/sound/weather data in rolling batches, labels every second "propeller aircraft audible / not / unsure" from ADS-B geometry, trains a gradient-boosting baseline and a small CNN, and evaluates them on continuous days with false alarms per hour — plus a `predict()` entry point for IAV.
@@ -47,19 +49,19 @@ src/acras/resources/icao_types.csv  # Designator,Description (from ICAO Doc 8643
 src/acras/geometry.py               # station_geometry, speed_of_sound, interpolate_tracks, apparent_geometry
 src/acras/flights.py                # reduce_flight_batch, download_flights, load_tracks, build_passes
 src/acras/meteo.py                  # reduce_meteo, download_meteo, temperature_at
-src/acras/download.py               # SoundSlot, plan_slots, plan_eval_slots, download_slots, load_sound
-src/acras/quality.py                # excluded days/hours, completeness, Tannay fault flag, select_days
+src/acras/download.py               # SoundSlot, plan_slots, plan_eval_slots, eval_slots, download_slots, load_sound
+src/acras/quality.py                # excluded days/hours, completeness, Tannay fault flag, select_days, check_eval_days
 src/acras/labels.py                 # Label, label_station_day, apply_audibility
 src/acras/calibrate.py              # measured_direction, pass_agreement, is_audible, fit_delta
 src/acras/background.py             # Features1s, preprocess, NoiseMap, build_noise_map, sweep_mask
-src/acras/dataset.py                # WindowArrays, WindowSet, sliding_windows, sampling, groups, folds
+src/acras/dataset.py                # WindowArrays, WindowSet, sliding_windows, fill_noise_density, sampling, groups, folds
 src/acras/models/__init__.py        # WindowModel protocol
 src/acras/models/features.py        # window_features, FEATURE_NAMES
-src/acras/models/baseline.py        # BaselineModel (HistGradientBoosting)
+src/acras/models/baseline.py        # BaselineModel (HistGradientBoosting), EnergyModel (reference)
 src/acras/models/cnn.py             # CnnModel (PyTorch)
-src/acras/models/cv.py              # run_cv, run_transfer, train_final
-src/acras/evaluate.py               # events, truth passes, matching, metrics, threshold_for_far
-src/acras/detector.py               # ModelBundle, score_sound, predict
+src/acras/models/cv.py              # run_cv, run_transfer, train_final, select_final
+src/acras/evaluate.py               # events, truth passes, matching, metrics, intervals, threshold_for_far
+src/acras/detector.py               # ModelBundle, bundle_config, score_sound, predict
 src/acras/cli.py                    # argparse subcommands, one per stage
 tests/helpers.py                    # synthetic tracks, sound blocks, fake API opener
 tests/test_<module>.py              # one test file per module
@@ -75,9 +77,9 @@ The spec's `scripts/` folder becomes CLI subcommands in `cli.py` (one entry poin
 | Dates | Person A | Person B | Person C |
 |---|---|---|---|
 | Nov 26–29 | Tasks 1, 2, 3, 6, 8 | Tasks 4, 5, 7 | Task 9, then Task 12 on `data/spike/` sound |
-| Nov 29–30 night | Task 19 steps 1–2 (everyone downloads overnight with own key) | | |
-| Dec 1–7 | Tasks 15, 16, 17 | Tasks 10, 11, then Task 19 steps 3–4 | Tasks 12, 13, 14 |
-| Dec 8–12 | Task 18 (with C) | Task 19 step 5, manual checks | Task 18 (with A) |
+| Nov 29–30 night | Task 19 steps 1–3 (everyone downloads overnight with own key, eval + val days; then the quality gate) | | |
+| Dec 1–7 | Tasks 15, 16, 17 | Tasks 10, 11, then Task 19 steps 4–5 | Tasks 12, 13, 14 |
+| Dec 8–12 | Task 18 (with C) | Task 19 step 6, manual checks | Task 18 (with A) |
 | Dec 13–17 | Task 20, report | report | report |
 
 Tasks 1–3 must land first (everyone imports `config`, `sound`, `api`). Within a stream, follow task order.
@@ -442,24 +444,38 @@ def test_temperature_forward_fill_and_default():
 
 ### Task 8: Sound slots — plan, download, load
 
-**Files:** Create `src/acras/download.py`, `tests/test_download.py`; Modify `src/acras/cli.py`
+**Files:** Create `src/acras/download.py`, `tests/test_download.py`; Modify `src/acras/cli.py`, `src/acras/config.py` (add `val_days`, ruling R6), `tests/test_config.py`
 
 **Interfaces:**
-- Consumes: `fetch_sonic`, `SoundBlock`, `save_sound`, `load_sound_file`, `concat`, `slice_time`, `CFG`, passes table (Task 6).
-- Produces: `SoundSlot(station: str, start_ts: int, end_ts: int, kind: Literal["prop", "other", "none", "eval"])` (frozen); `plan_slots(passes: pd.DataFrame, days: dict[str, list[date]], cfg, seed: int) -> list[SoundSlot]`; `plan_eval_slots(days: list[date], cfg) -> list[SoundSlot]`; `download_slots(client, slots: list[SoundSlot], cfg) -> int` (slots fetched); `load_sound(cfg, station: str, start_ts: int, end_ts: int) -> SoundBlock`; `load_slots(cfg) -> list[SoundSlot]`.
+- Consumes: `fetch_sonic`, `SoundBlock`, `save_sound`, `load_sound_file`, `concat`, `slice_time`, `CFG`, `in_outage`, passes table (Task 6).
+- Produces: `Config.val_days: tuple[str, ...] = ("2025-08-13", "2025-08-23", "2025-08-27", "2026-07-18", "2026-07-22", "2026-01-14", "2026-01-24", "2026-01-28", "2026-02-07", "2026-02-11")` (one continuous day per study week, Wed/Sat alternating; thresholds are fitted on these continuous days in Task 18); `SoundSlot(station: str, start_ts: int, end_ts: int, kind: Literal["prop", "other", "none", "eval", "val"])` (frozen); `plan_slots(passes: pd.DataFrame, days: dict[str, list[date]], cfg, seed: int) -> list[SoundSlot]`; `plan_eval_slots(days: list[date], cfg, kind: Literal["eval", "val"] = "eval") -> list[SoundSlot]`; `eval_slots(cfg) -> list[SoundSlot]` (`plan_eval_slots` over `cfg.eval_days` with kind `"eval"` plus over `cfg.val_days` with kind `"val"`); `download_slots(client, slots: list[SoundSlot], cfg) -> int` (slots fetched); `load_sound(cfg, station: str, start_ts: int, end_ts: int) -> SoundBlock`; `load_slots(cfg) -> list[SoundSlot]`.
 - Files: `data/raw/sound/{station}/{YYYY-MM-DD}/{start_ts}_{end_ts}_{kind}.npz`; slot list `data/interim/slots.parquet`.
-- CLI: `acras plan-slots`, `acras download-sound`, `acras download-eval`.
+- CLI: `acras plan-slots`, `acras download-sound`, `acras download-eval` (downloads `eval_slots(cfg)`: the eval days and the val days).
 
 Planning rules (per station, per selected day):
 - `prop`: every PROP pass with `airborne` and `min_slant_km ≤ cfg.outer_km["PROP"]` → `[start_ts − hum_window_s − slot_pad_s, end_ts + slot_pad_s]`.
 - `other`: up to `cfg.other_slots_per_day` JET/HELI passes with `min_slant_km ≤ cfg.core_km`, chosen with `np.random.default_rng(seed)`; same padding. (Deliberate deviation from spec 6.7 "all JET/HELI passes": ACRAS2-8 sees 170–260 jets a day, ≈ 16 h of sound; the cap keeps storage near 20 MB per station-day. Raise it if disk allows.)
 - `none`: `cfg.none_slots_per_day` distinct random hours; in each, a random start `s` → `[s − hum_window_s, s + none_slot_s]`.
 - Overlapping or touching slots of one station are merged (kind priority `prop > other > none`).
-- `eval`: whole UTC days for both stations.
+- `eval` / `val`: whole UTC days for both stations (`plan_eval_slots`, kind from its argument). They are not merged with `plan_slots` output: a val day lies inside a study week, so its file overlaps that day's prop/other/none files (`load_sound` dedupes through `concat`).
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
+def test_val_days_one_per_study_week():          # tests/test_config.py
+    monday = lambda d: (date.fromisoformat(d) - timedelta(days=date.fromisoformat(d).weekday())).isoformat()
+    assert sorted(monday(d) for d in CFG.val_days) == sorted(CFG.study_weeks_summer + CFG.study_weeks_winter)
+    assert not set(CFG.val_days) & set(CFG.eval_days)
+    assert not any(in_outage(st, date.fromisoformat(d), CFG) for st in CFG.stations for d in CFG.val_days)
+
+def test_plan_eval_slots_kind():
+    ev, va = plan_eval_slots([date(2026, 2, 21)], CFG), plan_eval_slots([date(2026, 1, 14)], CFG, kind="val")
+    assert {s.kind for s in ev} == {"eval"} and {s.kind for s in va} == {"val"}
+    assert sorted(s.station for s in va) == sorted(CFG.stations) and all(s.end_ts - s.start_ts == 86_400 for s in va)
+
+def test_eval_slots_cover_eval_and_val_days():
+    assert Counter(s.kind for s in eval_slots(CFG)) == {"eval": 2 * len(CFG.eval_days), "val": 2 * len(CFG.val_days)}
+
 def test_plan_is_deterministic_and_merges():
     a = plan_slots(PASSES, DAYS, CFG, seed=0); b = plan_slots(PASSES, DAYS, CFG, seed=0)
     assert a == b
@@ -489,9 +505,9 @@ def test_load_sound_spans_files(tmp_cfg):
     assert len(b.t) == ADJACENT_SLOTS[1].end_ts - ADJACENT_SLOTS[0].start_ts
 ```
 
-- [ ] **Step 2: Run** `uv run pytest tests/test_download.py -v` — Expected: FAIL.
-- [ ] **Step 3: Implement** `download.py` and the three CLI subcommands. Empty responses are saved as empty blocks (logged as a warning) so they count as done.
-- [ ] **Step 4: Run** `uv run pytest tests/test_download.py -v` — Expected: PASS.
+- [ ] **Step 2: Run** `uv run pytest tests/test_download.py tests/test_config.py -v` — Expected: FAIL.
+- [ ] **Step 3: Implement** `val_days` in `config.py`, `download.py` and the three CLI subcommands. Empty responses are saved as empty blocks (logged as a warning) so they count as done.
+- [ ] **Step 4: Run** `uv run pytest tests/test_download.py tests/test_config.py -v` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat: plan and download sound slots`
 
 ### Task 9: Quality gate
@@ -500,8 +516,10 @@ def test_load_sound_spans_files(tmp_cfg):
 
 **Interfaces:**
 - Consumes: `CFG`, `in_outage`, `all_study_days`, `SoundBlock`, `load_sound`.
-- Produces: `excluded_day(station: str, day: date, cfg) -> bool`; `excluded_hour(ts: int, cfg) -> bool` (`missing_hours_utc`); `hour_completeness(block: SoundBlock) -> pd.DataFrame` (`hour_ts, n_records, complete`); `fault_flag(block: SoundBlock, cfg) -> bool` (median over the block's seconds in `fault_hours_utc` of the mean LF level 400–800 Hz > `cfg.fault_db`; False if no such seconds); `select_days(cfg) -> dict[str, list[date]]` (study days minus excluded days per station, minus station-days with `fault == True` in `data/interim/quality.parquet` when that file exists — spec 6.2 "fault period kept out of training"); `quality_report(cfg) -> pd.DataFrame` (per station-day: n_records, complete hours, fault flag) written to `data/interim/quality.parquet`.
-- CLI: `acras quality`.
+- Produces: `excluded_day(station: str, day: date, cfg) -> bool`; `excluded_hour(ts: int, cfg) -> bool` (`missing_hours_utc`); `hour_completeness(block: SoundBlock) -> pd.DataFrame` (`hour_ts, n_records, complete`); `fault_flag(block: SoundBlock, cfg) -> bool | None` (median over the block's seconds in `fault_hours_utc` of the mean LF level 400–800 Hz > `cfg.fault_db`, as a Python `bool`; **None** if the block has no such seconds — ruling R7); `select_days(cfg) -> dict[str, list[date]]` (study days minus excluded days per station, minus station-days with `fault == True` in `data/interim/quality.parquet` when that file exists — spec 6.2 "fault period kept out of training"; `fault` False or None keeps the day); `quality_report(cfg) -> pd.DataFrame` — one row per station × day over study ∪ val ∪ eval days, columns `station, day (ISO str), kind ("study" | "val" | "eval"; a val day is also a study day and gets "val"), n_records, complete_hours, fault (bool | None)`, computed with `load_sound` over the whole UTC day, written to `data/interim/quality.parquet`; `check_eval_days(cfg) -> pd.DataFrame` — the rows of `quality.parquet` (built with `quality_report` first if the file is missing) with kind "eval" or "val" and `fault == True` or `complete_hours < 24`.
+- CLI: `acras quality` — writes the report, logs each row of `check_eval_days` as a warning, returns exit code 1 if there is any, else 0.
+
+Test helpers: `quality_row(station, day, kind="study", n_records=86_400, complete_hours=24, fault=None) -> dict` and `write_quality(cfg, rows: list[dict])` (writes `quality.parquet`).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -514,7 +532,8 @@ def test_dst_hour_excluded():
     assert excluded_hour(ts("2026-10-25T01:30:00Z"), CFG) and not excluded_hour(ts("2026-10-25T02:30:00Z"), CFG)
 
 def test_fault_flag():
-    assert fault_flag(night_block(level_db=-50), CFG) and not fault_flag(night_block(level_db=-110), CFG)
+    assert fault_flag(night_block(level_db=-50), CFG) is True and fault_flag(night_block(level_db=-110), CFG) is False
+    assert fault_flag(noon_block(level_db=-50), CFG) is None          # no seconds in fault_hours_utc
 
 def test_hour_completeness():
     q = hour_completeness(block_with_seconds(3590))
@@ -524,8 +543,28 @@ def test_select_days_counts(tmp_cfg):
     d = select_days(tmp_cfg); assert len(d["ACRAS1-8"]) == 70 and len(d["ACRAS2-8"]) == 70
 
 def test_select_days_drops_faulty(tmp_cfg):
-    write_quality(tmp_cfg, [("ACRAS2-8", date(2026, 7, 14), True)])
-    assert date(2026, 7, 14) not in select_days(tmp_cfg)["ACRAS2-8"]
+    write_quality(tmp_cfg, [quality_row("ACRAS2-8", date(2026, 7, 14), fault=True),
+                            quality_row("ACRAS2-8", date(2026, 7, 15), fault=None)])
+    d = select_days(tmp_cfg)["ACRAS2-8"]
+    assert date(2026, 7, 14) not in d and date(2026, 7, 15) in d
+
+def test_quality_report_covers_study_val_eval(tmp_cfg):
+    q = quality_report(tmp_cfg)                                       # no sound on disk
+    assert list(q.columns) == ["station", "day", "kind", "n_records", "complete_hours", "fault"]
+    assert q.groupby("kind").size().to_dict() == {"eval": 8, "study": 120, "val": 20}
+    assert q["fault"].isna().all() and (tmp_cfg.data_dir() / "interim" / "quality.parquet").exists()
+
+def test_check_eval_days(tmp_cfg):
+    write_quality(tmp_cfg, [quality_row("ACRAS2-8", date(2026, 7, 29), kind="eval", fault=True),
+                            quality_row("ACRAS1-8", date(2026, 7, 29), kind="eval", complete_hours=23),
+                            quality_row("ACRAS1-8", date(2026, 1, 14), kind="val", fault=None),
+                            quality_row("ACRAS2-8", date(2026, 7, 14), kind="study", complete_hours=0, fault=True)])
+    bad = check_eval_days(tmp_cfg)
+    assert sorted(zip(bad["station"], bad["kind"])) == [("ACRAS1-8", "eval"), ("ACRAS2-8", "eval")]
+
+def test_cli_quality_exit_code(monkeypatch, tmp_path):
+    monkeypatch.setenv("ACRAS_DATA_DIR", str(tmp_path))
+    assert main(["quality"]) == 1          # no eval/val sound on disk → every eval/val day has 0 complete hours
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_quality.py -v` — Expected: FAIL.
@@ -543,7 +582,7 @@ def test_select_days_drops_faulty(tmp_cfg):
 
 **Interfaces:**
 - Consumes: `interpolate_tracks`, `apparent_geometry`, `load_tracks`, `load_meteo`, `temperature_at`, `excluded_hour`, `CFG`.
-- Produces: `Label(IntEnum)`: `NONE = 0, PROP = 1, OTHER = 2, UNSURE = 3`; `label_station_day(station: Station, day: date, tracks_1s: pd.DataFrame, temp_c: float, delta_s: float, cfg, sweep: np.ndarray | None = None) -> pd.DataFrame` with 86 400 rows: `ts, label (int8), prop_icao (str | None), nearest_km (float), nearest_cls (str)`; `apply_audibility(labels: pd.DataFrame, inaudible: pd.DataFrame) -> pd.DataFrame` (`inaudible` columns `icao24, start_ts, end_ts` in sound time); `load_labels(cfg, station, day) -> pd.DataFrame`.
+- Produces: `Label(IntEnum)`: `NONE = 0, PROP = 1, OTHER = 2, UNSURE = 3`; `label_station_day(station: Station, day: date, tracks_1s: pd.DataFrame, temp_c: float, delta_s: float, cfg, sweep: np.ndarray | None = None) -> pd.DataFrame` with 86 400 rows: `ts, label (int8), prop_icao (str | None), nearest_km (float), nearest_cls (str)`; `apply_audibility(labels: pd.DataFrame, inaudible: pd.DataFrame) -> pd.DataFrame` (`inaudible` columns `icao24, start_ts, end_ts` in sound time; PROP seconds of those passes become UNSURE, never NONE); `load_labels(cfg, station, day) -> pd.DataFrame`.
 - Files: `data/interim/labels/{station}/{YYYY-MM-DD}.parquet`.
 - CLI: `acras label` (all selected days; tracks loaded for day − 600 s … day + 86 400 s; uses `data/interim/calibration.json` for `delta_s` and inaudible passes if present, else `CFG.delta_offset_s`).
 
@@ -602,7 +641,8 @@ def test_labels_use_previous_day_tracks():
 def test_apply_audibility():
     L = label_station_day(ST1, DAY, interpolate_tracks(straight_track(ST1, 1.0, 1500, 60, NOON, 300), 120), 20.0, 0.0, CFG)
     out = apply_audibility(L, pd.DataFrame({"icao24": ["abc123"], "start_ts": [NOON - 300], "end_ts": [NOON + 300]}))
-    assert not (out["label"] == Label.PROP).any()
+    was_prop = (L["label"] == Label.PROP).to_numpy()
+    assert was_prop.any() and (out["label"].to_numpy()[was_prop] == Label.UNSURE).all()
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_labels.py -v` — Expected: FAIL.
@@ -662,7 +702,7 @@ def test_overhead_pass_audible_by_elevation_and_level():
 - Produces: `Features1s` (frozen): `station: str, t: int64[n], spec: float32[n, 163], az: float32[n, 180], el: float32[n, 45], hum_ok: bool[n]`; `preprocess(block: SoundBlock, cfg) -> Features1s`; `NoiseMap` (frozen): `station, season, density: float32[180, 45]` (sums to 1); `build_noise_map(feats: list[Features1s], masks: list[np.ndarray], station: str, season: str) -> NoiseMap`; `noise_density(nm: NoiseMap, az_bin: np.ndarray, el_bin: np.ndarray) -> np.ndarray`; `sweep_mask(feats: Features1s, nm: NoiseMap | None, cfg) -> np.ndarray` (bool[n]); `save_noise_map(nm, path)`, `load_noise_map(path) -> NoiseMap`.
 - CLI: `acras noise-maps` — label-cleaning maps per (station, season) from NONE seconds of all study days → `data/interim/noise_maps/{station}_{season}.npz` (used by `acras label` for the sweep veto; model-input maps are rebuilt per fold in Task 18).
 
-`spec` layout: LF bins 35–649 Hz averaged in 5-Hz groups (123 columns) then VLF 0–39.8 Hz averaged in 1-Hz groups (40 columns), all hum-removed. Hum removal: subtract, per column, the median over the previous `hum_window_s` seconds of **present** seconds (past only, expanding at the start), recomputed every `hum_step_s` seconds and held in between; `hum_ok` = at least `hum_min_history_s` seconds of history. Sweep: elevation peak ≥ `elev_cutoff_deg`, `peak ≥ sweep_min_peak`, noise density at the peak < `noise_density_max` (skip this test when `nm` is None), and over the trailing `sweep_window_s` seconds the unwrapped azimuth peak fits a line with |slope| in [`sweep_min_deg_s`, `sweep_max_deg_s`] and median absolute residual ≤ `sweep_resid_deg`.
+`spec` layout: LF bins 35–649 Hz averaged in 5-Hz groups (123 columns) then VLF 0–39.8 Hz averaged in 1-Hz groups (40 columns), all hum-removed. Hum removal: subtract, per column, the median over the previous `hum_window_s` seconds of **present** seconds (past only, expanding at the start), recomputed at the first present second of each `hum_step_s` bin of **absolute** time (`t // hum_step_s`, not counted from the block start, so a slot and the day containing it give identical values once both have `hum_window_s` of history) and held in between; `hum_ok` = at least `hum_min_history_s` seconds of history. Sweep: elevation peak ≥ `elev_cutoff_deg`, `peak ≥ sweep_min_peak`, noise density at the peak < `noise_density_max` (skip this test when `nm` is None), and over the trailing `sweep_window_s` seconds the unwrapped azimuth peak fits a line with |slope| in [`sweep_min_deg_s`, `sweep_max_deg_s`] and median absolute residual ≤ `sweep_resid_deg`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -682,6 +722,13 @@ def test_past_only():
 def test_hum_ok_needs_history():
     f = preprocess(synthetic_block(n=300), CFG)
     assert not f.hum_ok[: CFG.hum_min_history_s].any() and f.hum_ok[CFG.hum_min_history_s:].all()
+
+def test_hum_grid_anchored_to_absolute_time():
+    blk = synthetic_block(n=1800, start_ts=1_784_340_003)          # start not on a hum_step_s boundary
+    part = slice_time(blk, int(blk.t[0]) + 7, int(blk.t[-1]) + 1)
+    a, b = preprocess(blk, CFG), preprocess(part, CFG)
+    t_ok = part.t[0] + CFG.hum_window_s + CFG.hum_step_s
+    assert np.allclose(a.spec[a.t >= t_ok], b.spec[b.t >= t_ok])
 
 def test_noise_map_peak_at_fixed_source():
     f = preprocess(synthetic_block(n=600, fixed_dir=(120, 16)), CFG)
@@ -707,16 +754,18 @@ def test_sweep_mask():
 **Files:** Create `src/acras/dataset.py`, `src/acras/models/__init__.py`, `tests/test_dataset.py`; Modify `src/acras/cli.py`
 
 **Interfaces:**
-- Consumes: `Features1s`, `preprocess`, `load_sound`, `load_slots`, `load_labels`, `Label`, `season_of`, `CFG`.
+- Consumes: `Features1s`, `preprocess`, `NoiseMap`, `noise_density`, `load_sound`, `load_slots`, `load_labels`, `Label`, `season_of`, `CFG`.
 - Produces:
-  - `WindowArrays` (frozen): `spec: [n, W, 163]`, `az: [n, W, 180]`, `el: [n, W, 45]` (float16 on disk, float32 when fed to a model).
+  - `WindowArrays` (frozen): `spec: [n, W, 163]`, `az: [n, W, 180]`, `el: [n, W, 45]` (float16 on disk, float32 when fed to a model), `nd: float32[n, W]` — noise-map density at each second's direction peak (zeros until `fill_noise_density`; not stored on disk).
   - `WindowSet` (frozen): `x: WindowArrays, y: int8[n]` (1 = PROP, 0 = NONE or OTHER), `label: int8[n], station: str[n], ts: int64[n]` (window end), `week: str[n]` (Monday ISO), `group: int8[n]`.
   - `sliding_windows(f: Features1s, ends: np.ndarray, W: int) -> tuple[WindowArrays, np.ndarray]` — window = seconds `end − W + 1 … end`; valid only if all W seconds exist and `hum_ok[end]`.
-  - `sample_ends(labels: pd.DataFrame, f: Features1s, cfg, rng) -> np.ndarray` — PROP and OTHER seconds every `train_stride_s`; NONE seconds sampled at random up to `neg_pos_ratio × (#PROP ends)` minus #OTHER ends; UNSURE never.
+  - `fill_noise_density(x: WindowArrays, station: str | np.ndarray, ts: np.ndarray, maps: Mapping[tuple[str, str], NoiseMap]) -> WindowArrays` — returns a new `WindowArrays` with `nd[i, j] = noise_density(maps[(station_i, season_of(ts[i]))], argmax az[i, j], argmax el[i, j])`, 0 where `maps` has no such key. The **only** code that fills `nd`: `cv.py` calls it with fold maps on training windows, `score_sound` with bundle maps (Tasks 16, 18), so training and serving inputs match.
+  - `sample_ends(labels: pd.DataFrame, f: Features1s, cfg, rng) -> np.ndarray` — PROP and OTHER seconds every `train_stride_s`; NONE ends drawn at random only from seconds whose whole window `end − W + 1 … end` is NONE, up to `neg_pos_ratio × (#PROP ends)` minus #OTHER ends; UNSURE never.
+  - `day_rng(cfg, station: str, day: date) -> np.random.Generator` — `np.random.default_rng([cfg.seed, list(cfg.stations).index(station), day.toordinal()])`; `build_dataset` samples each station-day with its own generator, so results do not depend on processing order.
   - `week_groups(cfg) -> dict[str, int]` — i-th summer Monday and i-th winter Monday (sorted) share group i (0–4).
   - `fold_split(k: int, n_groups: int) -> tuple[list[int], int, int]` — `(train_groups, val_group = (k + 1) % n, test_group = k)`.
-  - `build_dataset(cfg) -> None` → `data/processed/windows/{station}/{week}.npz` (uncompressed, float16).
-  - `load_windows(cfg, groups: Iterable[int], stations: Iterable[str] | None = None) -> WindowSet`.
+  - `build_dataset(cfg) -> None` → `data/processed/windows/{station}/{week}.npz` (uncompressed, float16; `nd` not stored). Uses only slots of kind `prop`, `other`, `none` (skips `eval` and `val`); raises `RuntimeError` naming the day if a slot it uses or a window end falls on a `cfg.eval_days` day.
+  - `load_windows(cfg, groups: Iterable[int], stations: Iterable[str] | None = None) -> WindowSet` (`x.nd` zeros).
   - `models/__init__.py`: `class WindowModel(Protocol)`: `fit(self, train: WindowSet, val: WindowSet) -> None`; `predict_proba(self, x: WindowArrays) -> np.ndarray`; `save(self, path: Path) -> None`; `@classmethod load(cls, path: Path) -> "WindowModel"`.
 - CLI: `acras build-dataset`.
 
@@ -738,6 +787,36 @@ def test_sampling_ratio_and_no_unsure():
     lab = label_at(ends)
     assert (lab == Label.UNSURE).sum() == 0 and (lab == Label.NONE).sum() == CFG.neg_pos_ratio * (lab == Label.PROP).sum() - (lab == Label.OTHER).sum()
 
+def test_none_window_holds_only_none_seconds():
+    labels = labels_with_prop(n=900, prop=(400, 460))          # UNSURE margins around the PROP block
+    ends = sample_ends(labels, features_with_ramp(n=900), replace(CFG, neg_pos_ratio=50), np.random.default_rng(0))
+    lab = labels.set_index("ts")["label"]
+    none_ends = [e for e in ends if lab[e] == Label.NONE]
+    assert none_ends and all((lab.loc[e - CFG.window_s + 1: e] == Label.NONE).all() for e in none_ends)
+
+def test_fill_noise_density_per_station_season():
+    nm = NoiseMap("ACRAS1-8", "winter", one_hot_density(az_bin=120, el_bin=16))
+    x = windows_with_peak(n=2, az_bin=120, el_bin=16)            # every second's peak at (120, 16)
+    out = fill_noise_density(x, np.array(["ACRAS1-8", "ACRAS2-8"]), np.full(2, ts("2026-01-14T12:00:00Z")), {("ACRAS1-8", "winter"): nm})
+    assert out.nd.shape == (2, CFG.window_s) and (out.nd[0] == 1.0).all() and (out.nd[1] == 0).all() and not x.nd.any()
+
+def test_day_rng_per_station_day():
+    draw = lambda st, d: day_rng(CFG, st, d).integers(1 << 30)
+    assert draw("ACRAS1-8", date(2026, 1, 14)) == draw("ACRAS1-8", date(2026, 1, 14))
+    assert draw("ACRAS1-8", date(2026, 1, 14)) != draw("ACRAS2-8", date(2026, 1, 14))
+
+def test_build_dataset_skips_eval_and_val_slots(tmp_cfg):
+    for day, kind in [(date(2026, 1, 13), "prop"), (date(2026, 1, 14), "val"), (date(2026, 2, 21), "eval")]:
+        write_slot(tmp_cfg, "ACRAS1-8", day, kind)            # sound + labels + slots.parquet row
+    build_dataset(tmp_cfg)
+    ws = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups))
+    assert len(ws.ts) > 0 and {utc_day(t) for t in ws.ts} == {date(2026, 1, 13)}
+
+def test_build_dataset_refuses_eval_day(tmp_cfg):
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 2, 21), "prop")   # misplanned slot on an eval day
+    with pytest.raises(RuntimeError, match="2026-02-21"):
+        build_dataset(tmp_cfg)
+
 def test_week_groups_mix_seasons():
     g = week_groups(CFG)
     for k in range(CFG.n_groups):
@@ -756,13 +835,13 @@ def test_fold_split():
 
 ### Task 14: Features and gradient-boosting baseline
 
-**Files:** Create `src/acras/models/features.py`, `src/acras/models/baseline.py`, `tests/test_baseline.py`
+**Files:** Create `src/acras/models/features.py`, `src/acras/models/baseline.py`, `tests/test_baseline.py`; Modify `pyproject.toml` (`scikit-learn>=1.6`, for `fit(..., X_val=, y_val=)`)
 
 **Interfaces:**
-- Consumes: `WindowArrays`, `WindowSet`, `WindowModel`, `NoiseMap`, `noise_density`.
-- Produces: `FEATURE_NAMES: tuple[str, ...]`; `window_features(x: WindowArrays, nm: NoiseMap | None = None) -> np.ndarray` (`[n, len(FEATURE_NAMES)]`); `BaselineModel(noise_map: NoiseMap | None = None)` implementing `WindowModel` with `sklearn.ensemble.HistGradientBoostingClassifier(class_weight="balanced", max_iter=300, early_stopping=True, random_state=CFG.seed)`; persistence with `joblib`.
+- Consumes: `WindowArrays` (incl. `nd`), `WindowSet`, `WindowModel`, `CFG`.
+- Produces: `FEATURE_NAMES: tuple[str, ...]`; `window_features(x: WindowArrays) -> np.ndarray` (`[n, len(FEATURE_NAMES)]`); `BaselineModel()` (no constructor argument; the noise map reaches it only through `x.nd`) implementing `WindowModel` with `sklearn.ensemble.HistGradientBoostingClassifier(class_weight="balanced", max_iter=300, early_stopping=True, random_state=CFG.seed)`, fitted with `X_val`/`y_val` = the features and labels of the `val` WindowSet, so early stopping uses the validation group (never a random 10 % of overlapping training windows); persistence with `joblib`; `EnergyModel()` implementing `WindowModel` — energy-only reference detector: `fit` is a no-op, `predict_proba(x) = sigmoid(e / 10)` with `e` = mean of `x.spec[:, -10:, :123]` (hum-removed LF level of the last 10 s); `save`/`load` write/read only `meta.json`.
 
-Features (over the window unless stated): per band mean and max of the last 10 s for 35–80, 80–150, 150–250, 250–400, 400–650 Hz and VLF 0–40 Hz; tonality (per second, max minus median across LF columns; window mean); spectral flux (mean absolute second-to-second change); elevation peak mean and std (degrees); azimuth peak circular std and |slope| (deg/s, unwrapped linear fit); direction peak strength mean; noise-map density at the mean peak (0 when no map).
+Features (over the window unless stated): per band mean and max of the last 10 s for 35–80, 80–150, 150–250, 250–400, 400–650 Hz and VLF 0–40 Hz; tonality (per second, max minus median across LF columns; window mean); spectral flux (mean absolute second-to-second change); elevation peak mean and std (degrees); azimuth peak circular std and |slope| (deg/s, unwrapped linear fit); direction peak strength mean; `noise_density` = mean of `x.nd` over the window (0 when `fill_noise_density` was not applied).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -786,10 +865,28 @@ def test_baseline_learns_separable_data():
 def test_baseline_save_load(tmp_path):
     tr, va, te = separable_window_sets(); m = BaselineModel(); m.fit(tr, va); m.save(tmp_path / "b")
     assert np.allclose(BaselineModel.load(tmp_path / "b").predict_proba(te.x), m.predict_proba(te.x))
+
+def test_noise_density_feature_reads_nd():
+    i = FEATURE_NAMES.index("noise_density"); x = random_windows(n=2)
+    assert (window_features(x)[:, i] == 0).all()
+    assert window_features(replace(x, nd=np.full_like(x.nd, 0.5)))[:, i] == pytest.approx([0.5, 0.5])
+
+def test_baseline_early_stops_on_val_group(monkeypatch):
+    tr, va, _ = separable_window_sets()
+    fits = spy(monkeypatch, "sklearn.ensemble.HistGradientBoostingClassifier.fit")
+    BaselineModel().fit(tr, va)
+    assert len(fits[0].kwargs["X_val"]) == len(va.y) and len(fits[0].kwargs["y_val"]) == len(va.y)
+
+def test_energy_model_ranks_loud_windows_higher():
+    m = EnergyModel(); m.fit(*separable_window_sets()[:2])
+    p = m.predict_proba(loud_and_quiet_windows())          # window 0 is 20 dB louder over the last 10 s
+    assert p.shape == (2,) and p[0] > p[1]
 ```
 
+(`spy(monkeypatch, dotted_path)` in `tests/helpers.py` wraps the target, records each call's `args`/`kwargs` and passes it through; Tasks 17 and 18 reuse it — whichever task merges first adds it.)
+
 - [ ] **Step 2: Run** `uv run pytest tests/test_baseline.py -v` — Expected: FAIL.
-- [ ] **Step 3: Implement** `features.py` and `baseline.py`.
+- [ ] **Step 3: Implement** `features.py` and `baseline.py` (`BaselineModel`, `EnergyModel`); set `scikit-learn>=1.6` in `pyproject.toml` and `uv sync`.
 - [ ] **Step 4: Run** `uv run pytest tests/test_baseline.py -v` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat: add window features and gradient-boosting baseline`
 
@@ -799,17 +896,22 @@ def test_baseline_save_load(tmp_path):
 
 ### Task 15: Evaluation
 
-**Files:** Create `src/acras/evaluate.py`, `tests/test_evaluate.py`
+**Files:** Create `src/acras/evaluate.py`, `tests/test_evaluate.py`; Modify `src/acras/config.py` (two fields below)
 
 **Interfaces:**
-- Consumes: passes table, `apparent_geometry`, `interpolate_tracks`, `CFG`.
+- Consumes: passes table, `apparent_geometry`, `interpolate_tracks`, `load_type_table`, `CFG`.
 - Produces:
+  - `Config.truth_prop_outer_km: float = 10.0` (PROP arrival intervals in evaluation truth, so 3–6 and 6–10 km passes can match); `Config.min_scorable_frac: float = 0.5` (a pass enters a recall denominator only if at least this share of its seconds is scorable).
   - `ScoredSegment` (frozen): `station: str, ts: int64[n], scores: float32[n]` (NaN = not scorable), `sweep: bool[n]`.
   - `Event` (frozen): `station, start_ts, end_ts, peak`; `events_from_scores(seg: ScoredSegment, threshold: float, cfg) -> list[Event]` (seconds ≥ threshold, gaps ≤ `event_merge_s` merged, events shorter than `event_min_s` dropped).
-  - `truth_passes(passes: pd.DataFrame, tracks_1s: pd.DataFrame, station: Station, temp_c: float, delta_s: float, cfg) -> pd.DataFrame` — per pass in sound time: `pass_id, cls, arr_start, arr_end` (seconds within the class's outer radius), `min_slant_km, elev_at_min_deg, band ("0-3", "3-6", "6-10", ">10"), core (PROP and min_slant_km ≤ core_km and elev ≥ elev_cutoff_deg)`.
-  - `match_events(events: list[Event], truth: pd.DataFrame, segs: list[ScoredSegment], cfg) -> pd.DataFrame` — one row per event, `outcome` ∈ {`hit`, `hit_at_range`, `wrong_type`, `untracked`, `false_alarm`}: overlap (± `match_tol_s`) with a core PROP pass → hit; with any other PROP pass → hit_at_range; with JET/HELI → wrong_type; else sweep true on ≥ 50 % of event seconds → untracked; else false_alarm.
-  - `summarize(matched: pd.DataFrame, truth: pd.DataFrame, segs: list[ScoredSegment]) -> dict[str, float]` — `recall_core, recall_0_3, recall_3_6, recall_6_10, fa_per_hour` (false alarms / scorable hours), `precision_worst` (hits incl. at-range / all events), `precision_likely` (untracked excluded), `wrong_type_per_hour`, `n_core_passes`, `scored_hours`.
-  - `threshold_for_far(segs: list[ScoredSegment], truth: pd.DataFrame, max_fa_per_hour: float, cfg, daytime_only: bool = True) -> float` — candidates = score quantiles 0.50…0.9999 (200 values); returns the smallest with `fa_per_hour ≤ max_fa_per_hour` (falls back to the largest candidate). With `daytime_only`, false alarms and scored hours count only 06:00–22:00 UTC (spec 6.8 "daytime").
+  - `engine_of(type_code: str | None) -> Literal["piston", "turboprop", "electric", "unknown"]` — third character of the ICAO description from `load_type_table()`: `P` / `T` / `E`; anything else → unknown (spec §9 split).
+  - `truth_passes(passes: pd.DataFrame, tracks_1s: pd.DataFrame, station: Station, temp_c: float, delta_s: float, cfg) -> pd.DataFrame` — per pass in sound time: `pass_id, station, cls, engine, arr_start, arr_end` (seconds within `cfg.truth_prop_outer_km` for PROP, `cfg.outer_km[cls]` otherwise; passes that never come that close are dropped), `core_start, core_end` (first/last second with `slant_km ≤ core_km` and elevation ≥ `elev_cutoff_deg`; −1 when none), `min_slant_km, elev_at_min_deg, band ("0-3", "3-6", "6-10"), core (PROP and min_slant_km ≤ core_km and elev ≥ elev_cutoff_deg)`.
+  - `match_events(events: list[Event], truth: pd.DataFrame, segs: list[ScoredSegment], cfg) -> pd.DataFrame` — columns `station, start_ts, end_ts, outcome, pass_id` (None when unmatched), sorted by `start_ts`; `outcome` ∈ {`hit`, `hit_at_range`, `wrong_type`, `untracked`, `false_alarm`}. Each event is clipped against the truth intervals `[arr_start − match_tol_s, arr_end + match_tol_s]`: every pass whose interval it overlaps gives one row — core PROP → hit, other PROP → hit_at_range, JET/HELI → wrong_type (no JET/HELI row when all the event's seconds inside that interval also lie inside an overlapped PROP interval). Each leftover contiguous piece outside all intervals that is ≥ `event_min_s` long gives its own row (an event with no overlap is one such piece): sweep true on ≥ 50 % of its seconds → untracked, else false_alarm; shorter pieces are dropped. A long event spanning passes therefore cannot hide false alarms.
+  - `pass_outcomes(matched: pd.DataFrame, truth: pd.DataFrame, segs: list[ScoredSegment], cfg) -> pd.DataFrame` — one row per truth pass: `pass_id, station, cls, engine, band, core, scorable` (≥ `cfg.min_scorable_frac` of its seconds in `[core_start, core_end]` for core passes, `[arr_start, arr_end]` otherwise, have finite scores), `detected` (a hit or hit_at_range row has its `pass_id`).
+  - `summarize(matched: pd.DataFrame, truth: pd.DataFrame, segs: list[ScoredSegment], cfg, bands: bool = False) -> dict[str, float]` — raw counts `n_core_passes, n_core_hit` (scorable core passes only), `n_hit, n_hit_at_range, n_wrong_type, n_untracked, n_false_alarm, scored_hours`, and rates from them: `recall_core`, `fa_per_hour = (n_false_alarm + n_wrong_type) / scored_hours` (operating-point definition), `fa_untracked_per_hour` (untracked added), `wrong_type_per_hour`, `precision_worst` ((hit + hit_at_range) / all rows), `precision_likely` (untracked rows excluded). With `bands=True` — continuous days only, since slots cover only passes ≤ `outer_km["PROP"]` — also `n_passes_{b}, n_hit_{b}, recall_{b}` for `b` in `0_3, 3_6, 6_10` (scorable PROP passes of that band).
+  - `wilson_interval(k: int, n: int, z: float = 1.96) -> tuple[float, float]` (`(0.0, 1.0)` when `n == 0`); `poisson_interval(k: int, hours: float, z: float = 1.96) -> tuple[float, float]` = `((k + z²/2 − z·√(k + z²/4)) / hours, (k + z²/2 + z·√(k + z²/4)) / hours)` (score interval, no scipy).
+  - `pool_counts(rows: pd.DataFrame, by: list[str]) -> pd.DataFrame` — sums the `n_*` and `scored_hours` columns per group, then recomputes `recall_core` with Wilson `recall_core_lo` / `recall_core_hi` and `fa_per_hour` with Poisson `fa_per_hour_lo` / `fa_per_hour_hi` (band recalls too when present). Tables pool counts; they never average per-day rates.
+  - `threshold_for_far(segs: list[ScoredSegment], truth: pd.DataFrame, max_fa_per_hour: float, cfg, daytime_only: bool = True) -> float` — candidates = score quantiles 0.50…0.9999 (200 values), scanned **from high to low**, FA counted as `false_alarm + wrong_type` rows (as `fa_per_hour`); returns the last candidate before the first one whose FA/h exceeds `max_fa_per_hour` (the highest candidate if it already exceeds it, the lowest if none does). With `daytime_only`, false alarms and scored hours count only 06:00–22:00 UTC (spec 6.8 "daytime").
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -830,18 +932,60 @@ def test_tolerance():
     ev, truth, segs = scenario("prop_core", False, event_shift_s=CFG.match_tol_s + 5)
     assert match_events(ev, truth, segs, CFG)["outcome"].tolist() == ["false_alarm"]
 
+def test_event_spilling_past_pass_adds_false_alarm_piece():
+    ev, truth, segs = scenario("prop_core", False, event_extend_s=CFG.match_tol_s + CFG.event_min_s + 5)
+    assert match_events(ev, truth, segs, CFG)["outcome"].tolist() == ["hit", "false_alarm"]
+
+def test_constant_high_scorer_gives_many_false_alarms():
+    seg, truth = constant_segment_with_passes(score=0.99, hours=1, core_props=1, jets=5)  # passes evenly spaced, not overlapping
+    m = match_events(events_from_scores(seg, 0.5, CFG), truth, [seg], CFG)
+    s = summarize(m, truth, [seg], CFG)
+    assert s["recall_core"] == 1.0 and s["n_wrong_type"] == 5 and s["fa_per_hour"] >= 10
+
 def test_summarize_counts_miss_and_fa_rate():
-    s = summarize(*two_core_passes_one_hit_one_fa_over_2h())
-    assert s["recall_core"] == 0.5 and s["fa_per_hour"] == 0.5
+    s = summarize(*two_core_passes_one_hit_one_fa_over_2h(), CFG)
+    assert s["recall_core"] == 0.5 and s["fa_per_hour"] == 0.5 and (s["n_core_passes"], s["n_false_alarm"]) == (2, 1)
+
+def test_recall_ignores_mostly_unscorable_passes():
+    m, truth, segs = core_pass_with_nan_scores(frac_nan=0.6)    # undetected; 60 % of its core seconds NaN
+    assert summarize(m, truth, segs, CFG)["n_core_passes"] == 0
+
+def test_band_recall_only_on_request():
+    args = two_core_passes_one_hit_one_fa_over_2h()
+    assert "recall_3_6" not in summarize(*args, CFG) and "recall_3_6" in summarize(*args, CFG, bands=True)
+
+def test_truth_prop_radius_and_engine():
+    trk = straight_track(ST1, closest_km=7.0, alt_m=1500, speed_ms=60, t_closest=NOON, duration_s=900)
+    t = truth_for(trk, type_code="P28A", cfg=CFG)              # builds passes + 1-s tracks, calls truth_passes
+    assert CFG.truth_prop_outer_km == 10.0 and CFG.min_scorable_frac == 0.5
+    assert len(t) == 1 and t["band"].iloc[0] == "6-10" and t["engine"].iloc[0] == "piston" and not t["core"].iloc[0]
+    assert len(truth_for(trk, type_code="P28A", cfg=replace(CFG, truth_prop_outer_km=5.0))) == 0
+
+def test_intervals():
+    lo, hi = wilson_interval(9, 9)
+    assert lo == pytest.approx(0.701, abs=1e-3) and hi == pytest.approx(1.0)
+    assert poisson_interval(0, 10.0) == pytest.approx((0.0, 0.384), abs=1e-3)
+
+def test_pool_counts_sums_before_rates():
+    rows = pd.DataFrame({"station": ["ACRAS1-8"] * 2, "n_core_passes": [4, 5], "n_core_hit": [4, 5], "n_false_alarm": [0, 1],
+                         "n_wrong_type": [0, 1], "n_untracked": [0, 0], "scored_hours": [24.0, 24.0]})
+    p = pool_counts(rows, ["station"]).iloc[0]
+    assert p["n_core_passes"] == 9 and p["recall_core_lo"] == pytest.approx(0.701, abs=1e-3)
+    assert p["fa_per_hour"] == pytest.approx(2 / 48) and p["fa_per_hour_lo"] < p["fa_per_hour"] < p["fa_per_hour_hi"]
 
 def test_threshold_for_far():
     segs, truth = one_hour_noise_with_spikes(heights=[0.6, 0.7, 0.8])  # 3 isolated false spikes
     th = threshold_for_far(segs, truth, 1.0, CFG)
     assert 0.7 < th <= 0.8
+
+def test_threshold_scan_stops_at_first_violation():
+    # daytime hour: a 20-min plateau at 0.5 carrying isolated false spikes 0.9, 0.85, 0.8 (5 s each)
+    segs, truth = spikes_on_plateau(plateau=0.5, heights=[0.9, 0.85, 0.8])
+    assert threshold_for_far(segs, truth, 1.0, CFG) > 0.85    # not ≤ 0.5, where everything merges into one event
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_evaluate.py -v` — Expected: FAIL.
-- [ ] **Step 3: Implement** `evaluate.py`.
+- [ ] **Step 3: Implement** `evaluate.py` and the two `Config` fields.
 - [ ] **Step 4: Run** `uv run pytest tests/test_evaluate.py -v` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat: add event-based evaluation and threshold selection`
 
@@ -850,12 +994,12 @@ def test_threshold_for_far():
 **Files:** Create `src/acras/detector.py`, `tests/test_detector.py`
 
 **Interfaces:**
-- Consumes: `parse_sonic_payload`, `preprocess`, `sliding_windows`, `sweep_mask`, `NoiseMap`, `WindowModel`, `BaselineModel`, `CnnModel` (Task 17; import lazily so this task can land first), `season_of`, `ScoredSegment`, `CFG`.
-- Produces: `ModelBundle` (frozen): `model: WindowModel, kind: Literal["baseline", "cnn"], noise_maps: dict[tuple[str, str], NoiseMap], threshold: float, config: dict`; `save_bundle(b: ModelBundle, path: Path) -> None` (`meta.json` with kind, threshold, config; `model/`; `noise_maps/*.npz`); `load_bundle(path: Path) -> ModelBundle`; `score_sound(b: ModelBundle, block: SoundBlock, chunk_s: int = 3600) -> ScoredSegment`; `predict(sonic_records: dict | list[dict], station: str, model_dir: Path | None = None) -> pd.Series` (index = UTC `DatetimeIndex` of the input seconds, values = probability or NaN; `model_dir` defaults to `<repo>/models/final`).
+- Consumes: `parse_sonic_payload`, `preprocess`, `sliding_windows`, `fill_noise_density`, `sweep_mask`, `NoiseMap`, `WindowModel`, `BaselineModel`, `EnergyModel`, `CnnModel` (Task 17; import lazily so this task can land first), `season_of`, `ScoredSegment`, `CFG`.
+- Produces: `ModelBundle` (frozen): `model: WindowModel, kind: Literal["baseline", "cnn", "energy"], noise_maps: dict[tuple[str, str], NoiseMap], threshold: float, config: dict, provenance: dict`; `SCORING_FIELDS: tuple[str, ...] = ("window_s", "hum_window_s", "hum_step_s", "hum_min_history_s", "lf_band_hz", "lf_bin_hz", "vlf_bin_hz", "elev_cutoff_deg", "sweep_window_s", "sweep_min_deg_s", "sweep_max_deg_s", "sweep_resid_deg", "sweep_min_peak", "noise_density_max")`; `scoring_config(cfg) -> dict` (those fields, JSON-ready; what `ModelBundle.config` holds); `bundle_config(b: ModelBundle) -> Config` (`dataclasses.replace(CFG, **b.config)`, JSON lists turned back into tuples); `make_provenance(cfg, train_groups: list[int], threshold_groups: list[int], delta_s: dict[str, float]) -> dict` (keys `git_sha` (`git rev-parse HEAD`, `"unknown"` outside a repo), `delta_s` (calibration Δ per station), `train_groups, threshold_groups, seed, sklearn_version, torch_version`); `save_bundle(b: ModelBundle, path: Path) -> None` (`meta.json` with kind, threshold, config, provenance; `model/`; `noise_maps/*.npz`); `load_bundle(path: Path) -> ModelBundle`; `score_sound(b: ModelBundle, block: SoundBlock, chunk_s: int = 3600) -> ScoredSegment`; `predict(sonic_records: dict | list[dict], station: str, model_dir: Path | None = None) -> pd.Series` (index = UTC `DatetimeIndex` of the input seconds, values = probability or NaN; `model_dir` defaults to `<repo>/models/final`).
 
-`score_sound`: preprocess once; score every second whose window is valid, in chunks of `chunk_s` ends (memory); the noise map for the block's (station, season) is passed to the model when it uses one; `sweep` comes from `sweep_mask`.
+`score_sound`: every setting comes from `bundle_config(b)`, never the global `CFG`; preprocess once; score every second whose window is valid, in chunks of `chunk_s` ends (memory); each chunk's windows are cast to float16 and back (as `build_dataset` stores them), then `nd` is filled by `fill_noise_density(x, block.station, ends, b.noise_maps)` — the same function `cv.py` applies to training windows — before `predict_proba`; `sweep` comes from `sweep_mask` with the block's (station, season) map.
 
-- [ ] **Step 1: Write the failing tests** (`MeanModel` in `tests/helpers.py`: a `WindowModel` returning the window's mean spec value through a sigmoid)
+- [ ] **Step 1: Write the failing tests** (`MeanModel` in `tests/helpers.py`: a `WindowModel` returning the window's mean spec value through a sigmoid; `MeanNdModel` adds `1e3 ×` the window mean of `x.nd` to that logit; `bundle_with(model, noise_maps={}, config={}, provenance={})` merges `config` into `scoring_config(CFG)`; fixture `one_slot_study` writes one prop slot — sound, labels, `slots.parquet` — under `tmp_path` and returns `(cfg, slot)`)
 
 ```python
 def test_scores_align_with_seconds(tmp_path):
@@ -882,6 +1026,25 @@ def test_bundle_roundtrip(tmp_path):
     b = bundle_with(BaselineModel(), fitted=True); save_bundle(b, tmp_path / "m"); c = load_bundle(tmp_path / "m")
     blk = synthetic_block(n=300)
     assert c.threshold == b.threshold and np.allclose(score_sound(c, blk).scores, score_sound(b, blk).scores, equal_nan=True)
+
+def test_score_sound_matches_training_windows(one_slot_study):
+    cfg, slot = one_slot_study
+    build_dataset(cfg); ws = load_windows(cfg, groups=range(cfg.n_groups))
+    key = (slot.station, season_of(slot.start_ts)); maps = {key: peaked_noise_map(*key)}
+    seg = score_sound(bundle_with(MeanNdModel(), noise_maps=maps), load_sound(cfg, slot.station, slot.start_ts, slot.end_ts))
+    want = MeanNdModel().predict_proba(fill_noise_density(ws.x, ws.station, ws.ts, maps))
+    assert len(ws.ts) > 0 and np.allclose(seg.scores[np.searchsorted(seg.ts, ws.ts)], want, atol=1e-6)
+
+def test_score_sound_uses_bundle_config():
+    seg = score_sound(bundle_with(MeanModel(), config={"hum_min_history_s": 120}), synthetic_block(n=300))
+    assert np.isnan(seg.scores[:120]).all() and np.isfinite(seg.scores[120:]).all()   # CFG default is 60
+
+def test_bundle_meta_has_provenance(tmp_path):
+    p = make_provenance(CFG, [0, 1, 2, 3], [4], {"ACRAS1-8": -2.0, "ACRAS2-8": -1.0})
+    save_bundle(bundle_with(MeanModel(), provenance=p), tmp_path / "m")
+    meta = json.loads((tmp_path / "m" / "meta.json").read_text())
+    assert {"git_sha", "delta_s", "train_groups", "threshold_groups", "seed", "sklearn_version", "torch_version"} <= set(meta["provenance"])
+    assert load_bundle(tmp_path / "m").provenance["threshold_groups"] == [4]
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_detector.py -v` — Expected: FAIL.
@@ -897,9 +1060,9 @@ def test_bundle_roundtrip(tmp_path):
 - Consumes: `WindowArrays`, `WindowSet`, `WindowModel`, `CFG`.
 - Produces: `CnnModel(cfg: Config = CFG)` implementing `WindowModel`; `device() -> torch.device` (`mps` if available, else `cpu`).
 
-Architecture (fixed so results are comparable): spectral branch on `spec` as a 1 × W × 163 image — three blocks of Conv2d 3×3 → BatchNorm → ReLU → MaxPool 2, channels `cfg.cnn_channels`, then global average pool; direction branch on `concat(az, el)` as 225 channels × W — Conv1d(225 → 32, kernel 3) → ReLU → global average pool; concatenate → Linear(96 → 32) → ReLU → Linear(32 → 1). Loss `BCEWithLogitsLoss(pos_weight = #neg / #pos)`; Adam `cfg.cnn_lr`; batch `cfg.cnn_batch`; at most `cfg.cnn_max_epochs` epochs, early stopping on validation average precision with patience `cfg.cnn_patience`; `torch.manual_seed(cfg.seed)`. Inputs cast from float16 per batch. Save = `state_dict` + `meta.json`.
+Architecture (fixed so results are comparable): spectral branch on `spec` as a 1 × W × 163 image — three blocks of Conv2d 3×3 → BatchNorm → ReLU → MaxPool 2, channels `cfg.cnn_channels`, then global average pool; direction branch on `concat(az, el)` as 225 channels × W — Conv1d(225 → 32, kernel 3) → ReLU → global average pool; concatenate → Linear(96 → 32) → ReLU → Linear(32 → 1). Loss `BCEWithLogitsLoss(pos_weight = #neg / #pos)`; Adam `cfg.cnn_lr`; batch `cfg.cnn_batch`; at most `cfg.cnn_max_epochs` epochs, early stopping on validation average precision with patience `cfg.cnn_patience`; `torch.manual_seed(cfg.seed)`. Inputs cast from float16 per batch (`x.nd` is not used). Save = `state_dict` + `meta.json`; load with `torch.load(path, weights_only=True)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Step 1: Write the failing tests** (`spy` as described in Task 14: wraps a dotted target in `tests/helpers.py`, records `args`/`kwargs`; add it if not merged yet)
 
 ```python
 def test_forward_shape():
@@ -914,6 +1077,12 @@ def test_cnn_save_load(tmp_path):
     tr, va, te = separable_window_sets(n=200)
     m = CnnModel(replace(CFG, cnn_max_epochs=1)); m.fit(tr, va); m.save(tmp_path / "c")
     assert np.allclose(CnnModel.load(tmp_path / "c").predict_proba(te.x), m.predict_proba(te.x), atol=1e-5)
+
+def test_cnn_load_is_weights_only(tmp_path, monkeypatch):
+    tr, va, _ = separable_window_sets(n=200)
+    m = CnnModel(replace(CFG, cnn_max_epochs=1)); m.fit(tr, va); m.save(tmp_path / "c")
+    loads = spy(monkeypatch, "torch.load"); CnnModel.load(tmp_path / "c")
+    assert loads and all(c.kwargs.get("weights_only") is True for c in loads)
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_cnn.py -v` — Expected: FAIL.
@@ -926,35 +1095,74 @@ def test_cnn_save_load(tmp_path):
 **Files:** Create `src/acras/models/cv.py`, `tests/test_cv.py`; Modify `src/acras/cli.py`
 
 **Interfaces:**
-- Consumes: `load_windows`, `week_groups`, `fold_split`, `BaselineModel`, `CnnModel`, `build_noise_map`, `preprocess`, `load_sound`, `load_slots`, `load_labels`, `ModelBundle`, `save_bundle`, `score_sound`, `truth_passes`, `events_from_scores`, `match_events`, `summarize`, `threshold_for_far`, `CFG`.
-- Produces: `make_model(kind: str, noise_map: NoiseMap | None) -> WindowModel`; `score_slots(b: ModelBundle, slots: list[SoundSlot], cfg) -> list[ScoredSegment]`; `run_cv(kind: str, cfg) -> pd.DataFrame` (one row per fold with `summarize` metrics + `threshold`, then `mean` and `std` rows) → `results/cv_{kind}.csv`; `run_transfer(kind: str, train: Filter, test: Filter, cfg) -> dict` with `Filter(stations: tuple[str, ...], season: str | None)` → `results/transfer_{kind}_{name}.csv`; `train_final(kind: str, cfg) -> Path` (train groups 0–3, threshold on group 4) → `models/final_{kind}/` and copies the better model to `models/final/`.
-- CLI: `acras cv --model baseline|cnn`, `acras transfer --model ... --train summer --test winter` (also `--train-station ACRAS1-8 --test-station ACRAS2-8`), `acras train-final --model ...`.
+- Consumes: `load_windows`, `week_groups`, `fold_split`, `fill_noise_density`, `BaselineModel`, `EnergyModel`, `CnnModel`, `build_noise_map`, `preprocess`, `load_sound`, `load_slots`, `plan_eval_slots`, `select_days`, `load_labels`, `season_of`, `ModelBundle`, `save_bundle`, `load_bundle`, `scoring_config`, `make_provenance`, `score_sound`, `truth_passes`, `events_from_scores`, `match_events`, `summarize`, `threshold_for_far`, `CFG`.
+- Produces: `make_model(kind: Literal["baseline", "cnn", "energy"], cfg) -> WindowModel`; `score_slots(b: ModelBundle, slots: list[SoundSlot], cfg) -> list[ScoredSegment]` (skips slots of kind `eval`; raises `RuntimeError` naming the day if any other slot overlaps a `cfg.eval_days` day); `val_day_slots(groups: Iterable[int], cfg) -> list[SoundSlot]` (`plan_eval_slots(days, cfg, kind="val")` for the `cfg.val_days` inside those groups' weeks, keeping only station-days present in `select_days(cfg)`, which drops outage and `fault == True` station-days); `run_cv(kind: str, cfg, folds: Iterable[int] | None = None) -> pd.DataFrame` (all folds by default; one row per fold with `summarize` counts and rates + `threshold`, then `mean` and `std` rows) → `results/cv_{kind}.csv`; `run_transfer(kind: str, train: Filter, test: Filter, cfg, folds: Iterable[int] | None = None) -> pd.DataFrame` (same layout as `run_cv`) with `Filter(stations: tuple[str, ...], season: str | None)` → `results/transfer_{kind}_{name}.csv`; `train_final(kind: str, cfg) -> Path` (train groups 0–3, group 4 for early stopping and for the threshold on its val days, noise maps from groups 0–3, `provenance` = `make_provenance(cfg, [0, 1, 2, 3], [4], delta_s)` with `delta_s` from `data/interim/calibration.json`) → `models/final_{kind}/`; `select_final(cfg) -> Path` — picks `baseline` or `cnn` by the higher `mean`-row `recall_core` in `results/cv_{kind}.csv` (tie → lower mean `fa_per_hour`), never by eval-day results; copies `models/final_{kind}/` to `models/final/` and adds `selected_by` (both CV means) to its provenance; returns `models/final/`.
+- CLI: `acras cv --model baseline|cnn|energy`, `acras transfer --model ... --train summer --test winter` (also `--train-station ACRAS1-8 --test-station ACRAS2-8`), `acras train-final --model baseline|cnn`, `acras select-final`.
 
-Per fold k: `train, val, test = fold_split(k, n_groups)`; model-input noise maps built from NONE seconds of the **training groups only**; fit on train windows (val windows for early stopping); threshold = `threshold_for_far` on scored **val-group slots** (all kinds); metrics from scored **test-group slots** (all kinds) with truth from `truth_passes`.
+Per fold k: `train, val, test = fold_split(k, n_groups)`; model-input noise maps built from NONE seconds of the **training groups only**; `fill_noise_density` with these maps on the train and val windows (the fold's `ModelBundle` carries the same maps, so `score_sound` fills `nd` the same way); fit on train windows (val-group windows for early stopping); threshold = `threshold_for_far` on the scored **continuous val days of the val group** (`val_day_slots([val], cfg)`), never on slots, which over-represent passes; metrics = `summarize(..., bands=False)` on scored **test-group slots** (kinds prop/other/none) with truth from `truth_passes`. CV `fa_per_hour` is therefore measured on slot seconds; continuous-data FA/h comes from the held-out days (Task 20).
 
-- [ ] **Step 1: Write the failing tests** (`tiny_study` fixture writes 10 synthetic weeks of slots, labels and windows into `tmp_path` and returns its config)
+`run_transfer` runs the same fold loop with the filters applied: train and early-stopping windows and threshold val days from the `train` filter only, metrics on `test`-filter slots of the test group only — the stations are 3.8 km apart and hear the same passes, so they are never trained and tested on the same weeks. Noise maps and threshold come from the training side; the test side's map keys (its station or season) are built from its NONE seconds in the **training groups** only.
+
+- [ ] **Step 1: Write the failing tests** (`tiny_study` fixture writes 10 synthetic weeks of slots, labels and windows, plus a short continuous synthetic val day per week (`val_days` set to match) and sound for its `eval_days`, into `tmp_path` and returns its config; `spy` from Task 14 also exposes `.groups` — the groups of the seconds passed to `build_noise_map` — and `.segments` — the segments passed to `threshold_for_far`)
 
 ```python
 def test_cv_has_one_row_per_fold(tiny_study):
     df = run_cv("baseline", tiny_study)
     assert len(df.query("fold != 'mean' and fold != 'std'")) == tiny_study.n_groups and "recall_core" in df
+    assert {"n_core_passes", "n_core_hit", "n_false_alarm", "n_wrong_type", "scored_hours"} <= set(df.columns)
 
 def test_noise_maps_use_training_groups_only(tiny_study, monkeypatch):
-    seen = spy(monkeypatch, "acras.models.cv.build_noise_map")
-    run_cv("baseline", tiny_study)
-    for k, call in enumerate(seen):
-        tr, _, _ = fold_split(k, tiny_study.n_groups)
-        assert set(call.groups) <= set(tr)
+    for k in range(tiny_study.n_groups):
+        seen = spy(monkeypatch, "acras.models.cv.build_noise_map")
+        run_cv("baseline", tiny_study, folds=[k])
+        assert seen and all(set(c.groups) <= set(fold_split(k, tiny_study.n_groups)[0]) for c in seen)
 
-def test_threshold_never_sees_test_group(tiny_study, monkeypatch):
+def test_threshold_uses_val_group_val_days_only(tiny_study, monkeypatch):
     seen = spy(monkeypatch, "acras.models.cv.threshold_for_far")
     run_cv("baseline", tiny_study)
     for k, call in enumerate(seen):
-        assert all(group_of(s) == fold_split(k, tiny_study.n_groups)[1] for s in call.segments)
+        val = fold_split(k, tiny_study.n_groups)[1]
+        assert call.segments and all(group_of(s) == val and utc_day(s.ts[0]).isoformat() in tiny_study.val_days for s in call.segments)
+
+def test_training_windows_carry_fold_noise_density(tiny_study, monkeypatch):
+    fits = spy(monkeypatch, "acras.models.baseline.BaselineModel.fit")
+    run_cv("baseline", tiny_study)
+    assert fits and all(c.args[1].x.nd.any() and c.args[2].x.nd.any() for c in fits)
+
+def test_val_day_slots_skip_faulty_station_days(tiny_study):
+    d = date.fromisoformat(tiny_study.val_days[0])
+    write_quality(tiny_study, [quality_row("ACRAS2-8", d, kind="val", fault=True)])
+    s = [x for x in val_day_slots(range(tiny_study.n_groups), tiny_study) if utc_day(x.start_ts) == d]
+    assert [x.station for x in s] == ["ACRAS1-8"] and all(x.kind == "val" for x in s)
+
+def test_station_transfer_splits_by_group(tiny_study, monkeypatch):
+    tr = set(fold_split(0, tiny_study.n_groups)[0])
+    fits = spy(monkeypatch, "acras.models.baseline.BaselineModel.fit")
+    maps = spy(monkeypatch, "acras.models.cv.build_noise_map")
+    thr = spy(monkeypatch, "acras.models.cv.threshold_for_far")
+    run_transfer("baseline", Filter(("ACRAS1-8",), None), Filter(("ACRAS2-8",), None), tiny_study, folds=[0])
+    assert set(fits[0].args[1].station) == {"ACRAS1-8"} and set(fits[0].args[1].group) <= tr
+    assert maps and all(set(c.groups) <= tr for c in maps)          # incl. the ACRAS2-8 map
+    assert all(s.station == "ACRAS1-8" for s in thr[0].segments)
+
+def test_score_slots_never_scores_eval_days(tiny_study):
+    b = load_bundle(train_final("baseline", tiny_study))
+    ev = plan_eval_slots([date.fromisoformat(tiny_study.eval_days[0])], tiny_study)
+    assert score_slots(b, ev, tiny_study) == []
+    with pytest.raises(RuntimeError, match=tiny_study.eval_days[0]):
+        score_slots(b, [replace(ev[0], kind="none")], tiny_study)
 
 def test_train_final_writes_bundle(tiny_study):
     p = train_final("baseline", tiny_study)
     assert (p / "meta.json").exists() and load_bundle(p).threshold > 0
+    assert (load_bundle(p).provenance["train_groups"], load_bundle(p).provenance["threshold_groups"]) == ([0, 1, 2, 3], [4])
+
+def test_select_final_by_cv_recall(tiny_study):
+    cfg = replace(tiny_study, cnn_max_epochs=1)
+    for kind in ("baseline", "cnn"):
+        train_final(kind, cfg)
+    write_cv_means(cfg, {"baseline": 0.6, "cnn": 0.7})        # mean-row recall_core in results/cv_{kind}.csv
+    assert load_bundle(select_final(cfg)).kind == "cnn"
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_cv.py -v` — Expected: FAIL.
@@ -968,34 +1176,55 @@ def test_train_final_writes_bundle(tiny_study):
 
 ### Task 19: Full data run (each person, own key)
 
-**Files:** none new; outputs under `data/`. Use the DuckDB `query` skill for sanity checks.
+**Files:** none new; Modify `src/acras/config.py`, `tests/test_config.py` (step 3 only); outputs under `data/`. Use the DuckDB `query` skill for sanity checks.
 
 - [ ] **Step 1: Download flights and meteo** for every study week and eval day (≈ 2.2 GB transfer, a few hours):
   `uv run acras download-flights --start 2025-08-11 --end 2025-09-01`, `--start 2026-01-12 --end 2026-02-16`, `--start 2026-07-13 --end 2026-07-27`, then one call per eval day; same ranges for `acras download-meteo`.
   Expected: `_done.txt` has 24 lines per day; rerunning prints 0 hours fetched.
-- [ ] **Step 2: Passes, quality, slots, sound:** `uv run acras build-passes && uv run acras quality && uv run acras plan-slots && uv run acras download-sound && uv run acras download-eval`.
-  Expected: ≈ 8–10 airborne PROP passes within 3 km per day over both stations (`SELECT station, count(*)/70 FROM 'data/interim/passes.parquet' WHERE cls='PROP' AND airborne AND min_slant_km<=3 GROUP BY 1`); sound on disk ≈ 3–4 GB.
-- [ ] **Step 3: Calibrate:** `uv run acras calibrate`. Expected: `delta_s` per station within [−4, +1] s and based on ≥ 50 passes; otherwise stop and investigate before labelling.
-- [ ] **Step 4: Noise maps and labels:** `uv run acras label && uv run acras noise-maps && uv run acras label` (second pass applies the sweep veto). Expected: PROP seconds > 0 on most days; UNSURE share higher at ACRAS2-8 than ACRAS1-8.
-- [ ] **Step 5: Dataset:** `uv run acras build-dataset`. Expected: ≥ 3 000 PROP windows in total; window files ≈ 1–2 GB.
-- [ ] **Step 6: Record** the counts from steps 2–5 in `report/data_summary.md` (aggregate numbers only) and commit it: `docs: record dataset summary`.
+- [ ] **Step 2: Passes, slots, sound:** `uv run acras build-passes && uv run acras plan-slots && uv run acras download-sound && uv run acras download-eval` (`download-eval` fetches the eval days and the 10 val days, both stations).
+  Expected: ≈ 8–10 airborne PROP passes within 3 km per day over both stations (`SELECT station, count(*)/70 FROM 'data/interim/passes.parquet' WHERE cls='PROP' AND airborne AND min_slant_km<=3 GROUP BY 1`); sound on disk ≈ 4.5–5.5 GB (val days add ≈ 1.5 GB).
+- [ ] **Step 3: Quality gate on eval and val days:** `uv run acras quality` (after all downloads, so the fault flag sees the sound). Expected: exit code 0. Exit code 1 lists eval/val station-days with `fault == True` or `complete_hours < 24` (the Tannay fault is still fading Jul–Sep 2026: ACRAS2-8 on 2026-07-29, 2026-08-01, 2026-07-18, 2026-07-22 are likely to fail). Then:
+  - Add `robustness_days: tuple[str, ...] = ()` to `Config` (always, so Task 20 can rely on it) with a test in `tests/test_config.py`: disjoint from `eval_days`, `val_days` and all study days, and no outage day.
+  - Each failing **eval** day: move it to `robustness_days` (Task 20 reports it as a separate robustness row) and put in `eval_days` a clean day of the same season outside the study weeks (summer 2026 at ACRAS2-8 may be faulty throughout → take a summer 2025 day); download its flights and meteo with the step 1 commands.
+  - Each failing **val** day: replace it with a day of the same study week that passes at both stations (Task 8's one-per-week test must still pass); if that week has none at the failing station, keep it — Task 18 skips val station-days that `select_days` drops.
+  - Rerun `uv run acras download-eval && uv run acras quality` until the only failures left are such unreplaceable val station-days; `uv run pytest tests/test_config.py tests/test_download.py` passes. One person commits the config change (`fix: replace faulty eval and val days`); the others pull and rerun this step.
+- [ ] **Step 4: Calibrate:** `uv run acras calibrate`. Expected: `delta_s` per station within [−4, +1] s and based on ≥ 50 passes; otherwise stop and investigate before labelling.
+- [ ] **Step 5: Noise maps and labels:** `uv run acras label && uv run acras noise-maps && uv run acras label` (second pass applies the sweep veto). Expected: PROP seconds > 0 on most days; UNSURE share higher at ACRAS2-8 than ACRAS1-8.
+- [ ] **Step 6: Dataset:** `uv run acras build-dataset`. Expected: ≥ 3 000 PROP windows in total; window files ≈ 1–2 GB.
+- [ ] **Step 7: Record** the counts from steps 2–6 and the quality-gate outcome (days moved to `robustness_days`, replaced val days, skipped val station-days) in `report/data_summary.md` (aggregate numbers only) and commit it: `docs: record dataset summary`.
 
 ### Task 20: Final evaluation and report material
 
 **Files:** Create `src/acras/report.py`, `tests/test_report.py`, `report/main.tex`; Modify `src/acras/cli.py`
 
 **Interfaces:**
-- Consumes: `run_cv` outputs, `train_final`, `load_bundle`, `score_sound`, `load_sound`, `truth_passes`, `events_from_scores`, `match_events`, `summarize`, `CFG`.
-- Produces: `evaluate_days(bundle_path: Path, cfg) -> pd.DataFrame` (one row per station × eval day × day/night with `summarize` metrics) → `results/eval_{kind}.csv`; `unmatched_for_review(bundle_path: Path, cfg, n: int = 50, seed: int = 0) -> pd.DataFrame` (station, start/end UTC of random `untracked` and `false_alarm` events) → `results/manual_check.csv`; `make_figures(cfg) -> list[Path]` (aggregate only: recall vs false alarms per hour for both models, recall by distance band, CV mean ± std table) → `report/figures/`.
-- CLI: `acras evaluate-days --model baseline|cnn`, `acras review-list`, `acras figures`.
+- Consumes: `run_cv` outputs (`results/cv_{kind}.csv` for baseline, cnn, energy), `train_final`, `select_final`, `load_bundle`, `score_sound`, `load_sound`, `truth_passes`, `events_from_scores`, `match_events`, `pass_outcomes`, `summarize`, `pool_counts`, `wilson_interval`, `poisson_interval`, `CFG` (incl. `robustness_days`, Task 19).
+- Produces: `evaluate_days(bundle_path: Path, cfg) -> pd.DataFrame` — one row per station × day × period (day/night) for `cfg.eval_days` (`split = "eval"`) and `cfg.robustness_days` (`split = "robustness"`), columns `station, day (ISO str), period, split` + `summarize(..., bands=True)` counts and rates at the bundle's **validation threshold** (fitted on val days in Task 18) → `results/eval_{kind}.csv`, plus the `pass_outcomes` rows (with `engine`, `band`) → `results/eval_passes_{kind}.csv`; `heldout_curve(bundle_path: Path, cfg) -> pd.DataFrame` — eval-split days only, counts pooled over days at each of 200 thresholds (score quantiles 0.50…0.9999 of those days), sorted by threshold: `threshold, n_core_hit, n_core_passes, recall_core, fa_per_hour` → `results/curve_{kind}.csv`; `paired_cv(cv_a: pd.DataFrame, cv_b: pd.DataFrame, metrics: tuple[str, ...] = ("recall_core", "fa_per_hour")) -> pd.DataFrame` — per fold `b − a` for each metric, then `mean` and `std` rows; `unmatched_for_review(bundle_path: Path, cfg, n: int = 50, seed: int = 0) -> pd.DataFrame` (station, start/end UTC of random `untracked` and `false_alarm` events) → `results/manual_check.csv`; `make_figures(cfg) -> list[Path]` (aggregate only: held-out recall vs FA/h curves of both models from `curve_{kind}.csv` with the validation-threshold point marked; recall by distance band; tables of pooled counts via `pool_counts` — per station × season, per period, per band, per engine (from `eval_passes_{kind}.csv`) — with Wilson (recall) and Poisson (FA/h) intervals; the CV table as paired per-fold CNN − baseline differences (`paired_cv`) plus the energy-only reference row) → `report/figures/` and `results/table_*.csv`.
+- CLI: `acras evaluate-days --model baseline|cnn` (also writes the curve), `acras review-list`, `acras figures`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
 def test_evaluate_days_rows(tiny_study_with_eval):
     df = evaluate_days(train_final("baseline", tiny_study_with_eval), tiny_study_with_eval)
-    assert set(df.columns) >= {"station", "day", "period", "recall_core", "fa_per_hour"}
+    assert set(df.columns) >= {"station", "day", "period", "split", "recall_core", "fa_per_hour", "n_core_passes", "n_false_alarm", "scored_hours"}
     assert len(df) == len(tiny_study_with_eval.eval_days) * 2 * 2   # stations × day/night
+
+def test_robustness_days_reported_separately(tiny_study_with_eval):
+    e = tiny_study_with_eval.eval_days
+    cfg = replace(tiny_study_with_eval, eval_days=e[:-1], robustness_days=e[-1:])
+    df = evaluate_days(train_final("baseline", cfg), cfg)
+    assert (df["split"] == "robustness").sum() == 2 * 2 and set(df.loc[df["split"] == "robustness", "day"]) == set(e[-1:])
+
+def test_heldout_curve(tiny_study_with_eval):
+    c = heldout_curve(train_final("baseline", tiny_study_with_eval), tiny_study_with_eval)
+    assert {"threshold", "n_core_hit", "n_core_passes", "recall_core", "fa_per_hour"} <= set(c.columns)
+    assert len(c) > 1 and c["threshold"].is_monotonic_increasing
+
+def test_paired_cv_differences():
+    a = cv_frame(recall_core=[0.5, 0.6], fa_per_hour=[1.0, 0.8]); b = cv_frame(recall_core=[0.7, 0.6], fa_per_hour=[0.9, 0.9])
+    d = paired_cv(a, b).set_index("fold")
+    assert d.loc["mean", "recall_core"] == pytest.approx(0.1) and d.loc["std", "recall_core"] == pytest.approx(0.1414, abs=1e-3)
 
 def test_review_list_only_unmatched(tiny_study_with_eval):
     r = unmatched_for_review(train_final("baseline", tiny_study_with_eval), tiny_study_with_eval, n=5)
@@ -1005,6 +1234,12 @@ def test_review_list_only_unmatched(tiny_study_with_eval):
 - [ ] **Step 2: Run** `uv run pytest tests/test_report.py -v` — Expected: FAIL.
 - [ ] **Step 3: Implement** `report.py` and the CLI subcommands (day = 06:00–22:00 UTC, night = the rest).
 - [ ] **Step 4: Run** `uv run pytest tests/test_report.py -v` — Expected: PASS.
-- [ ] **Step 5: Real run:** `uv run acras cv --model baseline && uv run acras cv --model cnn && uv run acras transfer --model cnn --train summer --test winter && uv run acras train-final --model baseline && uv run acras train-final --model cnn && uv run acras evaluate-days --model baseline && uv run acras evaluate-days --model cnn && uv run acras review-list && uv run acras figures`. Expected: CSVs in `results/`, figures in `report/figures/`.
-- [ ] **Step 6: Report skeleton** `report/main.tex` (4 pages: introduction, data and labelling, methods, results, discussion and limitations) referencing only `report/figures/` and `results/` tables; build with the `latex-document` skill.
+- [ ] **Step 5: Real run:** `uv run acras cv --model baseline && uv run acras cv --model cnn && uv run acras cv --model energy && uv run acras transfer --model cnn --train summer --test winter && uv run acras train-final --model baseline && uv run acras train-final --model cnn && uv run acras select-final && uv run acras evaluate-days --model baseline && uv run acras evaluate-days --model cnn && uv run acras review-list && uv run acras figures`. Expected: CSVs in `results/` (incl. `curve_*.csv`, `table_*.csv`), figures in `report/figures/`, `models/final/` = the model chosen by CV.
+- [ ] **Step 6: Report skeleton** `report/main.tex` (4 pages: introduction, data and labelling, methods, results, discussion and limitations) referencing only `report/figures/` and `results/` tables; build with the `latex-document` skill. The headline held-out numbers are recall and achieved FA/h **at the validation threshold**; the recall at 1 FA/h read off the held-out curve is shown separately and labelled "recall at 1 FA/h read off the held-out curve". Required content (discussion and limitations):
+  - CV numbers are development figures (settings were tuned on them); the held-out days are the only untuned numbers, on small counts (≈ 9 core passes per station × season cell → Wilson ± ≈ 0.25).
+  - Scores are not calibrated probabilities.
+  - Recall is measured only against ADS-B-tracked aircraft.
+  - False-alarm counts are upper bounds (untracked aircraft).
+  - 3 of the 4 held-out days are within a week of training data → short-term generalisation only (recount if Task 19 replaced eval days).
+  - The label-cleaning noise map and Δ use all study weeks; CV metrics never read labels and the Δ error is ≪ `match_tol_s`.
 - [ ] **Step 7: Commit** `feat: add final evaluation, review list and report figures` (code, `report/main.tex`, figures — no data files).
