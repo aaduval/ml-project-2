@@ -418,3 +418,64 @@ def random_block(track: pd.DataFrame, station: Station = ST1, seed: int = 1):
     return _peak_block(
         station.name, t, rng.integers(0, 180, len(t)), rng.integers(0, 45, len(t)), np.zeros(len(t))
     )
+
+
+SYNTH_START = 1_784_340_000  # a multiple of hum_step_s
+
+
+def synthetic_block(
+    n: int = 900,
+    station: str = "ACRAS1-8",
+    start_ts: int = SYNTH_START,
+    tone_hz: int | None = None,
+    burst: tuple[int, int, int, float] | None = None,
+    fixed_dir: tuple[int, int] | None = None,
+    az_ramp_deg_s: float | None = None,
+    el_bin: int | None = None,
+    noise_db: float = 1.0,
+    seed: int = 0,
+):
+    """n consecutive seconds of low-noise sound.
+
+    tone_hz: a constant +30 dB hum on the 5 LF bins tone_hz..tone_hz+4.
+    burst=(start, end, freq_hz, db): +db on bins freq_hz..freq_hz+4 for indices start <= i < end.
+    fixed_dir=(az_bin, el_bin): a source of level 20 at that direction in every second.
+    az_ramp_deg_s: the azimuth peak sweeps at that rate (overrides the fixed azimuth).
+    el_bin: elevation peak bin (overrides the fixed elevation).
+    Without any direction argument the az/el arrays are zero (no peak).
+    """
+    from acras.sound import _STREAMS, SoundBlock
+
+    rng = np.random.default_rng(seed)
+    t = start_ts + np.arange(n, dtype=np.int64)
+    arrays = {f: np.zeros((n, w), dtype=np.int16) for f, _, w in _STREAMS}
+    arrays["lf"][:] = np.rint(-60 + rng.normal(0, noise_db, (n, 801))).astype(np.int16)
+    arrays["vlf"][:] = np.rint(-50 + rng.normal(0, noise_db, (n, 200))).astype(np.int16)
+    if tone_hz is not None:
+        arrays["lf"][:, tone_hz : tone_hz + 5] += 30
+    if burst is not None:
+        b0, b1, freq, db = burst
+        arrays["lf"][b0:b1, freq : freq + 5] += int(db)
+    az_bin = np.full(n, -1)
+    el = None
+    if fixed_dir is not None:
+        az_bin[:], el = fixed_dir[0], fixed_dir[1]
+    if az_ramp_deg_s is not None:
+        az_bin = (np.arange(n) * az_ramp_deg_s / 2).astype(int) % 180
+    if el_bin is not None:
+        el = el_bin
+    rows = np.arange(n)
+    has_az = az_bin >= 0
+    arrays["lf_az"][rows[has_az], az_bin[has_az]] = 20
+    if el is not None:
+        arrays["lf_el"][rows, el] = 20
+    return SoundBlock(station, t, **arrays)
+
+
+def with_changed_tail(block, from_index: int):
+    """Copy of `block` whose LF and VLF spectra differ from from_index on."""
+    lf, vlf = block.lf.copy(), block.vlf.copy()
+    lf[from_index:] += 7
+    vlf[from_index:] += 7
+    return type(block)(block.station, block.t, lf, vlf, block.lf_az, block.lf_el,
+                       block.vlf_az, block.vlf_el)

@@ -4,7 +4,7 @@ import json
 import logging
 import math
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, date, datetime
 from enum import IntEnum
 from pathlib import Path
@@ -27,6 +27,9 @@ TRACK_LEAD_S = 600  # tracks are loaded from day - 600 s so labels after 00:00 s
 LABEL_COLS = ["ts", "label", "prop_icao", "nearest_km", "nearest_cls"]
 _OTHER_CORE = (AircraftClass.JET, AircraftClass.HELI)
 _TYPED = tuple(c for c in AircraftClass if c is not AircraftClass.UNKNOWN)
+
+
+SweepProvider = Callable[[str, date], np.ndarray | None]
 
 
 class Label(IntEnum):
@@ -269,6 +272,7 @@ def _label_day(
     passes: pd.DataFrame,
     inaudible: pd.DataFrame | None,
     delta: Mapping[str, float],
+    sweep_for: SweepProvider | None = None,
 ) -> None:
     start = _day_start(day)
     tracks = interpolate_tracks(load_tracks(cfg, start - TRACK_LEAD_S, start + DAY_S), cfg.pass_gap_s)
@@ -276,7 +280,8 @@ def _label_day(
     for st in stations:
         temp_c = temperature_at(meteo, st, start + DAY_S // 2, cfg)
         trk = classes_from_passes(tracks, passes, st)
-        labels = label_station_day(cfg.stations[st], day, trk, temp_c, delta[st], cfg)
+        sweep = sweep_for(st, day) if sweep_for else None
+        labels = label_station_day(cfg.stations[st], day, trk, temp_c, delta[st], cfg, sweep)
         if inaudible is not None:
             labels = apply_audibility(labels, inaudible, station=st)
         save_labels(cfg, st, day, labels)
@@ -284,11 +289,14 @@ def _label_day(
         log.info("labels %s %s: %s", st, day, ", ".join(f"{k.name} {counts[k]} s" for k in Label))
 
 
-def build_labels(cfg: Config, days: Mapping[str, Iterable[date]]) -> int:
+def build_labels(
+    cfg: Config, days: Mapping[str, Iterable[date]], sweep_for: SweepProvider | None = None
+) -> int:
     """Label every (station, day) in `days`; return the number of station-days written.
 
     Uses passes.parquet for aircraft classes, calibration.json for the delay (else the
-    config) and inaudible.parquet for audibility when present.
+    config) and inaudible.parquet for audibility when present. `sweep_for(station, day)` may
+    return the day's bool[86400] sweep mask (already dilated), or None.
     """
     passes = pd.read_parquet(passes_path(cfg))
     inaudible = pd.read_parquet(inaudible_path(cfg)) if inaudible_path(cfg).exists() else None
@@ -300,5 +308,5 @@ def build_labels(cfg: Config, days: Mapping[str, Iterable[date]]) -> int:
         for d in ds:
             by_day.setdefault(d, []).append(st)
     for day in sorted(by_day):
-        _label_day(cfg, day, by_day[day], passes, inaudible, delta)
+        _label_day(cfg, day, by_day[day], passes, inaudible, delta, sweep_for)
     return sum(len(v) for v in by_day.values())

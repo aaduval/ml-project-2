@@ -161,7 +161,7 @@ def _cmd_label(args: argparse.Namespace, cfg: Config) -> int:
             len(missing), ", ".join(d.isoformat() for d in missing),
         )
         return 1
-    n = build_labels(cfg, days)
+    n = build_labels(cfg, days, _sweep_provider(cfg))
     log.info("labelled %d station-day(s)", n)
     return 0
 
@@ -177,6 +177,62 @@ def _cmd_calibrate(args: argparse.Namespace, cfg: Config) -> int:
         return 1
     result = calibrate(cfg)
     log.info("delta_s=%s from n_passes=%s", result["delta_s"], result["n_passes"])
+    return 0
+
+
+def _sweep_provider(cfg: Config) -> Any:
+    """`(station, day) -> sweep mask` from the noise maps on disk, or None when there are none."""
+    maps_dir = cfg.data_dir() / "interim" / "noise_maps"
+    if not maps_dir.is_dir() or not any(maps_dir.glob("*.npz")):
+        return None
+    from acras.background import day_sweep, load_noise_map, noise_map_path
+    from acras.config import season_of
+    from acras.labels import _day_start
+
+    def sweep_for(station: str, day: date) -> Any:
+        path = noise_map_path(cfg, station, season_of(_day_start(day)))
+        return day_sweep(cfg, station, day, load_noise_map(path)) if path.exists() else None
+
+    return sweep_for
+
+
+def _cmd_noise_maps(args: argparse.Namespace, cfg: Config) -> int:
+    import numpy as np
+
+    from acras.background import (
+        map_from_counts,
+        noise_map_path,
+        peak_counts,
+        save_noise_map,
+    )
+    from acras.config import season_of
+    from acras.download import load_sound
+    from acras.labels import DAY_S, Label, _day_start, labels_path, load_labels
+    from acras.quality import select_days
+
+    if _missing_stage(cfg.data_dir() / "interim" / "labels", "label"):
+        return 1
+    counts: dict[tuple[str, str], Any] = {}
+    for st, days in select_days(cfg).items():
+        for day in days:
+            if not labels_path(cfg, st, day).exists():
+                continue
+            start = _day_start(day)
+            block = load_sound(cfg, st, start, start + DAY_S)
+            if not len(block.t):
+                continue
+            lab = load_labels(cfg, st, day).set_index("ts")["label"]
+            none = lab.reindex(block.t, fill_value=Label.UNSURE).to_numpy() == Label.NONE
+            key = (st, season_of(start))
+            counts[key] = counts.get(key, 0) + peak_counts(block.lf_az, block.lf_el, none)
+    for (st, season), c in sorted(counts.items()):
+        path = noise_map_path(cfg, st, season)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save_noise_map(map_from_counts(np.asarray(c), st, season), path)
+        log.info("noise map %s %s from %d background seconds", st, season, int(np.sum(c)))
+    if not counts:
+        log.error("no labelled station-day has sound yet: run `acras download-sound` first")
+        return 1
     return 0
 
 
@@ -198,6 +254,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("quality", help="Write the data quality report and gate eval/val days.")
     sub.add_parser("label", help="Label every second of the selected study days from ADS-B.")
     sub.add_parser("calibrate", help="Fit the sound delay and flag inaudible propeller passes.")
+    sub.add_parser("noise-maps", help="Build label-cleaning noise maps from NONE seconds.")
     return parser
 
 
@@ -220,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
         "quality": _cmd_quality,
         "label": _cmd_label,
         "calibrate": _cmd_calibrate,
+        "noise-maps": _cmd_noise_maps,
     }
     handler = handlers.get(args.command)
     if handler is None:
