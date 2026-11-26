@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 
 from helpers import (
@@ -39,6 +40,26 @@ def test_fault_flag():
     assert fault_flag(night_block(level_db=-50), CFG) is True
     assert fault_flag(night_block(level_db=-110), CFG) is False
     assert fault_flag(noon_block(level_db=-50), CFG) is None
+
+
+def test_fault_flag_detects_comb_lines_on_quiet_background():
+    block = night_block(level_db=-110)
+    for hz in range(400, 801, 50):
+        block.lf[:, hz] = -50  # +60 dB mains-harmonic lines
+    assert fault_flag(block, CFG) is True
+
+
+def test_fault_flag_ignores_lines_outside_band():
+    block = night_block(level_db=-110)
+    block.lf[:, 100] = -20
+    assert fault_flag(block, CFG) is False
+
+
+def test_fault_band_is_configurable():
+    assert CFG.fault_band_hz == (400, 800)
+    block = night_block(level_db=-110)
+    block.lf[:, 100] = -20
+    assert fault_flag(block, replace(CFG, fault_band_hz=(50, 150))) is True
 
 
 def test_hour_completeness():

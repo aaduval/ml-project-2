@@ -80,6 +80,7 @@ class Config:
     sweep_min_peak: int = 10
     noise_density_max: float = 1e-3
     fault_db: float = -95.0
+    fault_band_hz: tuple[int, int] = (400, 800)  # inclusive; LF column k is k Hz
     fault_hours_utc: tuple[int, int] = (0, 4)
     summer_months: tuple[int, ...] = (5, 6, 7, 8)
     study_weeks_summer: tuple[str, ...] = (

@@ -17,7 +17,6 @@ log = logging.getLogger(__name__)
 
 HOUR_S = 3600
 DAY_S = 86_400
-FAULT_BAND_HZ = (400, 800)  # inclusive; LF column k is k Hz
 COLUMNS = ["station", "day", "kind", "n_records", "complete_hours", "fault"]
 
 
@@ -50,7 +49,10 @@ def hour_completeness(block: SoundBlock) -> pd.DataFrame:
 
 
 def fault_flag(block: SoundBlock, cfg: Config) -> bool | None:
-    """True if the night-time mean LF level in 400-800 Hz exceeds cfg.fault_db.
+    """True if the night-time median energy-mean LF level in cfg.fault_band_hz exceeds cfg.fault_db.
+
+    Per second the level is 10*log10(mean(10**(x/10))) over the band, so narrow
+    mains-harmonic lines on a quiet background are not averaged away.
 
     None when the block has no seconds in cfg.fault_hours_utc (unknown, not clean).
     """
@@ -59,8 +61,9 @@ def fault_flag(block: SoundBlock, cfg: Config) -> bool | None:
     night = (hour >= lo) & (hour < hi)
     if not night.any():
         return None
-    band = block.lf[night, FAULT_BAND_HZ[0] : FAULT_BAND_HZ[1] + 1]
-    level = band.astype(np.float64).mean(axis=1)
+    f_lo, f_hi = cfg.fault_band_hz
+    band = block.lf[night, f_lo : f_hi + 1].astype(np.float64)
+    level = 10.0 * np.log10(np.mean(10.0 ** (band / 10.0), axis=1))
     return bool(np.median(level) > cfg.fault_db)
 
 
