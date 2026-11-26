@@ -17,6 +17,7 @@ from helpers import (
 from acras.background import NoiseMap
 from acras.config import CFG, season_of
 from acras.dataset import (
+    allocate_none,
     build_dataset,
     day_rng,
     fill_noise_density,
@@ -155,6 +156,26 @@ def test_build_dataset_windows_content(tmp_cfg):
     assert load_windows(tmp_cfg, groups=range(5), stations=["ACRAS2-8"]).ts.size == 0
     # hum_ok on every second of every window: first window ends after the 60 s history
     assert (ws.ts >= ts("2026-01-13T10:00:00Z") + CFG.hum_min_history_s + CFG.window_s - 1).all()
+
+
+def test_none_quota_is_per_station_week_and_prop_free_days_contribute(tmp_cfg):
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 15), "none", prop=False)
+    build_dataset(tmp_cfg)
+    ws = load_windows(tmp_cfg, groups=range(5))
+    n_prop, n_other = int((ws.label == Label.PROP).sum()), int((ws.label == Label.OTHER).sum())
+    n_none = int((ws.label == Label.NONE).sum())
+    assert n_prop > 0 and n_none == CFG.neg_pos_ratio * n_prop - n_other
+    days = [_day(t) for t in ws.ts[ws.label == Label.NONE]]
+    assert date(2026, 1, 15) in days and date(2026, 1, 13) in days
+
+
+def test_allocate_none_is_proportional_and_deterministic():
+    assert allocate_none(10, [30, 10, 0]) == [8, 2, 0]
+    assert allocate_none(5, [1, 1, 1]) == [2, 2, 1]  # remainder ties go to the earlier day
+    assert allocate_none(5, [1, 1, 1]) == allocate_none(5, [1, 1, 1])
+    assert allocate_none(0, [3, 4]) == [0, 0] and allocate_none(4, [0, 0]) == [0, 0]
+    assert sum(allocate_none(7, [5, 3, 9])) == 7
 
 
 def test_build_dataset_is_order_independent(tmp_cfg):

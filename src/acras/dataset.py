@@ -57,11 +57,6 @@ def _day_of(ts: int) -> date:
     return datetime.fromtimestamp(int(ts), UTC).date()
 
 
-def _monday(ts: int) -> str:
-    d = _day_of(ts)
-    return (d - timedelta(days=d.weekday())).isoformat()
-
-
 def _valid_ends(f: Features1s, ends: np.ndarray, W: int) -> tuple[np.ndarray, np.ndarray]:
     """(row index of each end in f, bool ok): all W seconds present and hum_ok on all of them."""
     ends = np.asarray(ends, dtype=np.int64)
@@ -123,15 +118,18 @@ def fill_noise_density(
     return dataclasses.replace(x, nd=nd)
 
 
-def sample_ends(
-    labels: pd.DataFrame, f: Features1s, cfg: Config, rng: np.random.Generator
-) -> np.ndarray:
-    """Window ends: PROP/OTHER seconds on the stride grid, plus random whole-NONE-window ends.
+@dataclass(frozen=True)
+class EndCandidates:
+    """Window ends of one station-day: fixed PROP/OTHER ends and the NONE ends to draw from."""
 
-    NONE ends number `neg_pos_ratio * n_prop - n_other` (fewer if not enough qualify). A NONE
-    end needs all `window_s` labels of its window to be NONE; UNSURE is never drawn. Only ends
-    whose window is valid in `f` are considered.
-    """
+    fixed: np.ndarray
+    n_prop: int
+    n_other: int
+    none: np.ndarray
+
+
+def end_candidates(labels: pd.DataFrame, f: Features1s, cfg: Config) -> EndCandidates:
+    """PROP/OTHER ends on the stride grid; NONE candidates need an all-NONE valid window."""
     W = cfg.window_s
     t = labels["ts"].to_numpy(dtype=np.int64)
     lab = labels["label"].to_numpy()
@@ -139,10 +137,45 @@ def sample_ends(
     grid = t % cfg.train_stride_s == 0
     prop = t[ok & grid & (lab == Label.PROP)]
     other = t[ok & grid & (lab == Label.OTHER)]
-    cand = t[ok & _whole_none(t, lab, W)]
-    n_none = min(len(cand), max(0, cfg.neg_pos_ratio * len(prop) - len(other)))
-    none = rng.choice(cand, size=n_none, replace=False) if n_none else cand[:0]
-    return np.sort(np.concatenate([prop, other, none]))
+    return EndCandidates(
+        np.sort(np.concatenate([prop, other])), len(prop), len(other),
+        t[ok & _whole_none(t, lab, W)],
+    )
+
+
+def none_quota(cfg: Config, cands: Iterable[EndCandidates]) -> int:
+    """neg_pos_ratio * #PROP - #OTHER over the candidates, floored at 0, capped by availability."""
+    cs = list(cands)
+    want = cfg.neg_pos_ratio * sum(c.n_prop for c in cs) - sum(c.n_other for c in cs)
+    return min(max(0, want), sum(len(c.none) for c in cs))
+
+
+def allocate_none(quota: int, counts: list[int]) -> list[int]:
+    """Split `quota` over buckets in proportion to `counts` (largest remainder, ties: first)."""
+    total = sum(counts)
+    if quota <= 0 or total == 0:
+        return [0] * len(counts)
+    share = [quota * c for c in counts]
+    base = [v // total for v in share]
+    order = sorted(range(len(counts)), key=lambda i: (-(share[i] % total), i))
+    for i in order[: quota - sum(base)]:
+        base[i] += 1
+    return base
+
+
+def sample_ends(
+    labels: pd.DataFrame, f: Features1s, cfg: Config, rng: np.random.Generator
+) -> np.ndarray:
+    """Window ends of one period: PROP/OTHER on the stride grid plus random all-NONE-window ends.
+
+    NONE ends number `none_quota` (neg_pos_ratio * #PROP - #OTHER, capped by what qualifies);
+    a NONE end needs all `window_s` labels of its window to be NONE; UNSURE is never drawn.
+    `build_dataset` applies the same quota per station-week instead of per call.
+    """
+    c = end_candidates(labels, f, cfg)
+    k = none_quota(cfg, [c])
+    none = rng.choice(c.none, size=k, replace=False) if k else c.none[:0]
+    return np.sort(np.concatenate([c.fixed, none]))
 
 
 def _whole_none(t: np.ndarray, lab: np.ndarray, W: int) -> np.ndarray:
@@ -205,28 +238,53 @@ def _day_features(cfg: Config, station: str, slots: list[SoundSlot]) -> Features
     return Features1s(station, t, **cat)
 
 
-def _day_chunk(
-    cfg: Config, station: str, day: date, slots: list[SoundSlot], groups: dict[str, int]
-) -> dict[str, np.ndarray] | None:
-    f = _day_features(cfg, station, slots)
-    if f is None:
-        return None
+def _day_labels(cfg: Config, station: str, day: date) -> pd.DataFrame | None:
     try:
-        labels = load_labels(cfg, station, day)
+        return load_labels(cfg, station, day)
     except FileNotFoundError as e:
         log.warning("skipping %s %s: %s", station, day, e)
         return None
-    ends = sample_ends(labels, f, cfg, day_rng(cfg, station, day))
+
+
+def _day_windows(
+    f: Features1s, labels: pd.DataFrame, ends: np.ndarray, cfg: Config
+) -> dict[str, np.ndarray] | None:
     assert_not_eval(ends, cfg)
     x, ok = sliding_windows(f, ends, cfg.window_s)
     x, ends = x.take(np.flatnonzero(ok)), ends[ok]
     if not len(ends):
         return None
     label = labels.set_index("ts")["label"].loc[ends].to_numpy().astype(np.int8)
-    week = _monday(int(ends[0]))
-    if week not in groups:
-        raise RuntimeError(f"{station} {day} lies in {week}, which is not a study week")
     return {"spec": x.spec, "az": x.az, "el": x.el, "ts": ends, "label": label}
+
+
+def _build_week(
+    cfg: Config, station: str, week: str, days: dict[date, list[SoundSlot]]
+) -> None:
+    """Two passes over a station-week: count candidates, then draw NONE ends and cut windows.
+
+    The NONE quota (R31) is set for the whole week and split over its days in proportion to
+    each day's candidates, so prop-free days still supply negatives.
+    """
+    cands: dict[date, EndCandidates] = {}
+    for day, slots in sorted(days.items()):
+        f, labels = _day_features(cfg, station, slots), _day_labels(cfg, station, day)
+        if f is not None and labels is not None:
+            cands[day] = end_candidates(labels, f, cfg)
+    order = sorted(cands)
+    quota = none_quota(cfg, cands.values())
+    take = allocate_none(quota, [len(cands[d].none) for d in order])
+    chunks = []
+    for day, k in zip(order, take, strict=True):
+        c = cands[day]
+        none = day_rng(cfg, station, day).choice(c.none, size=k, replace=False) if k else c.none[:0]
+        ends = np.sort(np.concatenate([c.fixed, none]))
+        f, labels = _day_features(cfg, station, days[day]), _day_labels(cfg, station, day)
+        chunk = _day_windows(f, labels, ends, cfg) if f is not None and labels is not None else None
+        if chunk is not None:
+            chunks.append(chunk)
+    if chunks:
+        _write_week(cfg, station, week, chunks)
 
 
 def _write_week(cfg: Config, station: str, week: str, chunks: list[dict[str, np.ndarray]]) -> None:
@@ -242,7 +300,7 @@ def _write_week(cfg: Config, station: str, week: str, chunks: list[dict[str, np.
 def build_dataset(cfg: Config) -> None:
     """Write data/processed/windows/{station}/{week}.npz from the prop/other/none slots.
 
-    One station-day at a time; a week file is written once its last day is done. Eval and val
+    One station-week at a time (see `_build_week`); a week file is written once it is done. Eval and val
     slots are skipped; a used slot or a window end on an eval day raises RuntimeError.
     """
     slots = [s for s in load_slots(cfg) if s.kind in _BUILD_KINDS]
@@ -254,18 +312,15 @@ def build_dataset(cfg: Config) -> None:
         for s in mine:
             for d in _slot_days(s):
                 by_day.setdefault(d, []).append(s)
-        week, chunks = "", []
+        weeks: dict[str, dict[date, list[SoundSlot]]] = {}
         for day in sorted(by_day):
-            chunk = _day_chunk(cfg, station, day, by_day[day], groups)
-            day_week = (day - timedelta(days=day.weekday())).isoformat()
-            if day_week != week:
-                if chunks:
-                    _write_week(cfg, station, week, chunks)
-                week, chunks = day_week, []
-            if chunk is not None:
-                chunks.append(chunk)
-        if chunks:
-            _write_week(cfg, station, week, chunks)
+            weeks.setdefault((day - timedelta(days=day.weekday())).isoformat(), {})[day] = by_day[
+                day
+            ]
+        for week, days in weeks.items():
+            if week not in groups:
+                raise RuntimeError(f"{station} slots lie in {week}, which is not a study week")
+            _build_week(cfg, station, week, days)
 
 
 def load_windows(

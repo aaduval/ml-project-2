@@ -542,10 +542,12 @@ def windows_with_peak(n: int, az_bin: int, el_bin: int, W: int = CFG.window_s):
     return WindowArrays(np.zeros((n, W, 163), np.float16), az, el, np.zeros((n, W), np.float32))
 
 
-def write_slot(cfg, station: str, day: date, kind: str, n: int = 900) -> None:
+def write_slot(
+    cfg, station: str, day: date, kind: str, n: int = 900, prop: bool = True
+) -> None:
     """Sound, labels and a slots.parquet row for one slot of n seconds from 10:00 UTC of `day`.
 
-    Labels: whole day NONE except a PROP block 300..360 s into the slot.
+    Labels: whole day NONE except (if `prop`) a PROP block 300..360 s into the slot.
     """
     from acras.download import SoundSlot, load_slots, save_slots, slot_path, slots_path
     from acras.labels import Label, save_labels
@@ -558,7 +560,8 @@ def write_slot(cfg, station: str, day: date, kind: str, n: int = 900) -> None:
     save_sound(synthetic_block(n=n, station=station, start_ts=start), path)
     day0 = start - 10 * 3600
     label = np.full(86_400, int(Label.NONE), dtype=np.int8)
-    label[start - day0 + 300 : start - day0 + 360] = int(Label.PROP)
+    if prop:
+        label[start - day0 + 300 : start - day0 + 360] = int(Label.PROP)
     save_labels(
         cfg, station, day,
         pd.DataFrame({"ts": day0 + np.arange(86_400, dtype=np.int64), "label": label}),
