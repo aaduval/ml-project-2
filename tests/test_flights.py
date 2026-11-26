@@ -1,6 +1,6 @@
 import pandas as pd
 import pytest
-from helpers import MIDNIGHT, T0, FakeClient, flight_row, tracks_for
+from helpers import MIDNIGHT, T0, FakeClient, flight_row, tracks_for, ts
 
 from acras.api import AuthError
 from acras.config import CFG
@@ -128,3 +128,49 @@ def test_cli_download_flights_exit_code_on_failure(tmp_cfg):
     rc = cli._cmd_download_flights(args, tmp_cfg, client=FakeClient(hours=24, fail_at=3))
     assert rc == 1
     assert cli._cmd_download_flights(args, tmp_cfg, client=FakeClient(hours=24)) == 0
+
+
+class _RowsClient:
+    """Fake client returning the given (iso time, type code) points in the requested hour."""
+
+    def __init__(self, points, icao24="abc123"):
+        self.points, self.icao24 = points, icao24
+
+    def get_json(self, path, params):
+        lo, hi = ts(params["from"]), ts(params["to"])
+        return [
+            flight_row(pos=p, type_code=t, icao24=self.icao24, km_east=1.0)
+            for p, t in self.points
+            if lo <= ts(p) < hi
+        ]
+
+
+def test_type_resolved_across_hour_files_gives_one_prop_pass(tmp_cfg):
+    points = [
+        ("2026-07-18T23:59:30Z", None),
+        ("2026-07-18T23:59:50Z", None),
+        ("2026-07-19T00:00:10Z", "PC12"),
+        ("2026-07-19T00:00:30Z", "PC12"),
+    ]
+    start = ts("2026-07-18T23:00:00Z")
+    assert download_flights(_RowsClient(points), start, start + 2 * 3600, tmp_cfg) == (2, 0)
+    tracks = load_tracks(tmp_cfg, start, start + 2 * 3600)
+    assert set(tracks["cls"]) == {"PROP"} and set(tracks["type_code"]) == {"PC12"}
+    p = build_passes(tracks, tmp_cfg)
+    assert len(p[p["station"] == "ACRAS1-8"]) == 1
+    assert p["cls"].eq("PROP").all() and p["type_code"].eq("PC12").all()
+
+
+def test_type_resolution_most_frequent_then_smallest(tmp_cfg):
+    base = ts("2026-07-18T10:00:00Z")
+    pts = [(f"2026-07-18T10:00:{s:02d}Z", c) for s, c in enumerate(["C172", "PC12", "PC12", "C172", None])]
+    download_flights(_RowsClient(pts), base, base + 3600, tmp_cfg)
+    t = load_tracks(tmp_cfg, base, base + 3600)
+    assert set(t["type_code"]) == {"C172"}  # 2-2 tie -> lexicographically smallest
+    pts = pts[:3]
+    other = tmp_cfg.data_dir() / "raw"
+    import shutil
+
+    shutil.rmtree(other)
+    download_flights(_RowsClient(pts), base, base + 3600, tmp_cfg)
+    assert set(load_tracks(tmp_cfg, base, base + 3600)["type_code"]) == {"PC12"}

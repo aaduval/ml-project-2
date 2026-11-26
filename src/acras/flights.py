@@ -163,7 +163,28 @@ def load_tracks(cfg: Config, start_ts: int, end_ts: int) -> pd.DataFrame:
         return _empty_tracks()
     df = pd.concat(parts, ignore_index=True)
     df = df[(df["ts"] >= start_ts) & (df["ts"] < end_ts)]
-    return df.drop_duplicates(["icao24", "ts"]).sort_values(["icao24", "ts"], ignore_index=True)
+    df = df.drop_duplicates(["icao24", "ts"]).sort_values(["icao24", "ts"], ignore_index=True)
+    return _resolve_types(df)
+
+
+def _mode_per_icao(df: pd.DataFrame, col: str) -> pd.Series:
+    """Most frequent non-null value of `col` per icao24; ties go to the smallest value."""
+    counts = df.dropna(subset=[col]).groupby(["icao24", col]).size().reset_index(name="n")
+    best = counts.sort_values(["icao24", "n", col], ascending=[True, False, True])
+    return best.drop_duplicates("icao24").set_index("icao24")[col]
+
+
+def _resolve_types(df: pd.DataFrame) -> pd.DataFrame:
+    """Give every row of an aircraft the same type code, category and class."""
+    if df.empty:
+        return df
+    type_code = df["icao24"].map(_mode_per_icao(df, "type_code"))
+    category = df["icao24"].map(_mode_per_icao(df, "category"))
+    cls = [
+        str(classify(None if pd.isna(t) else t, None if pd.isna(c) else c))
+        for t, c in zip(type_code, category, strict=True)
+    ]
+    return df.assign(type_code=type_code, category=category, cls=cls)
 
 
 def _first_valid(s: pd.Series) -> Any:
