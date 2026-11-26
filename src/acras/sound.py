@@ -40,10 +40,8 @@ def empty(station: str) -> SoundBlock:
     return SoundBlock(station, np.zeros(0, dtype=np.int64), **arrays)
 
 
-def _record_second(rec: dict) -> int:
-    """Epoch second of a record: startTime // 1000, else floor of dateTime."""
-    if "startTime" in rec:
-        return int(rec["startTime"]) // 1000
+def _last_second(rec: dict) -> int:
+    """Epoch second of a /last record: floor of its dateTime."""
     dt = datetime.fromisoformat(str(rec["dateTime"]))
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
@@ -51,14 +49,20 @@ def _record_second(rec: dict) -> int:
 
 
 def _stream_rows(records: list[dict], key: str, width: int) -> dict[int, list]:
-    """Map second -> values for one stream across all records."""
+    """Map second -> values for one stream across all records.
+
+    A record with "dateTime" is a flat /last record ({stream: [ints]}); any
+    other record is a historic payload ({stream: [{startTime, values}]}).
+    """
     rows: dict[int, list] = {}
     for rec in records:
-        for item in rec.get(key) or []:
-            values = item.get("values", [])
+        if "dateTime" in rec:
+            pairs = [(_last_second(rec), rec[key])] if rec.get(key) is not None else []
+        else:
+            pairs = [(int(i["startTime"]) // 1000, i["values"]) for i in rec.get(key) or []]
+        for sec, values in pairs:
             if len(values) != width:
                 raise ValueError(f"{key}: expected {width} values, got {len(values)}")
-            sec = _record_second(item if "startTime" in item else rec)
             rows[sec] = values
     return rows
 

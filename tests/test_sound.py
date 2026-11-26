@@ -1,5 +1,5 @@
 import numpy as np
-from helpers import historic_payload, last_record
+from helpers import historic_payload, last_record, ts
 
 from acras.sound import (
     concat,
@@ -28,6 +28,16 @@ def test_parse_missing_stream_zero_filled():
 def test_parse_last_record():
     b = parse_sonic_payload(last_record(1_784_340_000), "ACRAS1-8")
     assert b.t.tolist() == [1_784_340_000] and b.vlf.shape == (1, 200)
+
+
+def test_parse_last_record_floors_fractional_datetime():
+    rec = last_record(1_784_340_000)
+    rec["dateTime"] = "2026-11-25T18:38:25.999Z"
+    b = parse_sonic_payload(rec, "ACRAS1-8")
+    assert b.t.tolist() == [ts("2026-11-25T18:38:25")]
+    assert last_record(5)["dateTime"].endswith(".022Z")
+    assert isinstance(last_record(5)["lfSpectrogram"][0], int)
+    assert len(last_record(5)["lfSpectrogram"]) == 801
 
 
 def test_parse_last_record_list_and_empty():

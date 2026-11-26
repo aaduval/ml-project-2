@@ -41,9 +41,9 @@ def historic_payload(start_ts: int, n: int, **overrides: list) -> dict:
 
 
 def last_record(ts: int) -> dict:
-    """A single /last record whose dateTime has fractional seconds."""
+    """A flat /last record: dateTime with fractional seconds, one int list per stream."""
     iso = datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%S") + ".022Z"
     rec: dict = {"dateTime": iso}
     for j, (name, width) in enumerate(STREAM_WIDTHS.items()):
-        rec[name] = [{"startTime": ts * 1000, "values": _values(ts, width, j)}]
+        rec[name] = _values(ts, width, j)
     return rec
