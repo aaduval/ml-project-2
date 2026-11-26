@@ -1,0 +1,1 @@
+"""ACRAS propeller aircraft detector."""

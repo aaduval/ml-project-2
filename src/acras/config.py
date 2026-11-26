@@ -1,0 +1,182 @@
+"""Single source of truth for every tunable value."""
+
+import os
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Literal
+
+_ENV_KEY = "ACRAS_API_KEY"
+_ENV_DATA_DIR = "ACRAS_DATA_DIR"
+
+
+@dataclass(frozen=True)
+class Station:
+    name: str
+    lat: float
+    lon: float
+    alt_m: float
+
+
+DateRange = tuple[str, str]
+
+
+@dataclass(frozen=True)
+class Config:
+    api_base: str = "https://acras.iav.ch/api/"
+    zone_id: str = "01a0435f-514a-7e54-b78e-51552112e6be"
+    stations: dict[str, Station] = field(
+        default_factory=lambda: {
+            "ACRAS1-8": Station("ACRAS1-8", 46.3084315, 6.13360817, 460.8),
+            "ACRAS2-8": Station("ACRAS2-8", 46.307697223, 6.182436939, 390.3532),
+        }
+    )
+    keep_km: float = 15.0
+    core_km: float = 3.0
+    outer_km: dict[str, float] = field(
+        default_factory=lambda: {
+            "PROP": 5.0,
+            "HELI": 5.0,
+            "JET": 10.0,
+            "OTHER": 10.0,
+            "UNKNOWN": 10.0,
+        }
+    )
+    ground_outer_km: float = 5.0
+    elev_cutoff_deg: float = 15.0
+    margin_s: int = 10
+    pass_gap_s: int = 120
+    delay_offset_s: dict[str, float] = field(
+        default_factory=lambda: {"ACRAS1-8": -2.0, "ACRAS2-8": -1.0}
+    )
+    default_temp_c: float = 10.0
+    window_s: int = 20
+    hum_window_s: int = 600
+    hum_step_s: int = 10
+    hum_min_history_s: int = 60
+    lf_band_hz: tuple[int, int] = (35, 650)
+    lf_bin_hz: int = 5
+    vlf_bin_hz: int = 1
+    slot_pad_s: int = 90
+    none_slots_per_day: int = 12
+    none_slot_s: int = 300
+    other_slots_per_day: int = 8
+    train_stride_s: int = 5
+    neg_pos_ratio: int = 5
+    n_groups: int = 5
+    max_fa_per_hour: float = 1.0
+    event_merge_s: int = 5
+    event_min_s: int = 3
+    match_tol_s: int = 10
+    audible_az_tol_deg: float = 10.0
+    audible_el_tol_deg: float = 15.0
+    overhead_elev_deg: float = 60.0
+    audible_level_db: float = 10.0
+    audible_min_seconds: int = 10
+    sweep_window_s: int = 20
+    sweep_min_deg_s: float = 0.3
+    sweep_max_deg_s: float = 8.0
+    sweep_resid_deg: float = 5.0
+    sweep_min_peak: int = 10
+    noise_density_max: float = 1e-3
+    fault_db: float = -95.0
+    fault_hours_utc: tuple[int, int] = (0, 4)
+    summer_months: tuple[int, ...] = (5, 6, 7, 8)
+    study_weeks_summer: tuple[str, ...] = (
+        "2025-08-11",
+        "2025-08-18",
+        "2025-08-25",
+        "2026-07-13",
+        "2026-07-20",
+    )
+    study_weeks_winter: tuple[str, ...] = (
+        "2026-01-12",
+        "2026-01-19",
+        "2026-01-26",
+        "2026-02-02",
+        "2026-02-09",
+    )
+    eval_days: tuple[str, ...] = (
+        "2025-12-16",
+        "2026-02-21",
+        "2026-07-29",
+        "2026-08-01",
+    )
+    outage_days: dict[str, tuple[DateRange, ...]] = field(
+        default_factory=lambda: {
+            "ACRAS2-8": (
+                ("2025-10-29", "2025-11-06"),
+                ("2025-11-22", "2025-11-23"),
+                ("2026-03-01", "2026-03-10"),
+                ("2026-05-08", "2026-05-17"),
+                ("2026-07-08", "2026-07-12"),
+                ("2026-10-02", "2026-10-02"),
+                ("2026-11-06", "2026-11-08"),
+            ),
+            "ACRAS1-8": (
+                ("2025-12-01", "2025-12-01"),
+                ("2026-10-01", "2026-10-01"),
+            ),
+        }
+    )
+    missing_hours_utc: tuple[str, ...] = (
+        "2025-10-26T01:00:00Z",
+        "2026-10-25T01:00:00Z",
+    )
+    seed: int = 0
+    cnn_channels: tuple[int, ...] = (16, 32, 64)
+    cnn_lr: float = 1e-3
+    cnn_batch: int = 128
+    cnn_max_epochs: int = 20
+    cnn_patience: int = 3
+    data_root: Path | None = None
+
+    def data_dir(self) -> Path:
+        """Data directory: explicit root if set, else the module default."""
+        return self.data_root if self.data_root is not None else data_dir()
+
+
+CFG = Config()
+
+
+def data_dir() -> Path:
+    """ACRAS_DATA_DIR if set, else <repo>/data."""
+    override = os.environ.get(_ENV_DATA_DIR)
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parents[2] / "data"
+
+
+def api_key() -> str:
+    """API key from env or `.env` in cwd. Errors never contain a value."""
+    value = os.environ.get(_ENV_KEY)
+    if value:
+        return value
+    env_file = Path.cwd() / ".env"
+    if env_file.is_file():
+        for line in env_file.read_text().splitlines():
+            name, sep, rest = line.partition("=")
+            if sep and name.strip() == _ENV_KEY and rest.strip():
+                return rest.strip().strip("\"'")
+    raise RuntimeError(f"{_ENV_KEY} is not set (environment variable or .env file)")
+
+
+def season_of(ts: int) -> Literal["summer", "winter"]:
+    month = datetime.fromtimestamp(ts, tz=UTC).month
+    return "summer" if month in CFG.summer_months else "winter"
+
+
+def all_study_days(cfg: Config) -> list[date]:
+    """Every day of every study week (7 days per Monday)."""
+    mondays = cfg.study_weeks_summer + cfg.study_weeks_winter
+    return [
+        date.fromisoformat(m) + timedelta(days=i) for m in mondays for i in range(7)
+    ]
+
+
+def in_outage(station: str, day: date, cfg: Config) -> bool:
+    """True if `day` falls in an inclusive outage range of `station`."""
+    return any(
+        date.fromisoformat(a) <= day <= date.fromisoformat(b)
+        for a, b in cfg.outage_days.get(station, ())
+    )
