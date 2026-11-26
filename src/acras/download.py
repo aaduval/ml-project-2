@@ -28,6 +28,7 @@ HOUR_S = 3_600
 Kind = Literal["prop", "other", "none", "eval", "val"]
 _PRIORITY: dict[str, int] = {"none": 0, "other": 1, "prop": 2}
 _TMP_SUFFIX = ".tmp.npz"
+_KIND_NONE, _KIND_OTHER = 0, 1
 
 
 @dataclass(frozen=True)
@@ -86,8 +87,16 @@ def _merge(slots: list[SoundSlot]) -> list[SoundSlot]:
 def plan_slots(
     passes: pd.DataFrame, days: dict[str, list[date]], cfg: Config, seed: int
 ) -> list[SoundSlot]:
-    """Prop, other and none slots per station and day, merged per station."""
-    rng = np.random.default_rng(seed)
+    """Prop, other and none slots per station and day, merged per station.
+
+    Every (station, day, kind) draws from its own generator, so one day's passes never
+    shift the random choices of another day (same config, same files across teammates).
+    """
+    station_index = {name: i for i, name in enumerate(sorted(cfg.stations))}
+
+    def rng_for(station: str, day: date, kind: int) -> np.random.Generator:
+        return np.random.default_rng([seed, station_index[station], day.toordinal(), kind])
+
     result: list[SoundSlot] = []
     for station in sorted(days):
         mine = passes[passes["station"] == station]
@@ -104,10 +113,11 @@ def plan_slots(
                 today["cls"].isin(["JET", "HELI"]) & (today["min_slant_km"] <= cfg.core_km)
             ].sort_values("pass_id")
             k = min(cfg.other_slots_per_day, len(cand))
-            chosen = cand.iloc[np.sort(rng.choice(len(cand), size=k, replace=False))]
+            pick = rng_for(station, day, _KIND_OTHER).choice(len(cand), size=k, replace=False)
+            chosen = cand.iloc[np.sort(pick)]
             slots += _pass_slots(prop, station, "prop", cfg)
             slots += _pass_slots(chosen, station, "other", cfg)
-            slots += _none_slots(station, day, cfg, rng)
+            slots += _none_slots(station, day, cfg, rng_for(station, day, _KIND_NONE))
         result += _merge(slots)
     return result
 

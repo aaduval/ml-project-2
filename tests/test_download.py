@@ -224,3 +224,22 @@ def test_plan_slots_logs_hours_and_gb(tmp_cfg, caplog):
     mark_flights_done(tmp_cfg, all_study_days(tmp_cfg))
     assert _cmd_plan_slots(None, tmp_cfg) == 0
     assert "none" in caplog.text and "GB" in caplog.text
+
+
+def test_changing_one_day_leaves_other_days_slots_identical():
+    days = [date(2026, 1, 12), date(2026, 1, 14), date(2026, 1, 16)]
+    plan_days = {st: days for st in CFG.stations}
+    noon = [ts(f"{d.isoformat()}T12:00:00Z") for d in days]
+
+    def passes(extra_on_middle: int) -> pd.DataFrame:
+        rows = [_pass(100 + 40 * k + i, "JET", n + 1500 * i) for k, n in enumerate(noon) for i in range(3 if k == 1 else 12)]
+        rows += [_pass(900 + i, "JET", noon[1] + 60 + 7 * i) for i in range(extra_on_middle)]
+        return pd.DataFrame(rows, columns=COLS)
+
+    def outside_middle(slots):
+        lo, hi = noon[1] - 43_200, noon[1] + 43_200
+        return [s for s in slots if not lo <= s.start_ts < hi]
+
+    a = plan_slots(passes(0), plan_days, CFG, seed=3)
+    b = plan_slots(passes(6), plan_days, CFG, seed=3)
+    assert a != b and outside_middle(a) == outside_middle(b)
