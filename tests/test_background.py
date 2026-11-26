@@ -43,11 +43,11 @@ def test_hum_ok_needs_history():
 
 
 def test_hum_grid_anchored_to_absolute_time():
-    blk = synthetic_block(n=1800, start_ts=1_784_340_003)  # start not on a hum_step_s boundary
+    blk = synthetic_block(n=1800, start_ts=1_784_340_003, noise_db=5.6)  # start not on a hum_step_s boundary
     part = slice_time(blk, int(blk.t[0]) + 7, int(blk.t[-1]) + 1)
     a, b = preprocess(blk, CFG), preprocess(part, CFG)
     t_ok = part.t[0] + CFG.hum_window_s + CFG.hum_step_s
-    assert np.allclose(a.spec[a.t >= t_ok], b.spec[b.t >= t_ok])
+    assert np.array_equal(a.spec[a.t >= t_ok], b.spec[b.t >= t_ok])
 
 
 def test_gap_seconds_are_skipped_in_history():
