@@ -63,6 +63,7 @@ class Config:
     other_slots_per_day: int = 8
     train_stride_s: int = 5
     neg_pos_ratio: int = 5
+    other_pos_ratio: int = 2
     n_groups: int = 5
     max_fa_per_hour: float = 1.0
     event_merge_s: int = 5

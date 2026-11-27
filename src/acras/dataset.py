@@ -20,12 +20,15 @@ from acras.background import Features1s, NoiseMap, noise_density, preprocess
 from acras.config import Config, season_of
 from acras.download import SoundSlot, assert_not_eval, load_slots, load_sound
 from acras.labels import Label, labels_path, load_labels
+from acras.quality import select_days
 
 log = logging.getLogger(__name__)
 
 _BUILD_KINDS = ("prop", "other", "none")
 _FIELDS = ("spec", "az", "el")
 _DISK_DTYPE = np.float16
+_KIND_STREAM = {"other": 1}
+_N_FEATURES = {"spec": 163, "az": 180, "el": 45}
 
 
 @dataclass(frozen=True)
@@ -120,12 +123,15 @@ def fill_noise_density(
 
 @dataclass(frozen=True)
 class EndCandidates:
-    """Window ends of one station-day: fixed PROP/OTHER ends and the NONE ends to draw from."""
+    """Window ends of one station-day: PROP ends, OTHER and all-NONE ends to draw from."""
 
-    fixed: np.ndarray
-    n_prop: int
-    n_other: int
+    prop: np.ndarray
+    other: np.ndarray
     none: np.ndarray
+
+    @property
+    def n_prop(self) -> int:
+        return len(self.prop)
 
 
 def end_candidates(labels: pd.DataFrame, f: Features1s, cfg: Config) -> EndCandidates:
@@ -134,20 +140,27 @@ def end_candidates(labels: pd.DataFrame, f: Features1s, cfg: Config) -> EndCandi
     t = labels["ts"].to_numpy(dtype=np.int64)
     lab = labels["label"].to_numpy()
     _, ok = _valid_ends(f, t, W)
-    grid = t % cfg.train_stride_s == 0
-    prop = t[ok & grid & (lab == Label.PROP)]
-    other = t[ok & grid & (lab == Label.OTHER)]
+    grid = ok & (t % cfg.train_stride_s == 0)
     return EndCandidates(
-        np.sort(np.concatenate([prop, other])), len(prop), len(other),
+        t[grid & (lab == Label.PROP)], t[grid & (lab == Label.OTHER)],
         t[ok & _whole_none(t, lab, W)],
     )
 
 
-def none_quota(cfg: Config, cands: Iterable[EndCandidates]) -> int:
-    """neg_pos_ratio * #PROP - #OTHER over the candidates, floored at 0, capped by availability."""
+def _quota(ratio: int, cands: Iterable[EndCandidates], pick: str) -> int:
     cs = list(cands)
-    want = cfg.neg_pos_ratio * sum(c.n_prop for c in cs) - sum(c.n_other for c in cs)
-    return min(max(0, want), sum(len(c.none) for c in cs))
+    n_prop = sum(c.n_prop for c in cs)
+    return min(ratio * n_prop, sum(len(getattr(c, pick)) for c in cs))
+
+
+def none_quota(cfg: Config, cands: Iterable[EndCandidates]) -> int:
+    """min(neg_pos_ratio * #PROP, #all-NONE candidates); independent of OTHER (R32)."""
+    return _quota(cfg.neg_pos_ratio, cands, "none")
+
+
+def other_quota(cfg: Config, cands: Iterable[EndCandidates]) -> int:
+    """min(other_pos_ratio * #PROP, #OTHER candidates): OTHER ends are capped (R32)."""
+    return _quota(cfg.other_pos_ratio, cands, "other")
 
 
 def allocate_none(quota: int, counts: list[int]) -> list[int]:
@@ -164,19 +177,23 @@ def allocate_none(quota: int, counts: list[int]) -> list[int]:
     return base
 
 
+def _draw(rng: np.random.Generator, pool: np.ndarray, k: int) -> np.ndarray:
+    return rng.choice(pool, size=k, replace=False) if k else pool[:0]
+
+
 def sample_ends(
     labels: pd.DataFrame, f: Features1s, cfg: Config, rng: np.random.Generator
 ) -> np.ndarray:
-    """Window ends of one period: PROP/OTHER on the stride grid plus random all-NONE-window ends.
+    """Window ends of one period: PROP on the stride grid plus capped OTHER and NONE draws.
 
-    NONE ends number `none_quota` (neg_pos_ratio * #PROP - #OTHER, capped by what qualifies);
-    a NONE end needs all `window_s` labels of its window to be NONE; UNSURE is never drawn.
-    `build_dataset` applies the same quota per station-week instead of per call.
+    OTHER ends number `other_quota`, NONE ends `none_quota` (R32); a NONE end needs all
+    `window_s` labels of its window to be NONE; UNSURE is never drawn.
+    `build_dataset` applies the same quotas per station-week instead of per call.
     """
     c = end_candidates(labels, f, cfg)
-    k = none_quota(cfg, [c])
-    none = rng.choice(c.none, size=k, replace=False) if k else c.none[:0]
-    return np.sort(np.concatenate([c.fixed, none]))
+    other = _draw(rng, c.other, other_quota(cfg, [c]))
+    none = _draw(rng, c.none, none_quota(cfg, [c]))
+    return np.sort(np.concatenate([c.prop, other, none]))
 
 
 def _whole_none(t: np.ndarray, lab: np.ndarray, W: int) -> np.ndarray:
@@ -190,10 +207,16 @@ def _whole_none(t: np.ndarray, lab: np.ndarray, W: int) -> np.ndarray:
     return contiguous & (not_none[i + 1] - not_none[lo] == 0)
 
 
-def day_rng(cfg: Config, station: str, day: date) -> np.random.Generator:
-    """Generator of one station-day; the station index is over the sorted names (as in plan_slots)."""
+def day_rng(
+    cfg: Config, station: str, day: date, kind: str = "none"
+) -> np.random.Generator:
+    """Generator of one station-day; the station index is over the sorted names (as in plan_slots).
+
+    `kind` gives the OTHER draw its own stream, independent of the NONE draw.
+    """
     index = sorted(cfg.stations).index(station)
-    return np.random.default_rng([cfg.seed, index, day.toordinal()])
+    extra = [] if kind == "none" else [_KIND_STREAM[kind]]
+    return np.random.default_rng([cfg.seed, index, day.toordinal(), *extra])
 
 
 def week_groups(cfg: Config) -> dict[str, int]:
@@ -261,11 +284,12 @@ def _day_windows(
 
 def _build_week(
     cfg: Config, station: str, week: str, days: dict[date, list[SoundSlot]]
-) -> None:
-    """Two passes over a station-week: count candidates, then draw NONE ends and cut windows.
+) -> Path | None:
+    """Two passes over a station-week: count candidates, then draw ends and cut windows.
 
-    The NONE quota (R31) is set for the whole week and split over its days in proportion to
-    each day's candidates, so prop-free days still supply negatives.
+    The OTHER and NONE quotas (R32) are set for the whole week and split over its days in
+    proportion to each day's candidates, so prop-free days still supply negatives.
+    Returns the written file, or None when the week has no windows.
     """
     cands: dict[date, EndCandidates] = {}
     for day, slots in sorted(days.items()):
@@ -273,40 +297,66 @@ def _build_week(
         if f is not None and labels is not None:
             cands[day] = end_candidates(labels, f, cfg)
     order = sorted(cands)
-    quota = none_quota(cfg, cands.values())
-    take = allocate_none(quota, [len(cands[d].none) for d in order])
+    n_prop = sum(c.n_prop for c in cands.values())
+    quotas = {"other": other_quota(cfg, cands.values()), "none": none_quota(cfg, cands.values())}
+    log.info(
+        "%s %s: %d PROP; OTHER %d candidates, %d drawn; NONE %d candidates, %d drawn",
+        station, week, n_prop, sum(len(c.other) for c in cands.values()), quotas["other"],
+        sum(len(c.none) for c in cands.values()), quotas["none"],
+    )
+    if n_prop == 0:
+        log.info("%s %s: no PROP windows, no windows written for this week", station, week)
+        return None
+    take = {k: allocate_none(q, [len(getattr(cands[d], k)) for d in order])
+            for k, q in quotas.items()}
     chunks = []
-    for day, k in zip(order, take, strict=True):
+    for i, day in enumerate(order):
         c = cands[day]
-        none = day_rng(cfg, station, day).choice(c.none, size=k, replace=False) if k else c.none[:0]
-        ends = np.sort(np.concatenate([c.fixed, none]))
+        picked = [_draw(day_rng(cfg, station, day, k), getattr(c, k), take[k][i])
+                  for k in ("other", "none")]
+        ends = np.sort(np.concatenate([c.prop, *picked]))
         f, labels = _day_features(cfg, station, days[day]), _day_labels(cfg, station, day)
         chunk = _day_windows(f, labels, ends, cfg) if f is not None and labels is not None else None
         if chunk is not None:
             chunks.append(chunk)
-    if chunks:
-        _write_week(cfg, station, week, chunks)
+    return _write_week(cfg, station, week, chunks) if chunks else None
 
 
-def _write_week(cfg: Config, station: str, week: str, chunks: list[dict[str, np.ndarray]]) -> None:
+def _write_week(
+    cfg: Config, station: str, week: str, chunks: list[dict[str, np.ndarray]]
+) -> Path:
     path = _week_path(cfg, station, week)
     path.parent.mkdir(parents=True, exist_ok=True)
     arrays = {k: np.concatenate([c[k] for c in chunks]) for k in chunks[0]}
+    arrays["window_s"] = np.array(cfg.window_s)
+    arrays["n_features"] = np.array(_N_FEATURES["spec"])
     tmp = path.with_name(path.stem + ".tmp.npz")
     np.savez(tmp, **arrays)
     os.replace(tmp, path)
     log.info("wrote %d windows to %s", len(arrays["ts"]), path)
+    return path
+
+
+def _remove_stale(cfg: Config, written: set[Path]) -> None:
+    """Delete week files under processed/windows that this run did not (re)write."""
+    for path in sorted(windows_dir(cfg).glob("*/*.npz")):
+        if path not in written:
+            path.unlink()
+            log.warning("removed stale week file %s", path)
 
 
 def build_dataset(cfg: Config) -> None:
     """Write data/processed/windows/{station}/{week}.npz from the prop/other/none slots.
 
-    One station-week at a time (see `_build_week`); a week file is written once it is done. Eval and val
+    One station-week at a time (see `_build_week`); a week file is written once it is done, and
+    week files this run did not write are removed. Only days in `select_days` are used. Eval and val
     slots are skipped; a used slot or a window end on an eval day raises RuntimeError.
     """
     slots = [s for s in load_slots(cfg) if s.kind in _BUILD_KINDS]
     assert_not_eval([t for s in slots for t in (s.start_ts, s.end_ts - 1)], cfg)
     groups = week_groups(cfg)
+    selected = select_days(cfg)
+    written: set[Path] = set()
     for station in sorted({s.station for s in slots}):
         mine = [s for s in slots if s.station == station]
         by_day: dict[date, list[SoundSlot]] = {}
@@ -322,7 +372,13 @@ def build_dataset(cfg: Config) -> None:
             if week not in groups:
                 _check_outside_study(cfg, station, week, days)
                 continue
-            _build_week(cfg, station, week, days)
+            kept = {d: v for d, v in days.items() if d in selected.get(station, ())}
+            for d in sorted(set(days) - set(kept)):
+                log.warning("skipping %s %s: not a selected study day", station, d)
+            path = _build_week(cfg, station, week, kept) if kept else None
+            if path is not None:
+                written.add(path)
+    _remove_stale(cfg, written)
 
 
 def _check_outside_study(
@@ -349,11 +405,17 @@ def load_windows(
             path = _week_path(cfg, st, week)
             if path.exists():
                 with np.load(path) as z:
+                    stored = int(z["window_s"]) if "window_s" in z.files else None
+                    if stored != cfg.window_s:
+                        raise ValueError(
+                            f"{path} holds windows of {stored} s but window_s is {cfg.window_s}:"
+                            " rerun `acras build-dataset`"
+                        )
                     parts.append((st, week, {k: z[k] for k in z.files}))
     W = cfg.window_s
     cat = {
         k: np.concatenate([p[2][k] for p in parts]) if parts else np.zeros((0, W, w), _DISK_DTYPE)
-        for k, w in (("spec", 163), ("az", 180), ("el", 45))
+        for k, w in (_N_FEATURES.items())
     }
     ts = np.concatenate([p[2]["ts"] for p in parts]) if parts else np.zeros(0, np.int64)
     label = np.concatenate([p[2]["label"] for p in parts]) if parts else np.zeros(0, np.int8)

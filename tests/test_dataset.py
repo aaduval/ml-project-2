@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import numpy as np
+import pandas as pd
 import pytest
 from helpers import (
     drop_seconds,
@@ -26,6 +27,7 @@ from acras.dataset import (
     sample_ends,
     sliding_windows,
     week_groups,
+    windows_dir,
 )
 from acras.labels import Label
 
@@ -75,7 +77,8 @@ def test_sampling_ratio_and_no_unsure():
     lab = label_at(labels, ends)
     n_prop, n_other = (lab == Label.PROP).sum(), (lab == Label.OTHER).sum()
     assert n_prop > 0 and n_other > 0 and (lab == Label.UNSURE).sum() == 0
-    assert (lab == Label.NONE).sum() == CFG.neg_pos_ratio * n_prop - n_other
+    assert n_other == min(CFG.other_pos_ratio * n_prop, 6) and n_other < 6 + 1
+    assert (lab == Label.NONE).sum() == CFG.neg_pos_ratio * n_prop
 
 
 def test_none_window_holds_only_none_seconds():
@@ -158,16 +161,99 @@ def test_build_dataset_windows_content(tmp_cfg):
     assert (ws.ts >= ts("2026-01-13T10:00:00Z") + CFG.hum_min_history_s + CFG.window_s - 1).all()
 
 
-def test_none_quota_is_per_station_week_and_prop_free_days_contribute(tmp_cfg):
+def _set_labels(cfg, station, day, runs, n=1800):
+    """Write a 1800 s prop slot from 10:00 UTC whose labels are NONE except the (label, a, b) runs."""
+    from acras.labels import save_labels
+
+    write_slot(cfg, station, day, "prop", n=n)
+    day0 = int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
+    label = np.full(86_400, int(Label.NONE), dtype=np.int8)
+    for lab, a, b in runs:
+        label[10 * 3600 + a : 10 * 3600 + b] = int(lab)
+    save_labels(cfg, station, day, pd.DataFrame(
+        {"ts": day0 + np.arange(86_400, dtype=np.int64), "label": label}))
+
+
+def _counts(ws):
+    return {k: int((ws.label == k).sum()) for k in (Label.PROP, Label.OTHER, Label.NONE)}
+
+
+def test_quotas_are_per_station_week_and_decoupled(tmp_cfg):
     write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
     write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 15), "none", prop=False)
     build_dataset(tmp_cfg)
+    c = _counts(load_windows(tmp_cfg, groups=range(5)))
+    assert c[Label.PROP] > 0 and c[Label.NONE] == CFG.neg_pos_ratio * c[Label.PROP]
     ws = load_windows(tmp_cfg, groups=range(5))
-    n_prop, n_other = int((ws.label == Label.PROP).sum()), int((ws.label == Label.OTHER).sum())
-    n_none = int((ws.label == Label.NONE).sum())
-    assert n_prop > 0 and n_none == CFG.neg_pos_ratio * n_prop - n_other
     days = [_day(t) for t in ws.ts[ws.label == Label.NONE]]
     assert date(2026, 1, 15) in days and date(2026, 1, 13) in days
+
+
+def test_other_dominated_week_still_gets_none_windows(tmp_cfg, caplog):
+    caplog.set_level("INFO", logger="acras.dataset")
+    _set_labels(tmp_cfg, "ACRAS1-8", date(2026, 1, 13),
+                [(Label.PROP, 300, 360), (Label.OTHER, 400, 1100)])
+    build_dataset(tmp_cfg)
+    ws = load_windows(tmp_cfg, groups=range(5))
+    c = _counts(ws)
+    assert c[Label.PROP] == 12
+    assert c[Label.OTHER] == CFG.other_pos_ratio * c[Label.PROP]  # capped, 140 available
+    assert c[Label.NONE] == CFG.neg_pos_ratio * c[Label.PROP]  # not eaten by OTHER
+    assert "ACRAS1-8 2026-01-12: 12 PROP; OTHER 140 candidates, 24 drawn" in caplog.text
+
+
+def test_none_quota_capped_by_candidates_and_week_without_prop_is_empty(tmp_cfg, caplog):
+    caplog.set_level("INFO", logger="acras.dataset")
+    _set_labels(tmp_cfg, "ACRAS1-8", date(2026, 1, 13),
+                [(Label.PROP, 300, 800), (Label.UNSURE, 820, 1700)])
+    _set_labels(tmp_cfg, "ACRAS2-8", date(2026, 1, 13), [(Label.OTHER, 400, 700)])
+    build_dataset(tmp_cfg)
+    ws = load_windows(tmp_cfg, groups=range(5))
+    c = _counts(ws)
+    assert c[Label.NONE] < CFG.neg_pos_ratio * c[Label.PROP]  # fewer all-NONE windows than asked
+    assert set(ws.station) == {"ACRAS1-8"} and "no PROP windows" in caplog.text
+
+
+def test_other_draw_is_independent_of_none_draw():
+    d = date(2026, 1, 13)
+    a = day_rng(CFG, "ACRAS1-8", d, "other").integers(1 << 30, size=4)
+    b = day_rng(CFG, "ACRAS1-8", d).integers(1 << 30, size=4)
+    assert (a == day_rng(CFG, "ACRAS1-8", d, "other").integers(1 << 30, size=4)).all()
+    assert (a != b).any()
+
+
+def test_build_dataset_uses_only_selected_days(tmp_cfg):
+    from acras.quality import quality_path
+
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 14), "prop")
+    path = quality_path(tmp_cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({"station": ["ACRAS1-8"], "day": ["2026-01-14"], "fault": [True]}).to_parquet(path)
+    build_dataset(tmp_cfg)
+    ws = load_windows(tmp_cfg, groups=range(5))
+    assert len(ws.ts) and {_day(t) for t in ws.ts} == {date(2026, 1, 13)}
+
+
+def test_week_file_stores_window_s_and_load_rejects_mismatch(tmp_cfg):
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
+    build_dataset(tmp_cfg)
+    path = windows_dir(tmp_cfg) / "ACRAS1-8" / "2026-01-12.npz"
+    with np.load(path) as z:
+        assert int(z["window_s"]) == CFG.window_s and int(z["n_features"]) == 163
+    with pytest.raises(ValueError, match="window_s"):
+        load_windows(replace(tmp_cfg, window_s=CFG.window_s + 5), groups=range(5))
+
+
+def test_build_dataset_removes_stale_week_files(tmp_cfg, caplog):
+    caplog.set_level("INFO", logger="acras.dataset")
+    stale = windows_dir(tmp_cfg) / "ACRAS2-8" / "2026-01-12.npz"
+    stale.parent.mkdir(parents=True)
+    np.savez(stale, ts=np.zeros(0))
+    write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
+    build_dataset(tmp_cfg)
+    assert not stale.exists() and (windows_dir(tmp_cfg) / "ACRAS1-8" / "2026-01-12.npz").exists()
+    assert "removed stale" in caplog.text
 
 
 def test_allocate_none_is_proportional_and_deterministic():
