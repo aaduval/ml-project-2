@@ -189,9 +189,17 @@ def _sweep_provider(cfg: Config) -> Any:
     from acras.config import season_of
     from acras.labels import _day_start
 
+    warned: set[tuple[str, str]] = set()
+
     def sweep_for(station: str, day: date) -> Any:
-        path = noise_map_path(cfg, station, season_of(_day_start(day)))
-        return day_sweep(cfg, station, day, load_noise_map(path)) if path.exists() else None
+        season = season_of(_day_start(day))
+        path = noise_map_path(cfg, station, season)
+        if path.exists():
+            return day_sweep(cfg, station, day, load_noise_map(path))
+        if (station, season) not in warned:
+            warned.add((station, season))
+            log.warning("no noise map for %s %s: no overhead check there", station, season)
+        return None
 
     return sweep_for
 

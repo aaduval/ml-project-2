@@ -206,3 +206,19 @@ def test_noise_maps_command_is_registered(monkeypatch, tmp_path, caplog):
 
     monkeypatch.setenv("ACRAS_DATA_DIR", str(tmp_path))
     assert main(["noise-maps"]) == 1 and "acras label" in caplog.text
+
+
+def test_sweep_provider_warns_once_per_missing_noise_map(tmp_cfg, caplog):
+    from datetime import date
+
+    from acras.cli import _sweep_provider
+
+    maps = tmp_cfg.data_dir() / "interim" / "noise_maps"
+    maps.mkdir(parents=True)
+    np.savez(maps / "other_summer.npz", density=np.zeros(1))
+    sweep_for = _sweep_provider(tmp_cfg)
+    for d in (date(2026, 1, 13), date(2026, 1, 14)):
+        assert sweep_for("ACRAS2-8", d) is None
+    assert sweep_for("ACRAS1-8", date(2026, 1, 13)) is None
+    warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warned) == 2 and "ACRAS2-8" in warned[0] and "winter" in warned[0]
