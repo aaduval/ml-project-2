@@ -105,7 +105,7 @@ Every command can be rerun; `calibrate` must be rerun (and then `label` onwards)
 
 ## 6. Data summary
 
-Write the aggregate numbers from §4 and §5 (passes per station, `delta_s`, label counts, windows per group,
+Write the aggregate numbers from §4 and §5 (passes per station, `delta_s`, label counts, windows per station and label,
 days replaced by the quality gate) to `report/data_summary.md`, commit it on your own branch and open a PR
 into `development`. Never commit data files.
 
