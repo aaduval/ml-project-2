@@ -256,6 +256,12 @@ moves steadily.
 - Inputs: LF 35–650 Hz spectrogram (smoothed), VLF 0–40 Hz spectrogram,
   LF azimuth and elevation arrays, after the background step. VLF
   direction is not used.
+- **No absolute bearing in the model** *(IAV, kickoff Q&A)*: approach
+  corridors depend on the wind, so a bearing-aware model would learn the
+  site rather than the aircraft. Azimuth reaches a model only as change
+  over time: the bearing rate, or arrays rotated so that the window's first
+  peak sits at 0°. Elevation is allowed. Windows keep the raw arrays on
+  disk; the transform is applied at model input.
 - **"No" examples** deliberately dirty: all hours, weekdays/weekends, both
   seasons, plus all JET/HELI passes as hard negatives. Balance set in the
   study.
@@ -271,10 +277,20 @@ moves steadily.
 
 ### 6.8 Models
 - **Baseline:** gradient boosting on summary features (band energies,
-  tonal peaks, LF elevation statistics, azimuth change rate, distance of
-  the direction peak from the noise map).
+  tonal peaks, Doppler shift of the tonal lines, LF elevation statistics,
+  bearing rate and its peak, the "S" sweep, level fluctuation over about
+  5 s). Report feature importance: IAV finds about 10 features carry most
+  of the information.
 - **Neural:** small convolutional network over the window (time ×
-  frequency), direction arrays as extra input; must train on a laptop.
+  frequency), with bearing-free direction arrays (6.7) as extra input; must
+  train on a laptop.
+- **Site-free model first.** The headline model sees no site information.
+  Each site option (noise-map density at the direction peak, absolute
+  bearing, per-station threshold, per-station fine-tuning) is a documented
+  switch. Its gain over the site-free model is reported per station.
+- **Augmentation:** time-reversed windows (IAV: "causal and non-causal",
+  close to doubling the data). Use every PROP second, with overlapping
+  windows.
 - Per-second score by sliding the window.
 - **Operating point:** threshold for at most 1 false alarm per hour
   (daytime), chosen inside each fold. Headline metric: recall at that
@@ -309,6 +325,22 @@ ONNX export only if IAV asks. No dependency on our download cache.
 The report shows aggregate tables and curves only. Example spectrograms,
 noise maps or shared model weights only after IAV says yes.
 
+The report lists the biases the detector could exploit, with how each is
+handled *(IAV asked for this list)*:
+
+| Bias | Handling |
+|---|---|
+| Traffic mix (most aircraft are jets) | metrics per class, never accuracy; true prior on open windows |
+| Corridor or wind direction | no absolute bearing (6.7); meteo is not a model input |
+| Site noise (Tannay road, Sauverny quiet nights) | per-station metrics; station check |
+| Time of day (props fly by day) | no time inputs; false alarms per hour by day and by night |
+| Season | weeks paired summer + winter; seasonal check |
+| Distance (trained ≤ 3 km) | recall per distance band |
+| Label noise (wrong delay, untracked aircraft, ground source in line) | audibility gate, sweep → UNSURE, manual check of false alarms |
+| Leakage between overlapping windows | folds grouped by week |
+| Aircraft type within PROP | recall per type code (piston vs turboprop) |
+| Sensor faults | quality gate |
+
 ## 7. Left to the builder
 - Library choices (pandas/pyarrow, DuckDB, scikit-learn/LightGBM,
   PyTorch), file formats, CLI style, test granularity.
@@ -318,6 +350,8 @@ noise maps or shared model weights only after IAV says yes.
 ## 8. To be decided in the data study
 - Δ on more passes, margins, radii, elevation cut-off, window length.
 - Elevation bias of props (datum).
+- LF band width: 5 Hz now. Raw data is 1 Hz, so 1–2 Hz bands would keep
+  more Doppler detail, at the cost of a dataset rebuild only (no download).
 - Negative/positive balance.
 - Which weeks go into cross-validation and which days into the held-out
   stretches.
