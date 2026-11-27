@@ -148,10 +148,10 @@ footer { margin-top: 48px; color: var(--muted); font-size: 13px; border-top: 1px
     <li><span class="num">9</span>
       <div class="stage-head"><strong>Background</strong><span class="status s-ok">built</span></div>
       <p class="what">Remove hum (past-only 10-min median per frequency), bin to 163 features; build each station's usual-noise-direction map per season; flag untracked aircraft overhead and mark the seconds around them unsure.</p>
-      <div class="meta"><span><b>Command</b> <code>noise-maps</code>, then <code>label</code> again</span><span><b>Output</b> noise maps, per-second features</span></div></li>
+      <div class="meta"><span><b>Command</b> <code>noise-maps</code>, then <code>label</code> again</span><span><b>Output</b> noise maps (per-second features are computed on the fly, not stored)</span></div></li>
     <li><span class="num">10</span>
       <div class="stage-head"><strong>Dataset</strong><span class="status s-ok">built</span></div>
-      <p class="what">20-s windows ending at the labelled second (no future data). Propeller and jet/helicopter windows every 5 s; "nothing flying" windows only when all 20 s are clean, 5 per propeller window. 5 folds, each one summer + one winter week; test days never included.</p>
+      <p class="what">20-s windows ending at the labelled second (no future data). Propeller windows every 5 s; "nothing flying" windows only when all 20 s are clean. Per station-week: 5 "nothing flying" and up to 2 jet/helicopter windows per propeller window. 5 folds, each one summer + one winter week; test days never included.</p>
       <div class="meta"><span><b>Command</b> <code>build-dataset</code></span><span><b>Output</b> window files ≈ 1–2 GB</span></div></li>
   </ol>
 
@@ -160,7 +160,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 13px; border-top: 1px
     <div class="card"><h3><span class="dot" style="background:var(--ok)"></span>Propeller</h3><p>Propeller plane within 3 km, above 15° elevation, pass audible, nothing else nearby.</p></div>
     <div class="card"><h3><span class="dot" style="background:var(--a)"></span>Jet / helicopter</h3><p>Jet or helicopter within 3 km, no propeller or unidentified aircraft nearby. Used as hard "no" examples.</p></div>
     <div class="card"><h3><span class="dot" style="background:var(--todo)"></span>Nothing flying</h3><p>No aircraft within its class's distance (5 km propeller/helicopter, 10 km jet) and no untracked source overhead.</p></div>
-    <div class="card"><h3><span class="dot" style="background:var(--wip)"></span>Unsure</h3><p>Everything ambiguous, plus a 10-s margin around passes. Never used for training or scoring.</p></div>
+    <div class="card"><h3><span class="dot" style="background:var(--wip)"></span>Unsure</h3><p>Everything ambiguous, plus a 10-s margin around passes. Never used for training.</p></div>
   </div>
 
   <h2>Command sequence on the data laptop</h2>
@@ -178,7 +178,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 13px; border-top: 1px
     <code class="pb">label</code><span class="arrow">→</span>
     <code class="pb">build-dataset</code>
   </div>
-  <p class="note">Every command is <code>uv run acras &lt;command&gt;</code>. Each one resumes where it stopped and refuses to run if an earlier stage is missing. Full instructions: <code>docs/runbook.md</code>.</p>
+  <p class="note">Every command is <code>uv run acras &lt;command&gt;</code>. Downloads resume where they stopped; the preprocessing commands (<code>calibrate</code> to <code>build-dataset</code>) recompute from scratch. Each one refuses to run if an earlier stage is missing. Full instructions: <code>docs/runbook.md</code>.</p>
 
   <h2>Expected volumes</h2>
   <div class="volumes">
