@@ -161,6 +161,9 @@ class _PassData:
     temp_c: float
 
 
+PROGRESS_EVERY = 25  # passes between progress log lines
+
+
 def _collect(cfg: Config, station: str, passes: pd.DataFrame, days: set[str]) -> list[_PassData]:
     sel = passes[
         (passes["station"] == station)
@@ -172,7 +175,9 @@ def _collect(cfg: Config, station: str, passes: pd.DataFrame, days: set[str]) ->
         return []
     meteo = load_meteo(cfg, int(sel["start_ts"].min()), int(sel["end_ts"].max()) + 1)
     out: list[_PassData] = []
-    for row in sel.itertuples(index=False):
+    for n_done, row in enumerate(sel.itertuples(index=False), 1):
+        if n_done % PROGRESS_EVERY == 0:
+            log.info("calibrate %s: %d/%d passes", station, n_done, len(sel))
         start, end = int(row.start_ts), int(row.end_ts)
         blk = load_sound(cfg, station, start - LEAD_S, end + TAIL_S + 1)
         if len(blk.t) == 0:

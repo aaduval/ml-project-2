@@ -167,3 +167,14 @@ def test_calibrate_records_fallback(tmp_cfg):
     result = calibrate(tmp_cfg)
     assert result["delta_s"]["ACRAS1-8"] == tmp_cfg.delay_offset_s["ACRAS1-8"]
     assert result["fallback"]["ACRAS1-8"] is True
+
+
+def test_calibrate_logs_progress(tmp_cfg, caplog, monkeypatch):
+    import acras.calibrate as cal
+
+    monkeypatch.setattr(cal, "PROGRESS_EVERY", 1)
+    caplog.set_level("INFO", logger="acras.calibrate")
+    _two_pass_setup(tmp_cfg)
+    calibrate(tmp_cfg)
+    assert "calibrate ACRAS1-8: 1/2 passes" in caplog.text
+    assert "calibrate ACRAS1-8: 2/2 passes" in caplog.text
