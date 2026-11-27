@@ -74,12 +74,13 @@ uv run acras quality; echo "exit $?"        # quality gate on eval/validation da
 - `quality` exit 1: it lists eval/validation station-days that are faulty (Tannay electrical fault, still fading
   Jul–Sep 2026) or incomplete. Follow plan Task 19 step 3 (replace the day in `src/acras/config.py`, rerun
   `uv run acras download-eval && uv run acras quality`), and tell the team which days changed — one person
-  commits the config change.
+  commits the config change. A replacement eval day must be at least one full day away from any study week: a
+  sound slot crossing midnight into an eval day aborts `build-dataset` by design.
 
 ## 5. Preprocessing (after `quality` passes)
 
 Turns the downloaded data into labelled training windows. Needs the `aaduval/ml-pipeline` code
-(`git pull` it first, then `uv sync`). Runs locally, no API calls; roughly 15–40 min.
+(`git pull` it first, then `uv sync`). Runs locally, no API calls; roughly 1–3 h (`calibrate` and `build-dataset` dominate; `calibrate` logs a progress line every 25 passes per station).
 
 ```bash
 caffeinate -i bash -c '
@@ -96,9 +97,9 @@ Check after the run (aggregate numbers only — fine to share with the team):
 | Stage | Check | Expected | If not |
 |---|---|---|---|
 | `calibrate` | `cat data/interim/calibration.json` | `delta_s` per station between −4 and +1 s, `n_passes` ≥ 50, `fallback` false | stop and report: labels would be shifted |
-| `label` | `duckdb -c "SELECT label, count(*) FROM 'data/interim/labels/*/*.parquet' GROUP BY 1 ORDER BY 1"` | labels 0 none, 1 propeller, 2 jet/heli, 3 unsure; propeller > 0 | stop and report |
+| `label` | `duckdb -c "SELECT regexp_extract(filename,'labels/([^/]+)/',1) AS station, label, count(*) FROM read_parquet('data/interim/labels/*/*.parquet', filename=true) GROUP BY ALL ORDER BY ALL"` | per station: labels 0 none, 1 propeller, 2 jet/heli, 3 unsure; propeller > 0; unsure share higher at ACRAS2-8 | stop and report |
 | `noise-maps` | `ls data/interim/noise_maps/` | 4 files (2 stations × summer/winter) | a missing file means no "overhead" check for that station-season |
-| `build-dataset` | `uv run python -c "from acras.config import CFG; from acras.dataset import load_windows; [print(g, len(w.y), int(w.y.sum())) for g in range(5) for w in [load_windows(CFG, [g])]]"` | per group: windows, of which propeller; ≥ 3 000 propeller windows in total | fewer → more study days needed (plan Task 19) |
+| `build-dataset` | `uv run python -c "import numpy as np, collections; from acras.config import CFG; c=collections.Counter(); [c.update((p.parent.name, int(l)) for l in np.load(p)['label']) for p in (CFG.data_dir()/'processed/windows').glob('*/*.npz')]; print(sorted(c.items()))"` | `(station, label)` counts (0 none, 1 propeller, 2 jet/heli): per station none ≈ 5× and jet/heli ≤ 2× propeller; ≥ 3 000 propeller windows in total | fewer → more study days needed (plan Task 19) |
 
 Every command can be rerun; `calibrate` must be rerun (and then `label` onwards) if flights or sound change.
 
