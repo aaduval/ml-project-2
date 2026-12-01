@@ -45,7 +45,8 @@ Plug the laptop in. `caffeinate -i` keeps it awake; the log goes to `logs/downlo
 mkdir -p logs
 caffeinate -i bash -c '
 set -o pipefail
-for r in "2025-06-02 2025-06-30" "2025-07-07 2025-07-14" "2025-07-21 2025-09-01" "2026-07-13 2026-07-27" \
+for r in "2025-06-16 2025-06-30" "2025-07-07 2025-07-14" "2025-07-21 2025-09-01" "2026-07-13 2026-07-27" \
+         "2026-08-03 2026-08-17" \
          "2025-10-13 2025-10-20" "2025-11-10 2025-11-17" "2025-11-24 2025-12-01" "2025-12-08 2025-12-15" \
          "2025-12-22 2026-02-16" "2026-03-16 2026-03-23" \
          "2025-07-02 2025-07-03" "2025-07-19 2025-07-20" "2025-12-16 2025-12-17" "2026-02-21 2026-02-22" \
@@ -82,7 +83,7 @@ uv run acras quality; echo "exit $?"        # quality gate on eval/validation da
   `uv run acras download-eval && uv run acras quality`), and tell the team which days changed — one person
   commits the config change. A replacement eval day must be at least one full day away from any study week: a
   sound slot crossing midnight into an eval day aborts `build-dataset` by design.
-- `quality` exit 1 listing only the 14 unreplaceable val station-days of rulings R34 and R35 (mostly ACRAS1-8
+- `quality` exit 1 listing only the unreplaceable val station-days of rulings R34 and R35 (mostly ACRAS1-8
   summer val days): expected with the current config, continue to §5. Anything else on the list: stop.
 
 ## 5. Preprocessing (after `quality` passes)

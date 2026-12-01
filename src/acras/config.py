@@ -86,8 +86,6 @@ class Config:
     min_day_coverage: float = 0.99  # eval/val gate: share of a day's seconds present (R33)
     summer_months: tuple[int, ...] = (5, 6, 7, 8)
     study_weeks_summer: tuple[str, ...] = (
-        "2025-06-02",
-        "2025-06-09",
         "2025-06-16",
         "2025-06-23",
         "2025-07-07",
@@ -99,6 +97,8 @@ class Config:
         "2025-08-25",
         "2026-07-13",
         "2026-07-20",
+        "2026-08-03",
+        "2026-08-10",
     )
     study_weeks_winter: tuple[str, ...] = (
         "2025-10-13",
@@ -122,8 +122,6 @@ class Config:
         "2026-02-21",
     )
     val_days: tuple[str, ...] = (  # one per study week, in week order
-        "2025-06-04",
-        "2025-06-11",
         "2025-06-18",
         "2025-06-25",
         "2025-07-12",
@@ -135,6 +133,8 @@ class Config:
         "2025-08-27",
         "2026-07-18",
         "2026-07-22",
+        "2026-08-05",
+        "2026-08-12",
         "2025-10-15",
         "2025-11-12",
         "2025-11-26",
