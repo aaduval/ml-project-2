@@ -46,7 +46,8 @@ mkdir -p logs
 caffeinate -i bash -c '
 set -o pipefail
 for r in "2025-08-11 2025-09-01" "2026-01-12 2026-02-16" "2026-07-13 2026-07-27" \
-         "2025-12-16 2025-12-17" "2026-02-21 2026-02-22" "2026-07-29 2026-07-30" "2026-08-01 2026-08-02"; do
+         "2025-07-02 2025-07-03" "2025-07-19 2025-07-20" "2025-12-16 2025-12-17" "2026-02-21 2026-02-22" \
+         "2026-07-29 2026-07-30" "2026-08-01 2026-08-02"; do
   set -- $r
   uv run acras download-flights --start "$1" --end "$2" && uv run acras download-meteo --start "$1" --end "$2" || exit 1
 done
@@ -54,9 +55,11 @@ uv run acras build-passes && uv run acras plan-slots && uv run acras download-so
 ' 2>&1 | tee -a logs/download.log
 ```
 
-What it does: flights + meteo for the 10 study weeks and the 4 eval days (≈ 2–3 GB transfer), then passes,
-slot planning (refuses to run if any study day's flights are incomplete), the planned sound slots, and the
-eval + validation days of sound. Sound on disk ≈ 4.5–5.5 GB.
+What it does: flights + meteo for the 10 study weeks, the eval days and the robustness days (`eval_days` and
+`robustness_days` in `src/acras/config.py`; ≈ 2–3 GB transfer), then passes, slot planning (refuses to run if
+any study day's flights are incomplete), the planned sound slots, and the eval, robustness and validation days
+of sound. Sound on disk ≈ 4.5–5.5 GB. After pulling a change to those day lists, run this block again: only the
+new days are fetched.
 
 **Every command resumes.** If the chain stops (a unit failed, the laptop slept, a traceback), run the same
 block again: finished hours/days/slots are skipped. A command exits 1 when some units failed after

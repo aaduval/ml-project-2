@@ -148,8 +148,11 @@ def plan_eval_slots(
 
 
 def eval_slots(cfg: Config) -> list[SoundSlot]:
-    """Eval days (kind eval) and val days (kind val)."""
-    ev = [date.fromisoformat(d) for d in cfg.eval_days]
+    """Eval and robustness days (kind eval) and val days (kind val).
+
+    Robustness days are former eval days (Task 19), so their files keep the eval kind.
+    """
+    ev = [date.fromisoformat(d) for d in cfg.eval_days + cfg.robustness_days]
     va = [date.fromisoformat(d) for d in cfg.val_days]
     return plan_eval_slots(ev, cfg, "eval") + plan_eval_slots(va, cfg, "val")
 

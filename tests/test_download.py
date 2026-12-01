@@ -59,9 +59,10 @@ def test_plan_eval_slots_kind():
     assert all(s.end_ts - s.start_ts == 86_400 for s in va)
 
 
-def test_eval_slots_cover_eval_and_val_days():
+def test_eval_slots_cover_eval_robustness_and_val_days():
     got = Counter(s.kind for s in eval_slots(CFG))
-    assert got == {"eval": 2 * len(CFG.eval_days), "val": 2 * len(CFG.val_days)}
+    n_eval = len(CFG.eval_days) + len(CFG.robustness_days)
+    assert CFG.robustness_days and got == {"eval": 2 * n_eval, "val": 2 * len(CFG.val_days)}
 
 
 def test_plan_is_deterministic_and_merges():
