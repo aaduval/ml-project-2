@@ -11,7 +11,7 @@ from helpers import (
 )
 
 from acras.cli import main
-from acras.config import CFG
+from acras.config import CFG, all_study_days
 from acras.quality import (
     check_eval_days,
     excluded_day,
@@ -69,7 +69,8 @@ def test_hour_completeness():
 
 def test_select_days_counts(tmp_cfg):
     d = select_days(tmp_cfg)
-    assert len(d["ACRAS1-8"]) == 70 and len(d["ACRAS2-8"]) == 70
+    n = len(all_study_days(tmp_cfg))  # study weeks avoid outages (test_config)
+    assert len(d["ACRAS1-8"]) == n and len(d["ACRAS2-8"]) == n
 
 
 def test_select_days_drops_faulty(tmp_cfg):
@@ -87,7 +88,13 @@ def test_select_days_drops_faulty(tmp_cfg):
 def test_quality_report_covers_study_val_eval(tmp_cfg):
     q = quality_report(tmp_cfg)
     assert list(q.columns) == ["station", "day", "kind", "n_records", "complete_hours", "fault"]
-    assert q.groupby("kind").size().to_dict() == {"eval": 8, "study": 120, "val": 20}
+    n_st = len(tmp_cfg.stations)
+    n_study = len(all_study_days(tmp_cfg)) - len(tmp_cfg.val_days)  # val days lie in study weeks
+    assert q.groupby("kind").size().to_dict() == {
+        "eval": n_st * len(tmp_cfg.eval_days),
+        "study": n_st * n_study,
+        "val": n_st * len(tmp_cfg.val_days),
+    }
     assert q["fault"].isna().all()
     assert (tmp_cfg.data_dir() / "interim" / "quality.parquet").exists()
 

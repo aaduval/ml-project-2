@@ -64,7 +64,7 @@ class Config:
     train_stride_s: int = 5
     neg_pos_ratio: int = 5
     other_pos_ratio: int = 2
-    n_groups: int = 5
+    n_groups: int = 13  # one summer + one winter study week per group (R35)
     max_fa_per_hour: float = 1.0
     event_merge_s: int = 5
     event_min_s: int = 3
@@ -86,6 +86,14 @@ class Config:
     min_day_coverage: float = 0.99  # eval/val gate: share of a day's seconds present (R33)
     summer_months: tuple[int, ...] = (5, 6, 7, 8)
     study_weeks_summer: tuple[str, ...] = (
+        "2025-06-02",
+        "2025-06-09",
+        "2025-06-16",
+        "2025-06-23",
+        "2025-07-07",
+        "2025-07-21",
+        "2025-07-28",
+        "2025-08-04",
         "2025-08-11",
         "2025-08-18",
         "2025-08-25",
@@ -93,11 +101,19 @@ class Config:
         "2026-07-20",
     )
     study_weeks_winter: tuple[str, ...] = (
+        "2025-10-13",
+        "2025-11-10",
+        "2025-11-24",
+        "2025-12-08",
+        "2025-12-22",
+        "2025-12-29",
+        "2026-01-05",
         "2026-01-12",
         "2026-01-19",
         "2026-01-26",
         "2026-02-02",
         "2026-02-09",
+        "2026-03-16",
     )
     eval_days: tuple[str, ...] = (
         "2025-07-02",
@@ -105,17 +121,33 @@ class Config:
         "2025-12-16",
         "2026-02-21",
     )
-    val_days: tuple[str, ...] = (
+    val_days: tuple[str, ...] = (  # one per study week, in week order
+        "2025-06-04",
+        "2025-06-11",
+        "2025-06-18",
+        "2025-06-25",
+        "2025-07-12",
+        "2025-07-23",
+        "2025-07-30",
+        "2025-08-09",
         "2025-08-13",
         "2025-08-23",
         "2025-08-27",
         "2026-07-18",
         "2026-07-22",
+        "2025-10-15",
+        "2025-11-12",
+        "2025-11-26",
+        "2025-12-10",
+        "2025-12-27",
+        "2026-01-03",
+        "2026-01-07",
         "2026-01-14",
         "2026-01-24",
         "2026-01-28",
         "2026-02-07",
         "2026-02-11",
+        "2026-03-21",
     )
     robustness_days: tuple[str, ...] = ("2026-07-29", "2026-08-01")  # Tannay fault (Task 19)
     outage_days: dict[str, tuple[DateRange, ...]] = field(

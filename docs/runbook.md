@@ -24,7 +24,7 @@ printf 'ACRAS_API_KEY=<your key>\n' > .env
 uv run pytest -q                                  # expect all tests to pass
 ```
 
-Disk: ≈ 6 GB free needed. Check `df -h .`.
+Disk: ≈ 20 GB free needed. Check `df -h .`.
 
 ## 2. Dress rehearsal (≈ 5 min)
 
@@ -45,7 +45,9 @@ Plug the laptop in. `caffeinate -i` keeps it awake; the log goes to `logs/downlo
 mkdir -p logs
 caffeinate -i bash -c '
 set -o pipefail
-for r in "2025-08-11 2025-09-01" "2026-01-12 2026-02-16" "2026-07-13 2026-07-27" \
+for r in "2025-06-02 2025-06-30" "2025-07-07 2025-07-14" "2025-07-21 2025-09-01" "2026-07-13 2026-07-27" \
+         "2025-10-13 2025-10-20" "2025-11-10 2025-11-17" "2025-11-24 2025-12-01" "2025-12-08 2025-12-15" \
+         "2025-12-22 2026-02-16" "2026-03-16 2026-03-23" \
          "2025-07-02 2025-07-03" "2025-07-19 2025-07-20" "2025-12-16 2025-12-17" "2026-02-21 2026-02-22" \
          "2026-07-29 2026-07-30" "2026-08-01 2026-08-02"; do
   set -- $r
@@ -55,11 +57,12 @@ uv run acras build-passes && uv run acras plan-slots && uv run acras download-so
 ' 2>&1 | tee -a logs/download.log
 ```
 
-What it does: flights + meteo for the 10 study weeks, the eval days and the robustness days (`eval_days` and
-`robustness_days` in `src/acras/config.py`; ≈ 2–3 GB transfer), then passes, slot planning (refuses to run if
-any study day's flights are incomplete), the planned sound slots, and the eval, robustness and validation days
-of sound. Sound on disk ≈ 4.5–5.5 GB. After pulling a change to those day lists, run this block again: only the
-new days are fetched.
+What it does: flights + meteo for the study weeks (`study_weeks_summer`, `study_weeks_winter`), the eval days
+and the robustness days (`eval_days`, `robustness_days`; all in `src/acras/config.py`; ≈ 5–8 GB transfer), then
+passes, slot planning (refuses to run if any study day's flights are incomplete), the planned sound slots, and
+the eval, robustness and validation days of sound. Sound on disk ≈ 14–16 GB. After pulling a change to those
+day lists, run this block again: only the new days are fetched. The ranges above are end-exclusive and must
+cover every study week and every eval and robustness day.
 
 **Every command resumes.** If the chain stops (a unit failed, the laptop slept, a traceback), run the same
 block again: finished hours/days/slots are skipped. A command exits 1 when some units failed after
@@ -79,8 +82,8 @@ uv run acras quality; echo "exit $?"        # quality gate on eval/validation da
   `uv run acras download-eval && uv run acras quality`), and tell the team which days changed — one person
   commits the config change. A replacement eval day must be at least one full day away from any study week: a
   sound slot crossing midnight into an eval day aborts `build-dataset` by design.
-- `quality` exit 1 listing only the six unreplaceable val station-days of ruling R34 (ACRAS1-8 summer val days,
-  ACRAS2-8 2026-07-22): expected with the current config, continue to §5. Anything else on the list: stop.
+- `quality` exit 1 listing only the 14 unreplaceable val station-days of rulings R34 and R35 (mostly ACRAS1-8
+  summer val days): expected with the current config, continue to §5. Anything else on the list: stop.
 
 ## 5. Preprocessing (after `quality` passes)
 

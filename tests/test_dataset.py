@@ -156,7 +156,7 @@ def test_build_dataset_windows_content(tmp_cfg):
     assert (ws.y == (ws.label == Label.PROP)).all() and ws.y.sum() > 0
     assert (ws.group == week_groups(tmp_cfg)["2026-01-12"]).all()
     assert load_windows(tmp_cfg, groups=[4]).ts.size == 0
-    assert load_windows(tmp_cfg, groups=range(5), stations=["ACRAS2-8"]).ts.size == 0
+    assert load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups), stations=["ACRAS2-8"]).ts.size == 0
     # hum_ok on every second of every window: first window ends after the 60 s history
     assert (ws.ts >= ts("2026-01-13T10:00:00Z") + CFG.hum_min_history_s + CFG.window_s - 1).all()
 
@@ -182,9 +182,9 @@ def test_quotas_are_per_station_week_and_decoupled(tmp_cfg):
     write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
     write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 15), "none", prop=False)
     build_dataset(tmp_cfg)
-    c = _counts(load_windows(tmp_cfg, groups=range(5)))
+    c = _counts(load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups)))
     assert c[Label.PROP] > 0 and c[Label.NONE] == CFG.neg_pos_ratio * c[Label.PROP]
-    ws = load_windows(tmp_cfg, groups=range(5))
+    ws = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups))
     days = [_day(t) for t in ws.ts[ws.label == Label.NONE]]
     assert date(2026, 1, 15) in days and date(2026, 1, 13) in days
 
@@ -194,7 +194,7 @@ def test_other_dominated_week_still_gets_none_windows(tmp_cfg, caplog):
     _set_labels(tmp_cfg, "ACRAS1-8", date(2026, 1, 13),
                 [(Label.PROP, 300, 360), (Label.OTHER, 400, 1100)])
     build_dataset(tmp_cfg)
-    ws = load_windows(tmp_cfg, groups=range(5))
+    ws = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups))
     c = _counts(ws)
     assert c[Label.PROP] == 12
     assert c[Label.OTHER] == CFG.other_pos_ratio * c[Label.PROP]  # capped, 140 available
@@ -208,7 +208,7 @@ def test_none_quota_capped_by_candidates_and_week_without_prop_is_empty(tmp_cfg,
                 [(Label.PROP, 300, 800), (Label.UNSURE, 820, 1700)])
     _set_labels(tmp_cfg, "ACRAS2-8", date(2026, 1, 13), [(Label.OTHER, 400, 700)])
     build_dataset(tmp_cfg)
-    ws = load_windows(tmp_cfg, groups=range(5))
+    ws = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups))
     c = _counts(ws)
     assert c[Label.NONE] < CFG.neg_pos_ratio * c[Label.PROP]  # fewer all-NONE windows than asked
     assert set(ws.station) == {"ACRAS1-8"} and "no PROP windows" in caplog.text
@@ -231,7 +231,7 @@ def test_build_dataset_uses_only_selected_days(tmp_cfg):
     path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame({"station": ["ACRAS1-8"], "day": ["2026-01-14"], "fault": [True]}).to_parquet(path)
     build_dataset(tmp_cfg)
-    ws = load_windows(tmp_cfg, groups=range(5))
+    ws = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups))
     assert len(ws.ts) and {_day(t) for t in ws.ts} == {date(2026, 1, 13)}
 
 
@@ -242,7 +242,7 @@ def test_week_file_stores_window_s_and_load_rejects_mismatch(tmp_cfg):
     with np.load(path) as z:
         assert int(z["window_s"]) == CFG.window_s and int(z["n_features"]) == 163
     with pytest.raises(ValueError, match="window_s"):
-        load_windows(replace(tmp_cfg, window_s=CFG.window_s + 5), groups=range(5))
+        load_windows(replace(tmp_cfg, window_s=CFG.window_s + 5), groups=range(tmp_cfg.n_groups))
 
 
 def test_build_dataset_removes_stale_week_files(tmp_cfg, caplog):
@@ -270,10 +270,10 @@ def test_build_dataset_is_order_independent(tmp_cfg):
     for d in (date(2026, 1, 13), date(2026, 1, 15)):
         write_slot(tmp_cfg, "ACRAS1-8", d, "prop")
     build_dataset(tmp_cfg)
-    a = load_windows(tmp_cfg, groups=range(5))
+    a = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups))
     build_dataset(tmp_cfg)
-    b = load_windows(tmp_cfg, groups=range(5))
-    assert (a.ts == b.ts).all() and (a.x.spec == b.x.spec).all()
+    b = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups))
+    assert len(a.ts) and (a.ts == b.ts).all() and (a.x.spec == b.x.spec).all()
 
 
 def test_week_groups_mix_seasons():
@@ -333,16 +333,19 @@ def _slot_across_midnight(cfg, station, day_before, day_after, n=1200):
 def test_slot_crossing_block_boundary_builds_in_week_part_only(tmp_cfg, caplog):
     _slot_across_midnight(tmp_cfg, "ACRAS1-8", date(2026, 1, 11), date(2026, 1, 12))
     build_dataset(tmp_cfg)
-    ws = load_windows(tmp_cfg, groups=range(5))
+    ws = load_windows(tmp_cfg, groups=range(tmp_cfg.n_groups))
     assert len(ws.ts) > 0 and {_day(t) for t in ws.ts} == {date(2026, 1, 12)}
     assert "2026-01-11" in caplog.text
 
 
 def test_unstudied_day_with_labels_still_raises(tmp_cfg):
-    _slot_across_midnight(tmp_cfg, "ACRAS1-8", date(2026, 1, 11), date(2026, 1, 12))
+    # the day before the first study week is never a study day
+    first = date.fromisoformat(min(tmp_cfg.study_weeks_summer + tmp_cfg.study_weeks_winter))
+    before = date.fromordinal(first.toordinal() - 1)
+    _slot_across_midnight(tmp_cfg, "ACRAS1-8", before, first)
     from acras.labels import save_labels
 
-    save_labels(tmp_cfg, "ACRAS1-8", date(2026, 1, 11), __import__("pandas").DataFrame(
+    save_labels(tmp_cfg, "ACRAS1-8", before, __import__("pandas").DataFrame(
         {"ts": np.arange(86_400, dtype=np.int64), "label": np.zeros(86_400, np.int8)}))
-    with pytest.raises(RuntimeError, match="2026-01-11"):
+    with pytest.raises(RuntimeError, match=before.isoformat()):
         build_dataset(tmp_cfg)
