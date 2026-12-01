@@ -93,16 +93,20 @@ def test_quality_report_covers_study_val_eval(tmp_cfg):
 
 
 def test_check_eval_days(tmp_cfg):
+    cfg = replace(tmp_cfg, missing_hours_utc=("2026-01-24T01:00:00Z",))
     write_quality(
-        tmp_cfg,
+        cfg,
         [
             quality_row("ACRAS2-8", date(2026, 7, 29), kind="eval", fault=True),
-            quality_row("ACRAS1-8", date(2026, 7, 29), kind="eval", complete_hours=23),
-            quality_row("ACRAS1-8", date(2026, 1, 14), kind="val", fault=None),
+            quality_row("ACRAS1-8", date(2026, 7, 29), kind="eval", n_records=85_000),
+            # short dropouts cost whole hours but keep >= min_day_coverage of the seconds
+            quality_row("ACRAS1-8", date(2026, 1, 14), kind="val", n_records=86_000, complete_hours=21),
+            # a known missing hour is not counted against the day
+            quality_row("ACRAS2-8", date(2026, 1, 24), kind="val", n_records=82_800),
             quality_row("ACRAS2-8", date(2026, 7, 14), kind="study", complete_hours=0, fault=True),
         ],
     )
-    bad = check_eval_days(tmp_cfg)
+    bad = check_eval_days(cfg)
     assert sorted(zip(bad["station"], bad["kind"], strict=True)) == [
         ("ACRAS1-8", "eval"),
         ("ACRAS2-8", "eval"),

@@ -76,6 +76,8 @@ uv run acras quality; echo "exit $?"        # quality gate on eval/validation da
   `uv run acras download-eval && uv run acras quality`), and tell the team which days changed — one person
   commits the config change. A replacement eval day must be at least one full day away from any study week: a
   sound slot crossing midnight into an eval day aborts `build-dataset` by design.
+- `quality` exit 1 listing only the six unreplaceable val station-days of ruling R34 (ACRAS1-8 summer val days,
+  ACRAS2-8 2026-07-22): expected with the current config, continue to §5. Anything else on the list: stop.
 
 ## 5. Preprocessing (after `quality` passes)
 

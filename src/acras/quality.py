@@ -125,10 +125,23 @@ def quality_report(cfg: Config) -> pd.DataFrame:
     return df
 
 
+def expected_seconds(day: str, cfg: Config) -> int:
+    """Seconds in the UTC day `day` (ISO date) minus its known missing hours."""
+    start = _epoch(f"{day}T00:00:00+00:00")
+    missing = sum(excluded_hour(h, cfg) for h in range(start, start + DAY_S, HOUR_S))
+    return DAY_S - HOUR_S * missing
+
+
 def check_eval_days(cfg: Config) -> pd.DataFrame:
-    """Eval/val station-days that are faulty or incomplete."""
+    """Eval/val station-days that are faulty or have under cfg.min_day_coverage of their seconds.
+
+    Coverage, not whole hours: a few short dropouts spoil every hour they touch while
+    leaving the day usable (scoring already skips windows that contain a gap).
+    """
     q = pd.read_parquet(quality_path(cfg)) if quality_path(cfg).exists() else quality_report(cfg)
     faulty = q["fault"].eq(True)
     gated = q["kind"].isin(["eval", "val"])
-    return q[gated & (faulty | (q["complete_hours"] < 24))].reset_index(drop=True)
+    expected = q["day"].map(lambda d: expected_seconds(d, cfg))
+    incomplete = q["n_records"] < cfg.min_day_coverage * expected
+    return q[gated & (faulty | incomplete)].reset_index(drop=True)
 

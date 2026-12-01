@@ -83,6 +83,7 @@ class Config:
     fault_db: float = -95.0
     fault_band_hz: tuple[int, int] = (400, 800)  # inclusive; LF column k is k Hz
     fault_hours_utc: tuple[int, int] = (0, 4)
+    min_day_coverage: float = 0.99  # eval/val gate: share of a day's seconds present (R33)
     summer_months: tuple[int, ...] = (5, 6, 7, 8)
     study_weeks_summer: tuple[str, ...] = (
         "2025-08-11",
@@ -99,10 +100,10 @@ class Config:
         "2026-02-09",
     )
     eval_days: tuple[str, ...] = (
+        "2025-07-02",
+        "2025-07-19",
         "2025-12-16",
         "2026-02-21",
-        "2026-07-29",
-        "2026-08-01",
     )
     val_days: tuple[str, ...] = (
         "2025-08-13",
@@ -116,7 +117,7 @@ class Config:
         "2026-02-07",
         "2026-02-11",
     )
-    robustness_days: tuple[str, ...] = ()
+    robustness_days: tuple[str, ...] = ("2026-07-29", "2026-08-01")  # Tannay fault (Task 19)
     outage_days: dict[str, tuple[DateRange, ...]] = field(
         default_factory=lambda: {
             "ACRAS2-8": (

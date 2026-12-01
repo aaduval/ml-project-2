@@ -131,14 +131,15 @@ def _cmd_download_eval(args: argparse.Namespace, cfg: Config, client: Any = None
 
 
 def _cmd_quality(args: argparse.Namespace, cfg: Config) -> int:
-    from acras.quality import check_eval_days, quality_report
+    from acras.quality import check_eval_days, expected_seconds, quality_report
 
     quality_report(cfg)
     bad = check_eval_days(cfg)
     for row in bad.itertuples(index=False):
         log.warning(
-            "%s %s %s: complete_hours=%s fault=%s",
-            row.kind, row.station, row.day, row.complete_hours, row.fault,
+            "%s %s %s: coverage=%.1f%% complete_hours=%s fault=%s",
+            row.kind, row.station, row.day,
+            100 * row.n_records / expected_seconds(row.day, cfg), row.complete_hours, row.fault,
         )
     return 1 if len(bad) else 0
 
