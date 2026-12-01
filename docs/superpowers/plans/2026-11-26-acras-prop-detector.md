@@ -1,6 +1,6 @@
 # ACRAS Propeller-Aircraft Detector Implementation Plan
 
-Amended 2026-11-26 after an mle-workflow audit (Tasks 8–20); see the ledger for rulings R6–R7.
+Amended 2026-11-26 after an mle-workflow audit (Tasks 8–20); binding rulings R1–R32 (they override this text where they conflict) are in [2026-11-26-acras-prop-detector-rulings.md](2026-11-26-acras-prop-detector-rulings.md).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
