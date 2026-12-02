@@ -274,6 +274,9 @@ def _cmd_cv(args: argparse.Namespace, cfg: Config) -> int:
 def _cmd_transfer(args: argparse.Namespace, cfg: Config) -> int:
     from acras.models.cv import Filter, run_transfer
 
+    if (args.train is None) != (args.test is None):
+        log.error("give both --train and --test seasons, or neither")
+        return 2
     if _model_inputs_missing(cfg):
         return 1
     every = tuple(sorted(cfg.stations))
@@ -303,7 +306,12 @@ def _cmd_select_final(args: argparse.Namespace, cfg: Config) -> int:
             return 1
         if _missing_stage(cfg.models_dir() / f"final_{kind}", f"train-final --model {kind}"):
             return 1
-    log.info("final bundle in %s", select_final(cfg))
+    try:
+        path = select_final(cfg)
+    except ValueError as exc:
+        log.error("cannot select a final model: %s", exc)
+        return 1
+    log.info("final bundle in %s", path)
     return 0
 
 

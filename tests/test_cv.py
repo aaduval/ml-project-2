@@ -276,3 +276,24 @@ def test_select_final_cli_needs_cv_results(tmp_cfg, caplog):
     from acras.cli import _cmd_select_final
 
     assert _cmd_select_final(None, tmp_cfg) == 1 and "acras cv --model baseline" in caplog.text
+
+
+def test_select_final_cli_reports_a_partial_cv_table(tmp_cfg, caplog):
+    from acras.cli import _cmd_select_final
+
+    write_cv_means(tmp_cfg, {"baseline": 0.6})
+    write_cv_means(tmp_cfg, {"cnn": 0.9}, folds=1)
+    for kind in ("baseline", "cnn"):
+        (tmp_cfg.models_dir() / f"final_{kind}").mkdir(parents=True)
+    assert _cmd_select_final(None, tmp_cfg) == 1
+    assert "cv_cnn.csv" in caplog.text
+
+
+@pytest.mark.parametrize("flags", [["--train", "summer"], ["--test", "winter"]])
+def test_transfer_cli_season_flags_come_in_pairs(tiny_study, caplog, flags):
+    from acras.cli import _cmd_transfer, build_parser
+
+    args = build_parser().parse_args(["transfer", "--model", "energy", *flags])
+    assert _cmd_transfer(args, tiny_study) == 2
+    assert "--train and --test" in caplog.text
+    assert not list(tiny_study.results_dir().glob("transfer_*"))
