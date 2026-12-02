@@ -221,11 +221,14 @@ def day_rng(
 
 
 def week_groups(cfg: Config) -> dict[str, int]:
-    """Monday ISO -> group: the i-th summer and i-th winter study week share group i."""
-    summer, winter = sorted(cfg.study_weeks_summer), sorted(cfg.study_weeks_winter)
-    if not len(summer) == len(winter) == cfg.n_groups:
-        raise ValueError("need n_groups study weeks in each season")
-    return {w: i for i, pair in enumerate(zip(summer, winter, strict=True)) for w in pair}
+    """Monday ISO -> group: within each season the study weeks, in date order, go round-robin to
+    the n_groups groups, so every group mixes summer and winter weeks (spec 6.7, R38)."""
+    groups: dict[str, int] = {}
+    for season in (cfg.study_weeks_summer, cfg.study_weeks_winter):
+        if len(season) < cfg.n_groups:
+            raise ValueError("need at least n_groups study weeks in each season")
+        groups |= {w: i % cfg.n_groups for i, w in enumerate(sorted(season))}
+    return groups
 
 
 def fold_split(k: int, n_groups: int) -> tuple[list[int], int, int]:

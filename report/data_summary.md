@@ -104,24 +104,16 @@ Four maps (2 stations x summer/winter), from 743,158 to 1,191,409 background sec
 take 466 MB. No window has a non-finite feature, a duplicate timestamp, or a time on an eval or
 robustness day.
 
-Propeller windows per cross-validation group (`n_groups` = 13; group i pairs the i-th summer and
-the i-th winter study week):
+Propeller windows per cross-validation group (`n_groups` = 5, spec 6.7; within each season the
+study weeks go round-robin by date to the groups, ruling R38):
 
 | Group | Weeks | ACRAS1-8 | ACRAS2-8 | Both |
 |---|---|---|---|---|
-| 0 | 2025-06-16, 2025-10-13 | 29 | 568 | 597 |
-| 1 | 2025-06-23, 2025-11-10 | 19 | 160 | 179 |
-| 2 | 2025-07-07, 2025-11-24 | 51 | 437 | 488 |
-| 3 | 2025-07-21, 2025-12-08 | 13 | 251 | 264 |
-| 4 | 2025-07-28, 2025-12-22 | 17 | 426 | 443 |
-| 5 | 2025-08-04, 2025-12-29 | 47 | 213 | 260 |
-| 6 | 2025-08-11, 2026-01-05 | 38 | 406 | 444 |
-| 7 | 2025-08-18, 2026-01-12 | 77 | 205 | 282 |
-| 8 | 2025-08-25, 2026-01-19 | 37 | 51 | 88 |
-| 9 | 2026-07-13, 2026-01-26 | 45 | 67 | 112 |
-| 10 | 2026-07-20, 2026-02-02 | 111 | 209 | 320 |
-| 11 | 2026-08-03, 2026-02-09 | 86 | 95 | 181 |
-| 12 | 2026-08-10, 2026-03-16 | 65 | 209 | 274 |
+| 0 | 2025-06-16, 2025-08-04, 2025-10-13, 2025-12-29, 2026-02-02, 2026-07-20 | 187 | 990 | 1,177 |
+| 1 | 2025-06-23, 2025-08-11, 2025-11-10, 2026-01-05, 2026-02-09, 2026-08-03 | 143 | 661 | 804 |
+| 2 | 2025-07-07, 2025-08-18, 2025-11-24, 2026-01-12, 2026-03-16, 2026-08-10 | 193 | 851 | 1,044 |
+| 3 | 2025-07-21, 2025-08-25, 2025-12-08, 2026-01-19 | 50 | 302 | 352 |
+| 4 | 2025-07-28, 2025-12-22, 2026-01-26, 2026-07-13 | 62 | 493 | 555 |
 
 ## Deviations from the runbook's expected values
 
@@ -129,9 +121,10 @@ the i-th winter study week):
    expectation. Both stations have an aircraft inside its class's outer radius about half the
    time. At ACRAS2-8 jets pass within 3 km and become jet/heli; at ACRAS1-8 they stay 3 to 10 km
    away and become unsure. This is station geometry, not a labelling fault.
-2. **Uneven cross-validation groups**: 88 to 597 propeller windows per group. Groups 8 and 9 are
-   thin because ACRAS2-8 lost fault days in their summer weeks; ACRAS1-8 contributes 13 to 111 per
-   group, so per-station fold metrics will have wide intervals.
+2. **Uneven cross-validation groups**: 352 to 1,177 propeller windows per group. Group 3 is the
+   thinnest because ACRAS2-8 lost fault days in 2025-08-25 and ACRAS1-8 was largely silent in
+   late July 2025; ACRAS1-8 contributes 50 to 193 per group, so per-station fold metrics will have
+   wide intervals. Each threshold (validation) group still holds 6 to 10 usable val station-days.
 3. **Window files 466 MB instead of about 1 to 2 GB.**
 4. **ACRAS2-8 2026-07-13 sound came back empty**, the day after the listed outage 2026-07-08 to
    2026-07-12, which suggests the outage ran through 2026-07-13 (`outage_days` in

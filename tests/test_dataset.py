@@ -276,11 +276,19 @@ def test_build_dataset_is_order_independent(tmp_cfg):
     assert len(a.ts) and (a.ts == b.ts).all() and (a.x.spec == b.x.spec).all()
 
 
-def test_week_groups_mix_seasons():
+def test_week_groups_round_robin_by_date_in_each_season():
     g = week_groups(CFG)
+    assert set(g) == set(CFG.study_weeks_summer + CFG.study_weeks_winter)
+    for season in (CFG.study_weeks_summer, CFG.study_weeks_winter):
+        weeks = sorted(season)
+        assert [g[w] for w in weeks] == [i % CFG.n_groups for i in range(len(weeks))]
     for k in range(CFG.n_groups):
-        weeks = [w for w, v in g.items() if v == k]
-        assert sorted(season_of(ts(w)) for w in weeks) == ["summer", "winter"]
+        assert {season_of(ts(w)) for w, v in g.items() if v == k} == {"summer", "winter"}
+
+
+def test_week_groups_need_every_group_in_both_seasons():
+    with pytest.raises(ValueError, match="n_groups"):
+        week_groups(replace(CFG, n_groups=len(CFG.study_weeks_summer) + 1))
 
 
 def test_fold_split():

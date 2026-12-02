@@ -65,7 +65,7 @@ class Config:
     train_stride_s: int = 5
     neg_pos_ratio: int = 5
     other_pos_ratio: int = 2
-    n_groups: int = 13  # one summer + one winter study week per group (R35)
+    n_groups: int = 5  # CV folds; weeks go round-robin by date in each season (spec 6.7, R38)
     max_fa_per_hour: float = 1.0
     event_merge_s: int = 5
     event_min_s: int = 3
