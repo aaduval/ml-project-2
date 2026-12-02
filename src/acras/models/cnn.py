@@ -1,0 +1,126 @@
+"""Small two-branch CNN: a spectral image branch and a direction branch, joined by a small head."""
+
+import json
+import logging
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import torch
+from sklearn.metrics import average_precision_score
+from torch import nn
+
+from acras.background import N_AZ, N_EL
+from acras.config import CFG, Config
+from acras.dataset import WindowArrays, WindowSet
+
+log = logging.getLogger(__name__)
+
+_WEIGHTS_FILE = "weights.pt"
+_META_FILE = "meta.json"
+_DIR_CHANNELS = 32  # fixed architecture (brief), not a tunable
+_HEAD_UNITS = 32
+
+
+def device() -> torch.device:
+    """Apple MPS if available, else CPU."""
+    return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+
+
+class _Net(nn.Module):
+    def __init__(self, channels: tuple[int, ...]) -> None:
+        super().__init__()
+        blocks: list[nn.Module] = []
+        c_in = 1
+        for c in channels:
+            conv = nn.Conv2d(c_in, c, 3, padding=1)
+            blocks += [conv, nn.BatchNorm2d(c), nn.ReLU(), nn.MaxPool2d(2)]
+            c_in = c
+        self.spectral = nn.Sequential(*blocks, nn.AdaptiveAvgPool2d(1), nn.Flatten())
+        self.direction = nn.Sequential(
+            nn.Conv1d(N_AZ + N_EL, _DIR_CHANNELS, 3, padding=1), nn.ReLU(),
+            nn.AdaptiveAvgPool1d(1), nn.Flatten(),
+        )
+        self.head = nn.Sequential(
+            nn.Linear(channels[-1] + _DIR_CHANNELS, _HEAD_UNITS), nn.ReLU(),
+            nn.Linear(_HEAD_UNITS, 1),
+        )
+
+    def forward(self, spec: torch.Tensor, direction: torch.Tensor) -> torch.Tensor:
+        """spec [b, 1, W, 163], direction [b, 225, W] -> logits [b]."""
+        joined = torch.cat([self.spectral(spec), self.direction(direction)], dim=1)
+        return self.head(joined).squeeze(1)
+
+
+class CnnModel:
+    """WindowModel on spec and az/el (x.nd is not used); early stopping on validation AP."""
+
+    def __init__(self, cfg: Config = CFG) -> None:
+        self._cfg = cfg
+        self._dev = device()
+        torch.manual_seed(cfg.seed)
+        self._net = _Net(cfg.cnn_channels).to(self._dev)
+
+    def _inputs(
+        self, x: WindowArrays, idx: np.ndarray | slice
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """One batch cast from float16: spec as a 1-channel image, az|el as channels over time."""
+        spec = torch.from_numpy(x.spec[idx].astype(np.float32)).unsqueeze(1)
+        az_el = np.concatenate([x.az[idx], x.el[idx]], axis=2).astype(np.float32)
+        direction = torch.from_numpy(az_el).transpose(1, 2)
+        return spec.to(self._dev), direction.to(self._dev)
+
+    def fit(self, train: WindowSet, val: WindowSet) -> None:
+        n_pos = int(train.y.sum())
+        n_neg = len(train.y) - n_pos
+        if n_pos == 0 or n_neg == 0:
+            raise ValueError(f"CNN training needs both classes; got {n_pos} PROP, {n_neg} other")
+        cfg = self._cfg
+        loss_fn = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(n_neg / n_pos, device=self._dev))
+        opt = torch.optim.Adam(self._net.parameters(), lr=cfg.cnn_lr)
+        shuffle = torch.Generator().manual_seed(cfg.seed)
+        y = torch.from_numpy(train.y.astype(np.float32))
+        best_ap, best_state, stale = -np.inf, None, 0
+        for epoch in range(cfg.cnn_max_epochs):
+            self._net.train()
+            order = torch.randperm(len(y), generator=shuffle).numpy()
+            for lo in range(0, len(order), cfg.cnn_batch):
+                idx = order[lo : lo + cfg.cnn_batch]
+                opt.zero_grad()
+                loss = loss_fn(self._net(*self._inputs(train.x, idx)), y[idx].to(self._dev))
+                loss.backward()
+                opt.step()
+            ap = average_precision_score(val.y, self.predict_proba(val.x))
+            log.info("cnn epoch %d: val AP %.4f", epoch + 1, ap)
+            if ap > best_ap:
+                best_ap, stale = ap, 0
+                best_state = {k: v.detach().clone() for k, v in self._net.state_dict().items()}
+            else:
+                stale += 1
+                if stale >= cfg.cnn_patience:
+                    break
+        self._net.load_state_dict(best_state)
+        log.info("cnn: kept the epoch with val AP %.4f (%d train windows)", best_ap, len(y))
+
+    @torch.no_grad()
+    def predict_proba(self, x: WindowArrays) -> np.ndarray:
+        self._net.eval()
+        step = self._cfg.cnn_batch
+        batches = (slice(lo, lo + step) for lo in range(0, len(x), step))
+        logits = [self._net(*self._inputs(x, b)) for b in batches]
+        return torch.sigmoid(torch.cat(logits)).cpu().numpy()
+
+    def save(self, path: Path) -> None:
+        path.mkdir(parents=True, exist_ok=True)
+        torch.save(self._net.state_dict(), path / _WEIGHTS_FILE)
+        (path / _META_FILE).write_text(
+            json.dumps({"model": "cnn", "cnn_channels": list(self._cfg.cnn_channels)})
+        )
+
+    @classmethod
+    def load(cls, path: Path) -> "CnnModel":
+        meta = json.loads((path / _META_FILE).read_text())
+        model = cls(replace(CFG, cnn_channels=tuple(meta["cnn_channels"])))
+        state = torch.load(path / _WEIGHTS_FILE, map_location="cpu", weights_only=True)
+        model._net.load_state_dict(state)
+        return model
