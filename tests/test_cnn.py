@@ -46,6 +46,16 @@ def test_rotate_azimuth_ignores_absolute_bearing_with_tied_peaks():
         assert np.array_equal(rotate_azimuth(np.roll(az, k, axis=2)), base), k
 
 
+def test_rotate_azimuth_turns_a_half_bin_anchor_exactly():
+    # two adjacent tied bins centre on half a bin: float noise must not move the rounded anchor
+    az = np.zeros((1, CFG.window_s, 180), np.float16)
+    az[0, 0, [40, 41]] = 5
+    az[0, 1:, 70] = 3
+    base = rotate_azimuth(az)
+    for k in range(180):
+        assert np.array_equal(rotate_azimuth(np.roll(az, k, axis=2)), base), k
+
+
 def test_cnn_sees_no_absolute_bearing():
     x = quiet_start_ramps()  # one azimuth peak per second after a quiet start
     m = CnnModel()

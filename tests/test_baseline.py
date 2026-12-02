@@ -79,6 +79,38 @@ def test_one_peaked_second_has_std_but_no_slope():
     assert std == pytest.approx(0.0, abs=1e-3) and np.isnan(slope)
 
 
+def test_steady_bearing_has_zero_spread_at_any_bearing():
+    x = random_windows(n=1)
+    az = np.zeros_like(x.az)
+    az[0, :, 7] = 5
+    i = FEATURE_NAMES.index("az_circ_std_deg")
+    assert all(
+        window_features(replace(x, az=np.roll(az, k, axis=2)))[0, i] == 0.0 for k in range(N_AZ)
+    )
+
+
+def test_slope_reads_a_single_180_step_the_same_at_any_bearing():
+    # np.unwrap keeps the sign of an exact 180 deg step: east/west of north before it
+    x = random_windows(n=1)
+    az = np.zeros_like(x.az)
+    for s in range(CFG.window_s):
+        az[0, s, 10 + s if s < 5 else 99 + s] = 5  # bins 10..14, then 104..118
+    i = FEATURE_NAMES.index("az_slope_deg_s")
+    base = window_features(replace(x, az=az))[0, i]
+    assert all(
+        window_features(replace(x, az=np.roll(az, k, axis=2)))[0, i] == pytest.approx(base, abs=1e-9)
+        for k in range(N_AZ)
+    )
+
+
+def test_cancelling_tied_bins_have_no_peak():
+    az = np.zeros((1, 2, N_AZ), np.float16)
+    az[0, 0, [10, 100]] = 5  # two antipodal tied bins: no direction
+    az[0, 1, 20] = 5
+    for k in range(N_AZ):
+        assert azimuth_peak(np.roll(az, k, axis=2))[1].tolist() == [[False, True]]
+
+
 def _tied_counts(n: int = 40, seed: int = 3) -> np.ndarray:
     """az like the real arrays: small integer counts, so most seconds have tied maxima."""
     return np.random.default_rng(seed).integers(0, 4, (n, CFG.window_s, N_AZ)).astype(np.float16)

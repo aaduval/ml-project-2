@@ -23,6 +23,7 @@ _BANDS: tuple[tuple[str, int, int | None], ...] = (
 _PEAK_CHUNK = 4096  # windows per float64 pass in azimuth_peak (~120 MB), bounds memory
 _DEG_DECIMALS = 6  # bearings and steps are rounded so float noise never flips a +-180 step
 _MIN_R = 1e-6  # resultant length below which tied bins cancel (no peak) / std is capped
+_R_ONE_TOL = 1e-12  # resultant length this close to 1 is a steady bearing (float rounding)
 
 FEATURE_NAMES: tuple[str, ...] = (
     *(f"{name}_{stat}" for name, _, _ in _BANDS for stat in ("mean", "max")),
@@ -102,9 +103,11 @@ def azimuth_peak(az: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def _circular_std_deg(deg: np.ndarray, use: np.ndarray) -> np.ndarray:
     """Circular std per row over the seconds where `use`, sqrt(-2 ln R), in degrees; NaN if none.
 
-    R is floored at _MIN_R so float noise of antipodal seconds cannot drive the log."""
+    R is floored at _MIN_R so float noise of antipodal seconds cannot drive the log, and snapped
+    to 1 within _R_ONE_TOL so a steady bearing reads exactly 0 whatever the bearing."""
     n = use.sum(axis=1)
     r = np.abs((np.exp(1j * np.radians(deg)) * use).sum(axis=1)) / np.maximum(n, 1)
+    r = np.where(r > 1.0 - _R_ONE_TOL, 1.0, r)
     std = np.degrees(np.sqrt(-2.0 * np.log(np.clip(r, _MIN_R, 1.0))))
     return np.where(n > 0, std, np.nan)
 
