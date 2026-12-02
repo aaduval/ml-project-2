@@ -58,19 +58,26 @@ def _circular_err(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def pass_agreement(app: pd.DataFrame, meas: pd.DataFrame, cfg: Config) -> PassAgreement:
-    """How many seconds within calib_km the measured direction matches the aircraft."""
-    return _evaluate(app, meas, cfg)[0]
+    """How many seconds the measured direction matches the aircraft (the audible flag, R43).
+
+    Seconds within calib_km for a pass that comes that close, as before R43; else within the
+    PROP label core. A 5 km window on a close pass lets random directions reach
+    audible_min_seconds by chance (about half the time, against 2-6 % at 3 km).
+    """
+    near = bool(app["slant_km"].min() <= cfg.calib_km)
+    return _evaluate(app, meas, cfg, cfg.calib_km if near else cfg.core_km["PROP"])[0]
 
 
 def _evaluate(
-    app: pd.DataFrame, meas: pd.DataFrame, cfg: Config
+    app: pd.DataFrame, meas: pd.DataFrame, cfg: Config, radius_km: float
 ) -> tuple[PassAgreement, float]:
-    """Agreement plus a soft score: each agreeing second counts 1 - error / tolerance."""
+    """Agreement over the seconds within radius_km, plus a soft score: each agreeing second
+    counts 1 - error / tolerance."""
     meas = meas.sort_values("ts").assign(
         level_med=lambda m: m["level_db"].rolling(LEVEL_WINDOW_S, min_periods=1).median()
     )
     m = app.drop_duplicates("ts_sound").merge(meas, left_on="ts_sound", right_on="ts")
-    m = m[m["slant_km"] <= cfg.calib_km]
+    m = m[m["slant_km"] <= radius_km]
     if m.empty:
         return PassAgreement(0, 0, float("nan"), float("nan")), 0.0
     az_err = _circular_err(m["az_deg"].to_numpy(), m["azimuth_deg"].to_numpy())
@@ -109,9 +116,9 @@ def _grid_score(
     delta: float,
     cfg: Config,
 ) -> float:
-    """Soft agreement over all passes at one delta: larger is better."""
+    """Soft agreement over all passes' seconds within calib_km at one delta: larger is better."""
     return sum(
-        _evaluate(apparent_geometry(trk, station, t, delta), meas, cfg)[1]
+        _evaluate(apparent_geometry(trk, station, t, delta), meas, cfg, cfg.calib_km)[1]
         for (trk, meas), t in zip(pairs, temps, strict=True)
     )
 
@@ -164,12 +171,18 @@ class _PassData:
 PROGRESS_EVERY = 25  # passes between progress log lines
 
 
-def _collect(cfg: Config, station: str, passes: pd.DataFrame, days: set[str]) -> list[_PassData]:
-    sel = passes[
-        (passes["station"] == station)
-        & passes["cls"].isin(FIT_CLASSES)
-        & (passes["min_slant_km"] <= cfg.calib_km)
-    ]
+def _fits_delay(passes: pd.DataFrame, cfg: Config) -> pd.Series:
+    """PROP and JET passes within calib_km: they fit the sound delay."""
+    return passes["cls"].isin(FIT_CLASSES) & (passes["min_slant_km"] <= cfg.calib_km)
+
+
+def _in_prop_core(passes: pd.DataFrame, cfg: Config) -> pd.Series:
+    """PROP passes within the PROP label core: they get the audible flag (R43)."""
+    return (passes["cls"] == "PROP") & (passes["min_slant_km"] <= cfg.core_km["PROP"])
+
+
+def _collect(cfg: Config, station: str, sel: pd.DataFrame, days: set[str]) -> list[_PassData]:
+    """Track, measured direction and temperature of the passes in `sel` on `days` with sound."""
     sel = sel[pd.to_datetime(sel["tmin_ts"], unit="s", utc=True).dt.strftime("%Y-%m-%d").isin(days)]
     if sel.empty:
         return []
@@ -196,13 +209,27 @@ def _collect(cfg: Config, station: str, passes: pd.DataFrame, days: set[str]) ->
     return out
 
 
+def _station_passes(
+    cfg: Config, station: str, passes: pd.DataFrame, days: set[str]
+) -> tuple[list[_PassData], list[_PassData]]:
+    """(delay-fit passes, audibility passes) of one station.
+
+    Fit passes are collected on their own, exactly as before R43, so the delay reproduces;
+    the PROP core passes beyond calib_km are collected apart and only checked for audibility.
+    """
+    mine = passes[passes["station"] == station]
+    fits, core = _fits_delay(mine, cfg), _in_prop_core(mine, cfg)
+    fit = _collect(cfg, station, mine[fits], days)
+    extra = _collect(cfg, station, mine[core & ~fits], days)
+    core_ids = set(mine.loc[core, "pass_id"])
+    return fit, [d for d in fit + extra if d.row["pass_id"] in core_ids]
+
+
 def _inaudible_rows(
     cfg: Config, station: str, data: list[_PassData], delta: float
 ) -> list[tuple[str, str, str, int, int]]:
     rows = []
     for d in data:
-        if d.row["cls"] != "PROP":
-            continue
         trk = apparent_geometry(d.track, cfg.stations[station], d.temp_c, delta)
         if trk.empty or is_audible(pass_agreement(trk, d.meas, cfg), cfg):
             continue
@@ -214,36 +241,42 @@ def _inaudible_rows(
 
 
 def calibrate(cfg: Config) -> dict:
-    """Fit the sound delay per station, flag inaudible PROP passes, write both results."""
+    """Fit the sound delay per station, flag inaudible PROP passes, write both results.
+
+    The delay fits PROP/JET passes and seconds within calib_km; the audible flag covers every
+    PROP pass within the PROP label core, on the seconds pass_agreement picks (R43).
+    """
     passes = pd.read_parquet(passes_path(cfg))
     days = select_days(cfg)
     delta_s: dict[str, float] = {}
     n_passes: dict[str, int] = {}
     fallback: dict[str, bool] = {}
-    collected: dict[str, list[_PassData]] = {}
+    checked: dict[str, list[_PassData]] = {}
     for station, st in cfg.stations.items():
-        data = _collect(cfg, station, passes, {d.isoformat() for d in days[station]})
-        collected[station] = data
-        n_passes[station] = len(data)
-        if not data:
+        fit, checked[station] = _station_passes(
+            cfg, station, passes, {d.isoformat() for d in days[station]}
+        )
+        n_passes[station] = len(fit)
+        if not fit:
             log.warning("%s: no passes with sound; keeping the configured delay", station)
             fallback[station] = True
             continue
         delta_s[station], fallback[station] = _fit_delta_meas(
-            [(d.track, d.meas) for d in data], st, [d.temp_c for d in data], cfg, DELTA_GRID
+            [(d.track, d.meas) for d in fit], st, [d.temp_c for d in fit], cfg, DELTA_GRID
         )
-        log.info("%s: delta %.1f s from %d pass(es)", station, delta_s[station], len(data))
+        log.info("%s: delta %.1f s from %d pass(es)", station, delta_s[station], len(fit))
     result = {"delta_s": delta_s, "n_passes": n_passes, "fallback": fallback}
     path = calibration_path(cfg)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, indent=2))
     delta = load_delta(cfg)
     rows = [
-        r for st, data in collected.items() for r in _inaudible_rows(cfg, st, data, delta[st])
+        r for st, data in checked.items() for r in _inaudible_rows(cfg, st, data, delta[st])
     ]
     inaudible = pd.DataFrame(rows, columns=INAUDIBLE_COLS).astype(
         {"start_ts": "int64", "end_ts": "int64"}
     )
     inaudible.to_parquet(inaudible_path(cfg), index=False)
-    log.info("%d inaudible PROP pass(es) of %d checked", len(inaudible), sum(n_passes.values()))
+    n_checked = sum(len(data) for data in checked.values())
+    log.info("%d inaudible PROP pass(es) of %d checked", len(inaudible), n_checked)
     return result

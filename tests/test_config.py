@@ -154,5 +154,6 @@ def test_every_core_lies_inside_its_outer_radius():
 
 
 def test_acquisition_radii_stay_at_the_downloaded_values():
-    # R43: slots and calibration ran at these radii; other values would ask for new downloads.
+    # R43: slots and the delay fit ran at these radii; other values would ask for new downloads
+    # (slots) or move the fitted delay (calib_km).
     assert (CFG.slot_prop_km, CFG.slot_other_km, CFG.calib_km) == (5.0, 3.0, 3.0)

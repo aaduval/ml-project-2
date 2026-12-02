@@ -236,8 +236,12 @@ R43)*; outer radius per class: PROP 7 km, HELI 5 km, JET 10 km, aircraft
 on the ground 5 km; elevation cut-off 15°; margin 10 s. *(Earlier audit:
 props audible to ~2.6 km, not at ≥ 3.7 km; it set the first 3 km core.
 IAV's 5 km guidance supersedes it as the training radius.)* Slot planning
-and the delay calibration keep the radii they ran with (prop slots 5 km,
-other slots and calibration 3 km), so downloaded sound stays valid.
+and the delay fit keep the radii they ran with (prop slots 5 km, other
+slots and delay fit 3 km), so downloaded sound stays valid. The "audible"
+flag covers every PROP pass within the 5 km core: a pass that comes
+within 3 km is judged on its seconds within 3 km, as before; one that
+stays at 3–5 km on its seconds within 5 km. A longer window on a close
+pass would let random directions reach the required seconds by chance.
 
 UNSURE seconds are excluded from training. Expect many UNSURE seconds at
 ACRAS2 (props on the approach path mixed with jets).

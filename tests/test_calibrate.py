@@ -84,11 +84,18 @@ def _store(cfg, block, station="ACRAS1-8"):
     save_sound(block, path)
 
 
-def _two_pass_setup(cfg):
+_MUTE_AT_4_KM = (3.5, 2000)  # closest approach 4.0 km slant at 30° elevation
+
+
+def _mute_track(closest_km: float = 1.0, alt_above: float = 800):
+    return straight_track(ST1, closest_km, ST1.alt_m + alt_above, 60, NOON + 3600, 400, icao24="bbb222")
+
+
+def _two_pass_setup(cfg, mute_at=(1.0, 800)):
     from acras.flights import build_passes, load_tracks, passes_path
 
     audible = straight_track(ST1, 1.0, ST1.alt_m + 800, 60, NOON, 400, icao24="aaa111")
-    mute = straight_track(ST1, 1.0, ST1.alt_m + 800, 60, NOON + 3600, 400, icao24="bbb222")
+    mute = _mute_track(*mute_at)
     write_tracks(cfg, pd.concat([audible, mute]).assign(callsign="X", type_code="C172"))
     mark_flights_done(cfg, [DAY])
     passes = build_passes(load_tracks(cfg, 0, 2**40), cfg).assign(cls="PROP")
@@ -120,13 +127,43 @@ def test_calibrate_writes_delta_and_inaudible(tmp_cfg):
 _WIDE_CORE = {"PROP": 9.0, "JET": 9.0, "HELI": 9.0}
 
 
-def test_agreement_seconds_follow_calib_km_not_the_label_core():
-    trk = _track(1.0, 800, 60)
+def test_delay_fit_counts_only_seconds_within_calib_km():
+    trk = _track(*_MUTE_AT_4_KM, 60)                             # no second within 3 km
+    blk = block_following(trk, ST1, delta_s=3.0, temp_c=20.0)
+    configured = CFG.delay_offset_s["ACRAS1-8"]
+    assert fit_delta([(trk, blk)], ST1, 20.0, CFG) == configured   # no evidence: fallback
+    assert fit_delta([(trk, blk)], ST1, 20.0, replace(CFG, core_km=_WIDE_CORE)) == configured
+    assert fit_delta([(trk, blk)], ST1, 20.0, replace(CFG, calib_km=5.0)) == 3.0
+
+
+def test_audibility_window_is_the_prop_core_beyond_calib_km_and_calib_km_inside():
+    trk = _track(*_MUTE_AT_4_KM, 60)                             # never within 3 km
     app = apparent_geometry(trk, ST1, 20.0, -2.0)
     meas = measured_direction(block_following(trk, ST1, delta_s=-2.0, temp_c=20.0))
-    agr = pass_agreement(app, meas, CFG)
-    assert pass_agreement(app, meas, replace(CFG, core_km=_WIDE_CORE)) == agr
-    assert pass_agreement(app, meas, replace(CFG, calib_km=5.0)).n_seconds > agr.n_seconds
+    assert is_audible(pass_agreement(app, meas, CFG), CFG)        # its seconds within 5 km
+    narrow = replace(CFG, core_km={**CFG.core_km, "PROP": 3.0})
+    assert pass_agreement(app, meas, narrow).n_seconds == 0
+    near = _track(1.0, 800, 60)                                   # within 3 km: 3 km window kept
+    app, meas = apparent_geometry(near, ST1, 20.0, -2.0), measured_direction(random_block(near))
+    assert pass_agreement(app, meas, replace(CFG, core_km=_WIDE_CORE)) == pass_agreement(app, meas, CFG)
+    assert pass_agreement(app, meas, replace(CFG, calib_km=5.0)).n_seconds > pass_agreement(app, meas, CFG).n_seconds
+
+
+def test_mute_prop_pass_at_4_km_is_flagged_while_the_fit_keeps_3_km(tmp_cfg):
+    from acras.labels import Label, apply_audibility, inaudible_path, label_station_day
+
+    _two_pass_setup(tmp_cfg, mute_at=_MUTE_AT_4_KM)
+    result = calibrate(tmp_cfg)
+    assert result["n_passes"]["ACRAS1-8"] == 1 and result["delta_s"]["ACRAS1-8"] == -2.0
+    inaud = pd.read_parquet(inaudible_path(tmp_cfg))
+    assert list(inaud["icao24"]) == ["bbb222"]
+    trk = interpolate_tracks(_mute_track(*_MUTE_AT_4_KM), 120)
+    labels = label_station_day(ST1, DAY, trk, tmp_cfg.default_temp_c, -2.0, tmp_cfg)
+    assert (labels["label"] == Label.PROP).any()                  # in the 5 km core, above 15°
+    assert not (apply_audibility(labels, inaud, "ACRAS1-8")["label"] == Label.PROP).any()
+    narrow = calibrate(replace(tmp_cfg, calib_km=0.5))             # no fit pass left
+    assert narrow["n_passes"]["ACRAS1-8"] == 0
+    assert list(pd.read_parquet(inaudible_path(tmp_cfg))["icao24"]) == ["bbb222"]
 
 
 def test_calibration_passes_follow_calib_km_not_the_label_core(tmp_cfg):

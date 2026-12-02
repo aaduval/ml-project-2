@@ -50,7 +50,9 @@ class Config:
     # Data-acquisition radii, pinned at the values the sound downloads and calibration used (R43).
     slot_prop_km: float = 5.0  # PROP passes that get a prop slot
     slot_other_km: float = 3.0  # JET/HELI passes that may get an other slot
-    calib_km: float = 3.0  # passes and seconds that fit the sound delay and the audible flag
+    # Passes and seconds that fit the sound delay. The audible flag covers PROP passes within
+    # core_km["PROP"], on their seconds within calib_km if they come that close, else within the core.
+    calib_km: float = 3.0
     elev_cutoff_deg: float = 15.0
     margin_s: int = 10
     pass_gap_s: int = 120
