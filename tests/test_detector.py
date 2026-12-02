@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -23,7 +24,8 @@ from acras.detector import (
     score_sound,
 )
 from acras.download import load_sound
-from acras.models.baseline import BaselineModel
+from acras.models.baseline import BaselineModel, EnergyModel
+from acras.models.cnn import CnnModel
 
 
 @pytest.fixture(autouse=True)
@@ -72,14 +74,33 @@ def test_unknown_station_raises(tmp_path):
         predict(last_record(0), "NOPE", tmp_path / "m")
 
 
-def test_bundle_roundtrip(tmp_path):
-    b = bundle_with(BaselineModel(), fitted=True)
+# CnnModel is imported, not looked up in MODEL_TYPES: bundle_with must resolve "cnn" itself.
+ROUNDTRIP_MODELS = {
+    "baseline": BaselineModel,
+    "energy": EnergyModel,
+    "cnn": lambda: CnnModel(replace(CFG, cnn_max_epochs=1)),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(ROUNDTRIP_MODELS))
+def test_bundle_roundtrip(tmp_path, kind):
+    b = bundle_with(ROUNDTRIP_MODELS[kind](), fitted=True)
     save_bundle(b, tmp_path / "m")
     c = load_bundle(tmp_path / "m")
     blk = synthetic_block(n=300)
-    assert c.threshold == b.threshold and np.allclose(
-        score_sound(c, blk).scores, score_sound(b, blk).scores, equal_nan=True
+    assert b.kind == c.kind == kind and c.threshold == b.threshold
+    assert np.allclose(
+        score_sound(c, blk).scores, score_sound(b, blk).scores, atol=1e-5, equal_nan=True
     )
+
+
+def test_saving_over_a_bundle_leaves_only_its_own_maps(tmp_path):
+    k1, k2 = ("ACRAS1-8", "summer"), ("ACRAS2-8", "winter")
+    maps = {k: NoiseMap(*k, np.zeros((180, 45), dtype=np.float32)) for k in (k1, k2)}
+    save_bundle(bundle_with(MeanModel(), noise_maps=maps), tmp_path / "m")
+    save_bundle(bundle_with(MeanModel(), noise_maps={k1: maps[k1]}), tmp_path / "m")
+    assert list(load_bundle(tmp_path / "m").noise_maps) == [k1]
+    assert [p.name for p in tmp_path.iterdir()] == ["m"]  # no temporary directory left behind
 
 
 def test_score_sound_matches_training_windows(one_slot_study):

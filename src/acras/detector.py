@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import logging
+import shutil
 import subprocess
 from dataclasses import dataclass
 from importlib import metadata
@@ -51,6 +52,8 @@ class _ModelTypes(dict[str, type]):
 
 
 MODEL_TYPES: dict[str, type] = _ModelTypes(baseline=BaselineModel, energy=EnergyModel)
+# Every built-in kind; iterating MODEL_TYPES misses "cnn" until something has looked it up.
+BUILTIN_KINDS: tuple[str, ...] = ("baseline", "energy", "cnn")
 
 
 @dataclass(frozen=True)
@@ -105,15 +108,23 @@ def make_provenance(
 
 
 def save_bundle(b: ModelBundle, path: Path) -> None:
-    """Write `model/`, `noise_maps/{station}_{season}.npz`, then `meta.json` (written last)."""
-    maps_dir = path / _MAPS_DIR
-    maps_dir.mkdir(parents=True, exist_ok=True)
-    b.model.save(path / _MODEL_DIR)
+    """Write `model/`, `noise_maps/{station}_{season}.npz` and `meta.json` (last) into a sibling
+    directory, then replace `path` with it: the saved bundle holds exactly its own files.
+    """
+    tmp = path.with_name(f".{path.name}.saving")
+    if tmp.exists():  # left by a save that died
+        shutil.rmtree(tmp)
+    maps_dir = tmp / _MAPS_DIR
+    maps_dir.mkdir(parents=True)
+    b.model.save(tmp / _MODEL_DIR)
     for (station, season), nm in b.noise_maps.items():
         save_noise_map(nm, maps_dir / f"{station}_{season}.npz")
     meta = {"kind": b.kind, "threshold": b.threshold, "config": b.config,
             "provenance": b.provenance}
-    (path / _META_FILE).write_text(json.dumps(meta, indent=2))
+    (tmp / _META_FILE).write_text(json.dumps(meta, indent=2))
+    if path.exists():
+        shutil.rmtree(path)
+    tmp.rename(path)
     log.info("wrote %s bundle to %s", b.kind, path)
 
 

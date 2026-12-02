@@ -864,13 +864,17 @@ def bundle_with(model, noise_maps=None, config=None, provenance=None, fitted: bo
 
     fitted: fit the model on separable_window_sets() first. The kind is the MODEL_TYPES key of
     the model's class (tests register theirs with monkeypatch.setitem), else the class name.
+    BUILTIN_KINDS are looked up too, so "cnn" resolves whether or not it is registered yet.
     """
-    from acras.detector import MODEL_TYPES, ModelBundle, scoring_config
+    from acras.detector import BUILTIN_KINDS, MODEL_TYPES, ModelBundle, scoring_config
 
     if fitted:
         train, val, _ = separable_window_sets()
         model.fit(train, val)
-    kind = next((k for k, t in MODEL_TYPES.items() if type(model) is t), type(model).__name__)
+    kind = next(
+        (k for k in (*MODEL_TYPES, *BUILTIN_KINDS) if MODEL_TYPES[k] is type(model)),
+        type(model).__name__,
+    )
     return ModelBundle(
         model, kind, dict(noise_maps or {}), 0.5, {**scoring_config(CFG), **(config or {})},
         dict(provenance or {}),
