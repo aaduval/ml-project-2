@@ -147,3 +147,12 @@ def test_output_dirs_default_to_repo_and_follow_out_root(tmp_path):
     assert (cfg.models_dir(), cfg.results_dir(), cfg.report_dir()) == (
         tmp_path / "models", tmp_path / "results", tmp_path / "report",
     )
+
+
+def test_every_core_lies_inside_its_outer_radius():
+    assert CFG.core_km and all(CFG.outer_km[c] >= km for c, km in CFG.core_km.items())
+
+
+def test_acquisition_radii_stay_at_the_downloaded_values():
+    # R43: slots and calibration ran at these radii; other values would ask for new downloads.
+    assert (CFG.slot_prop_km, CFG.slot_other_km, CFG.calib_km) == (5.0, 3.0, 3.0)

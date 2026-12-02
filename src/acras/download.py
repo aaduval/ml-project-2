@@ -108,10 +108,10 @@ def plan_slots(
             prop = today[
                 (today["cls"] == "PROP")
                 & today["airborne"]
-                & (today["min_slant_km"] <= cfg.outer_km["PROP"])
+                & (today["min_slant_km"] <= cfg.slot_prop_km)
             ]
             cand = today[
-                today["cls"].isin(["JET", "HELI"]) & (today["min_slant_km"] <= cfg.core_km)
+                today["cls"].isin(["JET", "HELI"]) & (today["min_slant_km"] <= cfg.slot_other_km)
             ].sort_values("pass_id")
             k = min(cfg.other_slots_per_day, len(cand))
             pick = rng_for(station, day, _KIND_OTHER).choice(len(cand), size=k, replace=False)

@@ -55,7 +55,7 @@ def truth_row(
         "engine": "piston" if cls == "PROP" else "unknown",
         "arr_start": arr[0], "arr_end": arr[1],
         "core_start": core[0] if core else -1, "core_end": core[1] if core else -1,
-        "min_slant_km": 1.0 if near else 4.5, "elev_at_min_deg": 45.0 if near else 10.0,
+        "min_slant_km": 1.0 if near else 7.0, "elev_at_min_deg": 45.0 if near else 10.0,
         "band": band, "core": core is not None,
     }
 
@@ -78,13 +78,13 @@ def scenario(
 ):
     """(events, truth, segs): one event and at most one pass with arrival interval NOON..NOON+59.
 
-    truth_kind: "prop_core", "prop_far" (PROP 3-6 km), "jet" or None (no pass). The event covers
+    truth_kind: "prop_core", "prop_far" (PROP 5-10 km), "jet" or None (no pass). The event covers
     the arrival interval, extended by event_extend_s at its end; with event_shift_s it instead
     starts event_shift_s after the arrival interval ends. Every second of the segment has `sweep`.
     """
     rows = {
         "prop_core": [truth_row("p1", "PROP", _PASS_ARR, core=_PASS_CORE)],
-        "prop_far": [truth_row("p1", "PROP", _PASS_ARR, band="3-6")],
+        "prop_far": [truth_row("p1", "PROP", _PASS_ARR, band="5-10")],
         "jet": [truth_row("p1", "JET", _PASS_ARR)],
         None: [],
     }[truth_kind]
@@ -231,15 +231,23 @@ def test_recall_ignores_mostly_unscorable_passes():
 
 def test_band_recall_only_on_request():
     args = two_core_passes_one_hit_one_fa_over_2h()
-    assert "recall_3_6" not in summarize(*args, CFG) and "recall_3_6" in summarize(*args, CFG, bands=True)
+    assert "recall_3_5" not in summarize(*args, CFG) and "recall_3_5" in summarize(*args, CFG, bands=True)
 
 
 def test_truth_prop_radius_and_engine():
     trk = straight_track(ST1, closest_km=7.0, alt_m=1500, speed_ms=60, t_closest=NOON, duration_s=900)
     t = truth_for(trk, type_code="P28A", cfg=CFG)              # builds passes + 1-s tracks, calls truth_passes
     assert CFG.truth_prop_outer_km == 10.0 and CFG.min_scorable_frac == 0.5
-    assert len(t) == 1 and t["band"].iloc[0] == "6-10" and t["engine"].iloc[0] == "piston" and not t["core"].iloc[0]
+    assert len(t) == 1 and t["band"].iloc[0] == "5-10" and t["engine"].iloc[0] == "piston" and not t["core"].iloc[0]
     assert len(truth_for(trk, type_code="P28A", cfg=replace(CFG, truth_prop_outer_km=5.0))) == 0
+
+
+def test_truth_prop_core_reaches_5_km():
+    elev = np.radians(30.0)  # 4 km slant at closest approach, above the cut-off
+    trk = straight_track(ST1, 4.0 * np.cos(elev), ST1.alt_m + 4000 * np.sin(elev), 60, NOON, 900)
+    t = truth_for(trk, type_code="P28A", cfg=CFG)
+    assert len(t) == 1 and t["band"].iloc[0] == "3-5" and t["core"].iloc[0]
+    assert t["core_start"].iloc[0] < t["core_end"].iloc[0]
 
 
 def test_truth_keeps_only_airborne_prop_jet_heli_passes():
@@ -312,5 +320,5 @@ def test_threshold_for_far_ignores_night_false_alarms():
 
 
 def test_band_edges_match_the_truth_radii():
-    assert BANDS[0][1] == CFG.core_km
-    assert BANDS[-1][1] == CFG.truth_prop_outer_km
+    edges = [edge for _, edge in BANDS]
+    assert CFG.core_km["PROP"] in edges and edges[-1] == CFG.truth_prop_outer_km

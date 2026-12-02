@@ -32,18 +32,25 @@ class Config:
         }
     )
     keep_km: float = 15.0
-    core_km: float = 3.0
+    # Label core per class (R43, IAV: 5 km); other classes never make a core second.
+    core_km: dict[str, float] = field(
+        default_factory=lambda: {"PROP": 5.0, "JET": 5.0, "HELI": 3.0}
+    )
     outer_km: dict[str, float] = field(
         default_factory=lambda: {
-            "PROP": 5.0,
+            "PROP": 7.0,
             "HELI": 5.0,
             "JET": 10.0,
             "OTHER": 10.0,
             "UNKNOWN": 10.0,
         }
     )
-    truth_prop_outer_km: float = 10.0  # PROP arrival radius in evaluation truth (3-6, 6-10 km bands)
+    truth_prop_outer_km: float = 10.0  # PROP arrival radius in evaluation truth (3-5, 5-10 km bands)
     ground_outer_km: float = 5.0
+    # Data-acquisition radii, pinned at the values the sound downloads and calibration used (R43).
+    slot_prop_km: float = 5.0  # PROP passes that get a prop slot
+    slot_other_km: float = 3.0  # JET/HELI passes that may get an other slot
+    calib_km: float = 3.0  # passes and seconds that fit the sound delay and the audible flag
     elev_cutoff_deg: float = 15.0
     margin_s: int = 10
     pass_gap_s: int = 120

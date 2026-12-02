@@ -68,13 +68,20 @@ def test_jet_with_other_class_aircraft_near_is_unsure():
     assert lab(jet, gyro)[NOON + 4] == Label.UNSURE  # e.g. a gyroplane: may be a prop
 
 
-def test_per_class_outer_radius():
-    assert lab(straight_track(ST1, 8.0, 1500, 70, NOON, 300, cls="JET"))[NOON + 25] == Label.UNSURE
-    assert lab(straight_track(ST1, 8.0, 1500, 70, NOON, 300, cls="HELI"))[NOON + 25] == Label.NONE
-
-
-def test_prop_between_core_and_outer_is_unsure():
-    assert lab(straight_track(ST1, 4.0, 1000, 60, NOON, 300))[NOON + 12] == Label.UNSURE
+@pytest.mark.parametrize(
+    ("cls", "km", "label"),
+    [
+        ("PROP", 4.0, Label.PROP), ("PROP", 6.0, Label.UNSURE), ("PROP", 8.0, Label.NONE),
+        ("JET", 4.0, Label.OTHER), ("JET", 6.0, Label.UNSURE), ("JET", 8.0, Label.UNSURE),
+        ("HELI", 2.0, Label.OTHER), ("HELI", 4.0, Label.UNSURE), ("HELI", 6.0, Label.NONE),
+        ("HELI", 8.0, Label.NONE), ("UNKNOWN", 4.0, Label.UNSURE), ("OTHER", 4.0, Label.UNSURE),
+    ],
+)
+def test_per_class_core_and_outer_radius(cls, km, label):
+    """R43 cores: PROP/JET 5 km, HELI 3 km; outer: PROP 7, HELI 5, JET 10 km."""
+    elev = np.radians(30.0)  # above the cut-off at closest approach, which is `km` slant
+    trk = straight_track(ST1, km * np.cos(elev), ST1.alt_m + 1000 * km * np.sin(elev), 60, NOON, 600, cls=cls)
+    assert lab(trk)[NOON + round(km * 1000 / 343)] == label   # second the closest approach is heard
 
 
 def test_low_elevation_prop_is_unsure():

@@ -20,7 +20,7 @@ Engine = Literal["piston", "turboprop", "electric", "unknown"]
 _ENGINES: dict[str, Engine] = {"P": "piston", "T": "turboprop", "E": "electric"}
 _TRUTH_CLASSES = (AircraftClass.PROP, AircraftClass.JET, AircraftClass.HELI)  # R16
 # Distance bands (label, upper edge in km); the labels name their edges, so the edges live here.
-BANDS: tuple[tuple[str, float], ...] = (("0-3", 3.0), ("3-6", 6.0), ("6-10", 10.0))
+BANDS: tuple[tuple[str, float], ...] = (("0-3", 3.0), ("3-5", 5.0), ("5-10", 10.0))
 BAND_KEYS = tuple(label.replace("-", "_") for label, _ in BANDS)
 OUTCOMES = ("hit", "hit_at_range", "wrong_type", "untracked", "false_alarm")
 _DETECTED = ("hit", "hit_at_range")
@@ -92,7 +92,8 @@ def _truth_row(
     arr = t[slant <= (cfg.truth_prop_outer_km if is_prop else cfg.outer_km[p.cls])]
     if arr.size == 0:
         return None
-    core_t = t[(slant <= cfg.core_km) & (elev >= cfg.elev_cutoff_deg)]
+    core_km = cfg.core_km[AircraftClass.PROP]  # only PROP passes are core (headline recall)
+    core_t = t[(slant <= core_km) & (elev >= cfg.elev_cutoff_deg)]
     i = int(np.argmin(slant))
     min_km, elev_min = float(slant[i]), float(elev[i])
     return {
@@ -101,7 +102,7 @@ def _truth_row(
         "core_start": int(core_t.min()) if core_t.size else -1,
         "core_end": int(core_t.max()) if core_t.size else -1,
         "min_slant_km": min_km, "elev_at_min_deg": elev_min, "band": _band(min_km),
-        "core": bool(is_prop and min_km <= cfg.core_km and elev_min >= cfg.elev_cutoff_deg),
+        "core": bool(is_prop and min_km <= core_km and elev_min >= cfg.elev_cutoff_deg),
     }
 
 
@@ -116,8 +117,8 @@ def truth_passes(
     """Evaluation truth per airborne PROP/JET/HELI pass of `station`, in sound time (TRUTH_COLS).
 
     arr_start/arr_end: first/last second within truth_prop_outer_km (PROP) or outer_km[cls];
-    core_start/core_end: first/last second within core_km at elevation >= elev_cutoff_deg (-1 if
-    none). min_slant_km / elev_at_min_deg / band come from the same 1-s apparent geometry.
+    core_start/core_end: first/last second within core_km["PROP"] at elevation >= elev_cutoff_deg
+    (-1 if none). min_slant_km / elev_at_min_deg / band come from the same 1-s apparent geometry.
     """
     own = passes[
         (passes["station"] == station.name)

@@ -144,7 +144,8 @@ def _grid_rows(app: pd.DataFrame, lo: int, n: int, cfg: Config) -> dict[str, np.
     cls = a["cls"].astype(object)
     on_ground = a["on_ground"].to_numpy(dtype=bool)
     slant = a["slant_km"].to_numpy(dtype=float)
-    core = ~on_ground & (slant <= cfg.core_km)
+    core_r = cls.map(cfg.core_km).astype(float).to_numpy()  # NaN for a class without a core
+    core = ~on_ground & (slant <= core_r)
     is_prop = (cls == AircraftClass.PROP).to_numpy()
     prop_core = core & is_prop & (a["elevation_deg"].to_numpy(dtype=float) >= cfg.elev_cutoff_deg)
     other_core = core & cls.isin(_OTHER_CORE).to_numpy()

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -114,6 +115,25 @@ def test_calibrate_writes_delta_and_inaudible(tmp_cfg):
     assert list(inaud["icao24"]) == ["bbb222"]
     row = inaud.iloc[0]
     assert row.start_ts > NOON + 3600 - 200 and row.end_ts < NOON + 3600 + 300  # sound time
+
+
+_WIDE_CORE = {"PROP": 9.0, "JET": 9.0, "HELI": 9.0}
+
+
+def test_agreement_seconds_follow_calib_km_not_the_label_core():
+    trk = _track(1.0, 800, 60)
+    app = apparent_geometry(trk, ST1, 20.0, -2.0)
+    meas = measured_direction(block_following(trk, ST1, delta_s=-2.0, temp_c=20.0))
+    agr = pass_agreement(app, meas, CFG)
+    assert pass_agreement(app, meas, replace(CFG, core_km=_WIDE_CORE)) == agr
+    assert pass_agreement(app, meas, replace(CFG, calib_km=5.0)).n_seconds > agr.n_seconds
+
+
+def test_calibration_passes_follow_calib_km_not_the_label_core(tmp_cfg):
+    _two_pass_setup(tmp_cfg)
+    base = calibrate(tmp_cfg)
+    assert calibrate(replace(tmp_cfg, core_km=_WIDE_CORE)) == base
+    assert calibrate(replace(tmp_cfg, calib_km=0.5))["n_passes"]["ACRAS1-8"] == 0
 
 
 def test_calibrate_cli_requires_passes(tmp_cfg):

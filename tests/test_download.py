@@ -76,10 +76,34 @@ def test_plan_is_deterministic_and_merges():
 
 def test_plan_other_is_capped_and_far_prop_excluded():
     rows = [_pass(i, "JET", NOON + 3000 * i) for i in range(20)]
-    rows.append(_pass(99, "PROP", NOON, slant=CFG.outer_km["PROP"] + 1))
+    rows.append(_pass(99, "PROP", NOON, slant=CFG.slot_prop_km + 1))
     cfg = replace(CFG, none_slots_per_day=0)
     s = plan_slots(pd.DataFrame(rows, columns=COLS), DAYS, cfg, 0)
     assert len(s) <= cfg.other_slots_per_day and {x.kind for x in s} == {"other"}
+
+
+_ONE_KM = {"PROP": 1.0, "JET": 1.0, "HELI": 1.0}
+_NINE_KM = {"PROP": 9.0, "JET": 9.0, "HELI": 9.0}
+
+
+@pytest.mark.parametrize(
+    "radii",
+    [{}, {"core_km": _ONE_KM, "outer_km": {**CFG.outer_km, **_ONE_KM}},
+     {"core_km": _NINE_KM, "outer_km": {**CFG.outer_km, **_NINE_KM}}],
+    ids=["default", "narrow", "wide"],
+)
+def test_plan_slots_ignores_the_label_radii(radii):
+    """R43: slots follow slot_prop_km / slot_other_km, so downloaded sound stays valid."""
+    rows = [
+        _pass(0, "PROP", NOON, slant=CFG.slot_prop_km - 0.1),
+        _pass(1, "PROP", NOON + 7200, slant=CFG.slot_prop_km + 0.1),
+        _pass(2, "JET", NOON + 14400, slant=CFG.slot_other_km - 0.1),
+        _pass(3, "HELI", NOON + 21600, slant=CFG.slot_other_km + 0.1),
+    ]
+    cfg = replace(CFG, none_slots_per_day=0, **radii)
+    s = plan_slots(pd.DataFrame(rows, columns=COLS), DAYS, cfg, 0)
+    lead = CFG.hum_window_s + CFG.slot_pad_s
+    assert [(x.kind, x.start_ts) for x in s] == [("prop", NOON - lead), ("other", NOON + 14400 - lead)]
 
 
 def test_merge_priority_prop_wins():

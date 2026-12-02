@@ -58,7 +58,7 @@ def _circular_err(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def pass_agreement(app: pd.DataFrame, meas: pd.DataFrame, cfg: Config) -> PassAgreement:
-    """How many seconds within core_km the measured direction matches the aircraft."""
+    """How many seconds within calib_km the measured direction matches the aircraft."""
     return _evaluate(app, meas, cfg)[0]
 
 
@@ -70,7 +70,7 @@ def _evaluate(
         level_med=lambda m: m["level_db"].rolling(LEVEL_WINDOW_S, min_periods=1).median()
     )
     m = app.drop_duplicates("ts_sound").merge(meas, left_on="ts_sound", right_on="ts")
-    m = m[m["slant_km"] <= cfg.core_km]
+    m = m[m["slant_km"] <= cfg.calib_km]
     if m.empty:
         return PassAgreement(0, 0, float("nan"), float("nan")), 0.0
     az_err = _circular_err(m["az_deg"].to_numpy(), m["azimuth_deg"].to_numpy())
@@ -168,7 +168,7 @@ def _collect(cfg: Config, station: str, passes: pd.DataFrame, days: set[str]) ->
     sel = passes[
         (passes["station"] == station)
         & passes["cls"].isin(FIT_CLASSES)
-        & (passes["min_slant_km"] <= cfg.core_km)
+        & (passes["min_slant_km"] <= cfg.calib_km)
     ]
     sel = sel[pd.to_datetime(sel["tmin_ts"], unit="s", utc=True).dt.strftime("%Y-%m-%d").isin(days)]
     if sel.empty:
