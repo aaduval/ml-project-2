@@ -188,12 +188,12 @@ def _sweep_provider(cfg: Config) -> Any:
         return None
     from acras.background import day_sweep, load_noise_map, noise_map_path
     from acras.config import season_of
-    from acras.labels import _day_start
+    from acras.labels import day_start
 
     warned: set[tuple[str, str]] = set()
 
     def sweep_for(station: str, day: date) -> Any:
-        season = season_of(_day_start(day))
+        season = season_of(day_start(day))
         path = noise_map_path(cfg, station, season)
         if path.exists():
             return day_sweep(cfg, station, day, load_noise_map(path))

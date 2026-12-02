@@ -3,12 +3,13 @@
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 
 from acras.config import Config, season_of
+from acras.labels import day_start
 from acras.sound import SoundBlock, slice_time
 
 log = logging.getLogger(__name__)
@@ -113,10 +114,6 @@ def build_noise_map(
     return map_from_counts(counts, station, season)
 
 
-def _day_start(day: date) -> int:
-    return int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
-
-
 def day_none_counts(cfg: Config, station: str, day: date) -> np.ndarray | None:
     """Direction-peak counts (`peak_counts`) over the NONE seconds of one station-day.
 
@@ -127,7 +124,7 @@ def day_none_counts(cfg: Config, station: str, day: date) -> np.ndarray | None:
 
     if not labels_path(cfg, station, day).exists():
         return None
-    start = _day_start(day)
+    start = day_start(day)
     block = load_sound(cfg, station, start, start + DAY_S)
     if not len(block.t):
         return None
@@ -154,7 +151,7 @@ def none_counts_by_season(
                 cache[(st, day)] = day_none_counts(cfg, st, day)
             c = cache[(st, day)]
             if c is not None:
-                key = (st, season_of(_day_start(day)))
+                key = (st, season_of(day_start(day)))
                 counts[key] = counts.get(key, 0) + c
     return counts
 
@@ -240,7 +237,7 @@ def day_sweep(cfg: Config, station: str, day: date, nm: NoiseMap) -> np.ndarray:
     """bool[86400] sweep mask of a station-day on the day's second grid, dilated by margin_s."""
     from acras.download import load_sound
 
-    start = _day_start(day)
+    start = day_start(day)
     block = slice_time(load_sound(cfg, station, start, start + DAY_S), start, start + DAY_S)
     grid = np.zeros(DAY_S, dtype=bool)
     if len(block.t):

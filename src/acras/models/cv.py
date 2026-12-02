@@ -24,11 +24,11 @@ from acras.config import Config, season_of
 from acras.dataset import (
     WindowArrays,
     WindowSet,
-    _day_of,
-    _slot_days,
+    day_of,
     fill_noise_density,
     fold_split,
     load_windows,
+    slot_days,
     week_groups,
 )
 from acras.detector import (
@@ -56,10 +56,8 @@ from acras.evaluate import (
     threshold_for_far,
     truth_passes,
 )
-from acras.flights import load_tracks, passes_path
-from acras.geometry import interpolate_tracks
-from acras.labels import DAY_S, TRACK_LEAD_S, _day_start, load_delta
-from acras.meteo import load_meteo, temperature_at
+from acras.flights import passes_path
+from acras.labels import DAY_S, TRACK_LEAD_S, day_start, load_day_inputs, load_delta
 from acras.models import WindowModel
 from acras.quality import select_days
 
@@ -115,7 +113,7 @@ def val_day_slots(groups: Iterable[int], cfg: Config) -> list[SoundSlot]:
     days = [d for d in map(date.fromisoformat, cfg.val_days) if _group_of(d, cfg) in wanted]
     selected = {st: set(ds) for st, ds in select_days(cfg).items()}
     return [s for s in plan_eval_slots(days, cfg, kind="val")
-            if _day_of(s.start_ts) in selected.get(s.station, set())]
+            if day_of(s.start_ts) in selected.get(s.station, set())]
 
 
 def _test_slots(study: _Study, group: int, side: Filter) -> list[SoundSlot]:
@@ -129,7 +127,7 @@ def _test_slots(study: _Study, group: int, side: Filter) -> list[SoundSlot]:
         s for s in study.slots
         if s.kind in _SLOT_KINDS and side.keeps(s.station, s.start_ts)
         and all(d in selected.get(s.station, set()) and _group_of(d, study.cfg) == group
-                for d in _slot_days(s))
+                for d in slot_days(s))
     ]
 
 
@@ -143,7 +141,7 @@ def score_slots(b: ModelBundle, slots: list[SoundSlot], cfg: Config) -> list[Sco
     """
     todo = [s for s in slots if s.kind != "eval"]
     read = [dataclasses.replace(s, start_ts=s.start_ts - cfg.hum_window_s) for s in todo]
-    assert_not_eval([d for s in read for d in _slot_days(s)], cfg)
+    assert_not_eval([d for s in read for d in slot_days(s)], cfg)
     return [seg for s in todo if (seg := _score_slot(b, s, cfg)) is not None]
 
 
@@ -166,15 +164,13 @@ def truth_for_day(
     """`truth_passes` of each station on one UTC day, built as `acras label` builds labels:
     1-s tracks from TRACK_LEAD_S before the day, the day's noon temperature, the calibrated delay.
     """
-    start = _day_start(day)
+    start = day_start(day)
     lo, hi = start - TRACK_LEAD_S, start + DAY_S
     near = passes[(passes["end_ts"] >= lo) & (passes["start_ts"] < hi)]
-    tracks = interpolate_tracks(load_tracks(cfg, lo, hi), cfg.pass_gap_s)
-    meteo = load_meteo(cfg, start, hi)
+    tracks, env = load_day_inputs(cfg, day, stations, delta)
     return _concat_truth([
-        truth_passes(near, tracks, cfg.stations[st],
-                     temperature_at(meteo, st, start + DAY_S // 2, cfg), delta[st], cfg)
-        for st in stations
+        truth_passes(near, tracks, cfg.stations[st], temp_c, delta_s, cfg)
+        for st, (temp_c, delta_s) in env.items()
     ])
 
 
@@ -187,7 +183,7 @@ def _truth(study: _Study, slots: list[SoundSlot]) -> pd.DataFrame:
     """Truth of every station-day the slots touch."""
     by_day: dict[date, set[str]] = {}
     for s in slots:
-        for d in _slot_days(s):
+        for d in slot_days(s):
             by_day.setdefault(d, set()).add(s.station)
     truth = _concat_truth([
         truth_for_day(study.cfg, d, sorted(st), study.passes, study.delta)
@@ -214,7 +210,7 @@ def _fold_maps(
     sides = list(sides)
     days = {
         st: [d for d in sorted(ds) if _group_of(d, study.cfg) in groups
-             and any(f.keeps(st, _day_start(d)) for f in sides)]
+             and any(f.keeps(st, day_start(d)) for f in sides)]
         for st, ds in study.selected.items()
     }
     counts = none_counts_by_season(study.cfg, days, study.counts)

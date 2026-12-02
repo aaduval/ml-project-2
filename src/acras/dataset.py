@@ -57,7 +57,7 @@ class WindowSet:
     group: np.ndarray  # int8 [n]
 
 
-def _day_of(ts: int) -> date:
+def day_of(ts: int) -> date:
     return datetime.fromtimestamp(int(ts), UTC).date()
 
 
@@ -245,8 +245,8 @@ def _week_path(cfg: Config, station: str, week: str) -> Path:
     return windows_dir(cfg) / station / f"{week}.npz"
 
 
-def _slot_days(slot: SoundSlot) -> list[date]:
-    first, last = _day_of(slot.start_ts), _day_of(slot.end_ts - 1)
+def slot_days(slot: SoundSlot) -> list[date]:
+    first, last = day_of(slot.start_ts), day_of(slot.end_ts - 1)
     return [first + timedelta(days=i) for i in range((last - first).days + 1)]
 
 
@@ -365,7 +365,7 @@ def build_dataset(cfg: Config) -> None:
         mine = [s for s in slots if s.station == station]
         by_day: dict[date, list[SoundSlot]] = {}
         for s in mine:
-            for d in _slot_days(s):
+            for d in slot_days(s):
                 by_day.setdefault(d, []).append(s)
         weeks: dict[str, dict[date, list[SoundSlot]]] = {}
         for day in sorted(by_day):

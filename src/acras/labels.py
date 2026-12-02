@@ -39,7 +39,7 @@ class Label(IntEnum):
     UNSURE = 3
 
 
-def _day_start(day: date) -> int:
+def day_start(day: date) -> int:
     return int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
 
 
@@ -206,7 +206,7 @@ def label_station_day(
     """
     if sweep is not None and np.shape(sweep) != (DAY_S,):
         raise ValueError(f"sweep must have {DAY_S} entries (one per second), got {np.shape(sweep)}")
-    start, pad = _day_start(day), cfg.margin_s
+    start, pad = day_start(day), cfg.margin_s
     lo, n = start - pad, DAY_S + 2 * pad  # pad so margins see the neighbouring days' seconds
     r = _grid_rows(apparent_geometry(tracks_1s, station, temp_c, delta_s), lo, n, cfg)
     label = _apply_margins(_base_labels(r, n), cfg.margin_s)[pad: pad + DAY_S]
@@ -266,6 +266,18 @@ def load_labels(cfg: Config, station: str, day: date) -> pd.DataFrame:
     return pd.read_parquet(path)
 
 
+def load_day_inputs(
+    cfg: Config, day: date, stations: Iterable[str], delta: Mapping[str, float]
+) -> tuple[pd.DataFrame, dict[str, tuple[float, float]]]:
+    """What labels and evaluation truth both need for one UTC day: 1-s tracks from TRACK_LEAD_S
+    before it, and per station (the day's noon temperature in C, the calibrated delay in s)."""
+    start = day_start(day)
+    tracks = interpolate_tracks(load_tracks(cfg, start - TRACK_LEAD_S, start + DAY_S), cfg.pass_gap_s)
+    meteo = load_meteo(cfg, start, start + DAY_S)
+    env = {st: (temperature_at(meteo, st, start + DAY_S // 2, cfg), delta[st]) for st in stations}
+    return tracks, env
+
+
 def _label_day(
     cfg: Config,
     day: date,
@@ -275,14 +287,11 @@ def _label_day(
     delta: Mapping[str, float],
     sweep_for: SweepProvider | None = None,
 ) -> None:
-    start = _day_start(day)
-    tracks = interpolate_tracks(load_tracks(cfg, start - TRACK_LEAD_S, start + DAY_S), cfg.pass_gap_s)
-    meteo = load_meteo(cfg, start, start + DAY_S)
-    for st in stations:
-        temp_c = temperature_at(meteo, st, start + DAY_S // 2, cfg)
+    tracks, env = load_day_inputs(cfg, day, stations, delta)
+    for st, (temp_c, delta_s) in env.items():
         trk = classes_from_passes(tracks, passes, st)
         sweep = sweep_for(st, day) if sweep_for else None
-        labels = label_station_day(cfg.stations[st], day, trk, temp_c, delta[st], cfg, sweep)
+        labels = label_station_day(cfg.stations[st], day, trk, temp_c, delta_s, cfg, sweep)
         if inaudible is not None:
             labels = apply_audibility(labels, inaudible, station=st)
         save_labels(cfg, st, day, labels)
