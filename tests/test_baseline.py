@@ -198,3 +198,16 @@ def test_fit_survives_an_all_nan_feature_column():
     m = BaselineModel()
     m.fit(tr, va)
     assert np.isfinite(m.predict_proba(te.x)).all()
+
+
+def test_fit_does_not_write_into_the_feature_matrices(monkeypatch):
+    tr, va, _ = separable_window_sets()
+    tr, va = (replace(s, x=replace(s.x, az=np.zeros_like(s.x.az))) for s in (tr, va))
+
+    def read_only_features(x):
+        out = window_features(x)
+        out.setflags(write=False)
+        return out
+
+    monkeypatch.setattr("acras.models.baseline.window_features", read_only_features)
+    BaselineModel().fit(tr, va)

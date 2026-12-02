@@ -37,7 +37,7 @@ class BaselineModel:
         # An azimuth feature is NaN without an azimuth peak (R36); sklearn crashes on a column
         # that is NaN in every training window. predict_proba keeps its NaNs.
         dead = np.isnan(X).all(axis=0)
-        X[:, dead], X_val[:, dead] = 0.0, 0.0
+        X, X_val = np.where(dead, 0.0, X), np.where(dead, 0.0, X_val)
         self._clf.fit(
             X, train.y, X_val=X_val, y_val=val.y,
             sample_weight_val=compute_sample_weight(self._clf.class_weight, val.y),

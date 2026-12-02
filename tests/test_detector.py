@@ -1,7 +1,9 @@
 import json
 import logging
+import shutil
 import subprocess
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -165,10 +167,49 @@ def test_bundle_keeps_noise_maps_and_sweep_uses_them(tmp_path):
     assert not score_sound(c, blk).sweep.any()  # on the noise map: not an off-map source
 
 
+def test_saving_over_a_bundle_stores_the_new_one(tmp_path):
+    save_bundle(replace(bundle_with(MeanModel()), threshold=0.25), tmp_path / "m")
+    save_bundle(replace(bundle_with(MeanModel()), threshold=0.75), tmp_path / "m")
+    assert load_bundle(tmp_path / "m").threshold == 0.75
+
+
+def test_a_failed_replace_puts_the_old_bundle_back(tmp_path, monkeypatch):
+    path = tmp_path / "m"
+    save_bundle(replace(bundle_with(MeanModel()), threshold=0.25), path)
+    real_rename = Path.rename
+
+    def fail_into_place(self: Path, target: Path) -> Path:
+        if self.name.endswith(".saving"):
+            raise OSError("disk went away")
+        return real_rename(self, target)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "rename", fail_into_place)
+        with pytest.raises(OSError, match="disk went away"):
+            save_bundle(replace(bundle_with(MeanModel()), threshold=0.75), path)
+    assert load_bundle(path).threshold == 0.25
+    assert not (tmp_path / ".m.old").exists()
+
+
+def test_a_failed_cleanup_of_the_old_bundle_is_logged(tmp_path, monkeypatch, caplog):
+    save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    real_rmtree = shutil.rmtree
+
+    def fail_on_old(p, *a, **kw):
+        if str(p).endswith(".old"):
+            raise OSError("busy")
+        return real_rmtree(p, *a, **kw)
+
+    monkeypatch.setattr("acras.detector.shutil.rmtree", fail_on_old)
+    with caplog.at_level(logging.WARNING):
+        save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    assert ".m.old" in caplog.text and load_bundle(tmp_path / "m").kind
+
+
 def test_saving_over_a_non_bundle_raises_and_keeps_it(tmp_path):
     (tmp_path / "m").mkdir()
     (tmp_path / "m" / "precious.txt").write_text("keep")
-    with pytest.raises(ValueError, match="m"):
+    with pytest.raises(ValueError, match="not a model bundle"):
         save_bundle(bundle_with(MeanModel()), tmp_path / "m")
     assert (tmp_path / "m" / "precious.txt").read_text() == "keep"
 

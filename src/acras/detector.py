@@ -139,11 +139,24 @@ def save_bundle(b: ModelBundle, path: Path) -> None:
     old = path.with_name(f".{path.name}.old")
     if old.exists():  # left by a save that died
         shutil.rmtree(old)
-    if path.exists():
+    had_old = path.exists()
+    if had_old:
         path.rename(old)
-    tmp.rename(path)
-    shutil.rmtree(old, ignore_errors=True)
+    try:
+        tmp.rename(path)
+    except OSError:
+        if had_old:
+            old.rename(path)  # never leave `path` missing
+        raise
+    _remove_old(old)
     log.info("wrote %s bundle to %s", b.kind, path)
+
+
+def _remove_old(old: Path) -> None:
+    try:
+        shutil.rmtree(old)
+    except OSError as exc:
+        log.warning("could not remove the replaced bundle %s: %s", old, exc)
 
 
 def _check_config(config: dict[str, Any]) -> None:
