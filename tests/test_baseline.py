@@ -36,6 +36,39 @@ def test_azimuth_slope_feature():
     )
 
 
+AZ_FEATURES = ("az_circ_std_deg", "az_slope_deg_s")
+
+
+def _ramp_with_quiet_start(quiet_s: int, start_bin: int = 40):
+    """One 2 deg/s azimuth ramp from start_bin whose first quiet_s seconds carry no peak."""
+    x = windows_with_az_ramp(n=1, deg_s=2.0)
+    az = np.roll(x.az, start_bin, axis=2)
+    az[:, :quiet_s, :] = 0
+    return replace(x, az=az)
+
+
+@pytest.mark.parametrize("quiet_s", [0, 3])
+def test_azimuth_features_ignore_absolute_bearing(quiet_s):
+    # spec 6.7: no absolute bearing in the model; a quiet second must not read as north
+    cols = [FEATURE_NAMES.index(f) for f in AZ_FEATURES]
+    x = _ramp_with_quiet_start(quiet_s)
+    base = window_features(x)[0, cols]
+    for k in (37, 90, 170):
+        rolled = window_features(replace(x, az=np.roll(x.az, k, axis=2)))[0, cols]
+        assert rolled == pytest.approx(base, abs=1e-3)
+
+
+def test_azimuth_slope_skips_quiet_seconds():
+    i = FEATURE_NAMES.index("az_slope_deg_s")
+    assert window_features(_ramp_with_quiet_start(quiet_s=3))[0, i] == pytest.approx(2.0, abs=0.3)
+
+
+def test_azimuth_features_are_nan_without_any_peak():
+    x = random_windows(n=1)
+    cols = [FEATURE_NAMES.index(f) for f in AZ_FEATURES]
+    assert np.isnan(window_features(replace(x, az=np.zeros_like(x.az)))[0, cols]).all()
+
+
 def test_baseline_learns_separable_data():
     tr, va, te = separable_window_sets()  # PROP windows carry a tone, NONE do not
     m = BaselineModel()

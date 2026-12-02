@@ -42,6 +42,11 @@ def window_features(x: WindowArrays) -> np.ndarray:
     LF max minus LF median), spectral flux (mean |second-to-second change| over all columns),
     elevation and azimuth of the direction peak (argmax bin in degrees), azimuth slope from a
     linear fit to the unwrapped azimuth, mean azimuth peak strength, mean noise density `x.nd`.
+
+    The azimuth statistics use only seconds that have an azimuth peak: a quiet second's argmax
+    is bin 0 (north), which would put absolute bearing into the model (spec 6.7). A window
+    with no such second gives NaN circular std, and fewer than two give NaN slope (the
+    gradient-boosting baseline handles NaN natively).
     """
     # ponytail: whole-set float32 copy of spec (2x the float16 input); chunk over windows if
     # memory bites.
@@ -53,26 +58,43 @@ def window_features(x: WindowArrays) -> np.ndarray:
         cols += [level.mean(axis=1), level.max(axis=1)]
     el_deg = x.el.argmax(axis=2) * DEG_PER_BIN
     az_deg = x.az.argmax(axis=2) * DEG_PER_BIN
+    peaked = x.az.max(axis=2) > 0
     cols += [
         (lf.max(axis=2) - np.median(lf, axis=2)).mean(axis=1),
         np.abs(np.diff(spec, axis=1)).mean(axis=(1, 2)),
         el_deg.mean(axis=1),
         el_deg.std(axis=1),
-        _circular_std_deg(az_deg),
-        np.abs(_slope(np.unwrap(az_deg, period=360.0, axis=1))),
+        _circular_std_deg(az_deg, peaked),
+        np.abs(_slope(np.unwrap(_hold_last_peak(az_deg, peaked), period=360.0, axis=1), peaked)),
         x.az.max(axis=2).astype(np.float32).mean(axis=1),
         x.nd.mean(axis=1),
     ]
     return np.column_stack(cols).astype(np.float32)
 
 
-def _circular_std_deg(deg: np.ndarray) -> np.ndarray:
-    """Circular standard deviation per row, sqrt(-2 ln R), in degrees."""
-    r = np.abs(np.exp(1j * np.radians(deg)).mean(axis=1))
-    return np.degrees(np.sqrt(-2.0 * np.log(np.clip(r, np.finfo(np.float64).tiny, 1.0))))
+def _circular_std_deg(deg: np.ndarray, use: np.ndarray) -> np.ndarray:
+    """Circular std per row over the seconds where `use`, sqrt(-2 ln R), in degrees; NaN if none."""
+    n = use.sum(axis=1)
+    r = np.abs((np.exp(1j * np.radians(deg)) * use).sum(axis=1)) / np.maximum(n, 1)
+    std = np.degrees(np.sqrt(-2.0 * np.log(np.clip(r, np.finfo(np.float64).tiny, 1.0))))
+    return np.where(n > 0, std, np.nan)
 
 
-def _slope(y: np.ndarray) -> np.ndarray:
-    """Least-squares slope of each row of y [n, W] per second (t is centred, y need not be)."""
-    t = np.arange(y.shape[1]) - (y.shape[1] - 1) / 2
-    return y @ t / (t @ t)
+def _hold_last_peak(deg: np.ndarray, use: np.ndarray) -> np.ndarray:
+    """deg with each unused second set to the last used one (the first used one before it), so
+    np.unwrap sees no jump into or out of a quiet second."""
+    idx = np.maximum.accumulate(np.where(use, np.arange(deg.shape[1]), -1), axis=1)
+    idx = np.where(idx < 0, use.argmax(axis=1)[:, None], idx)
+    return np.take_along_axis(deg, idx, axis=1)
+
+
+def _slope(y: np.ndarray, use: np.ndarray) -> np.ndarray:
+    """Least-squares slope per row of y [n, W] per second over the seconds where `use`; NaN with
+    fewer than two."""
+    t = np.arange(y.shape[1], dtype=np.float64)
+    w = use.astype(np.float64)
+    n = w.sum(axis=1)
+    dt = (t - (w * t).sum(axis=1)[:, None] / np.maximum(n, 1)[:, None]) * w
+    num = (dt * y).sum(axis=1)
+    den = (dt * dt).sum(axis=1)
+    return np.where(n >= 2, num / np.where(den > 0, den, 1.0), np.nan)
