@@ -42,6 +42,7 @@ class Config:
             "UNKNOWN": 10.0,
         }
     )
+    truth_prop_outer_km: float = 10.0  # PROP arrival radius in evaluation truth (3-6, 6-10 km bands)
     ground_outer_km: float = 5.0
     elev_cutoff_deg: float = 15.0
     margin_s: int = 10
@@ -69,6 +70,10 @@ class Config:
     event_merge_s: int = 5
     event_min_s: int = 3
     match_tol_s: int = 10
+    min_scorable_frac: float = 0.5  # share of a pass's seconds that must be scorable for recall
+    day_hours_utc: tuple[int, int] = (6, 22)  # daytime = [06:00, 22:00) UTC (spec 6.8)
+    n_thresholds: int = 200
+    threshold_q: tuple[float, float] = (0.5, 0.9999)  # score quantiles spanned by the candidates
     audible_az_tol_deg: float = 10.0
     audible_el_tol_deg: float = 15.0
     overhead_elev_deg: float = 60.0

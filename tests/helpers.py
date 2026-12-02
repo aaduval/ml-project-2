@@ -667,3 +667,160 @@ def spy(monkeypatch: pytest.MonkeyPatch, dotted_path: str) -> list[Call]:
 
     monkeypatch.setattr(dotted_path, wrapper)
     return calls
+
+
+# --- evaluation (Task 15) ---------------------------------------------------------------------
+
+EVAL_STATION = "ACRAS1-8"
+
+
+def segment_from(scores, start_ts: int = NOON, station: str = EVAL_STATION, sweep=False):
+    """ScoredSegment of consecutive seconds from start_ts; sweep is one bool or one per second."""
+    from acras.evaluate import ScoredSegment
+
+    s = np.asarray(scores, dtype=np.float32)
+    t = start_ts + np.arange(s.size, dtype=np.int64)
+    return ScoredSegment(station, t, s, np.broadcast_to(np.asarray(sweep, dtype=bool), s.shape).copy())
+
+
+def truth_row(
+    pass_id: str,
+    cls: str,
+    arr: tuple[int, int],
+    core: tuple[int, int] | None = None,
+    band: str = "0-3",
+    station: str = EVAL_STATION,
+) -> dict:
+    """One truth_passes row; `core` given = a core PROP pass with that core interval."""
+    near = band == "0-3"
+    return {
+        "pass_id": pass_id, "station": station, "cls": cls,
+        "engine": "piston" if cls == "PROP" else "unknown",
+        "arr_start": arr[0], "arr_end": arr[1],
+        "core_start": core[0] if core else -1, "core_end": core[1] if core else -1,
+        "min_slant_km": 1.0 if near else 4.5, "elev_at_min_deg": 45.0 if near else 10.0,
+        "band": band, "core": core is not None,
+    }
+
+
+def truth_frame(rows: list[dict]) -> pd.DataFrame:
+    from acras.evaluate import TRUTH_COLS
+
+    return pd.DataFrame(rows, columns=TRUTH_COLS)
+
+
+def matched_frame(rows: list[tuple]) -> pd.DataFrame:
+    """match_events-shaped frame from (start_ts, end_ts, outcome, pass_id) tuples at EVAL_STATION."""
+    from acras.evaluate import MATCH_COLS
+
+    return pd.DataFrame([(EVAL_STATION, *r) for r in rows], columns=MATCH_COLS)
+
+
+_PASS_ARR = (NOON, NOON + 59)
+_PASS_CORE = (NOON + 20, NOON + 39)
+
+
+def scenario(
+    truth_kind: str | None, sweep: bool, event_shift_s: int | None = None, event_extend_s: int = 0
+):
+    """(events, truth, segs): one event and at most one pass with arrival interval NOON..NOON+59.
+
+    truth_kind: "prop_core", "prop_far" (PROP 3-6 km), "jet" or None (no pass). The event covers
+    the arrival interval, extended by event_extend_s at its end; with event_shift_s it instead
+    starts event_shift_s after the arrival interval ends. Every second of the segment has `sweep`.
+    """
+    from acras.evaluate import Event
+
+    rows = {
+        "prop_core": [truth_row("p1", "PROP", _PASS_ARR, core=_PASS_CORE)],
+        "prop_far": [truth_row("p1", "PROP", _PASS_ARR, band="3-6")],
+        "jet": [truth_row("p1", "JET", _PASS_ARR)],
+        None: [],
+    }[truth_kind]
+    start, end = _PASS_ARR[0], _PASS_ARR[1] + event_extend_s
+    if event_shift_s is not None:
+        start, end = _PASS_ARR[1] + event_shift_s, _PASS_ARR[1] + event_shift_s + 59
+    seg = segment_from(np.full(1200, 0.9), start_ts=NOON - 300, sweep=sweep)
+    return [Event(EVAL_STATION, start, end, 0.9)], truth_frame(rows), [seg]
+
+
+def constant_segment_with_passes(score: float, hours: int, core_props: int, jets: int):
+    """(seg, truth): a constant-score segment from NOON with evenly spaced, non-overlapping passes."""
+    n = hours * 3600
+    k = core_props + jets
+    spacing = n // (k + 1)
+    rows = []
+    for i in range(k):
+        mid = NOON + (i + 1) * spacing
+        arr = (mid - 60, mid + 60)
+        if i < core_props:
+            rows.append(truth_row(f"p{i}", "PROP", arr, core=(mid - 20, mid + 20)))
+        else:
+            rows.append(truth_row(f"j{i}", "JET", arr))
+    return segment_from(np.full(n, score)), truth_frame(rows)
+
+
+def two_core_passes_one_hit_one_fa_over_2h():
+    """(matched, truth, segs): 2 h of finite scores, 2 core PROP passes (one hit), 1 false alarm."""
+    a, b = NOON + 600, NOON + 3600
+    truth = truth_frame([
+        truth_row("pA", "PROP", (a, a + 119), core=(a + 40, a + 79)),
+        truth_row("pB", "PROP", (b, b + 119), core=(b + 40, b + 79)),
+    ])
+    matched = matched_frame(
+        [(a + 40, a + 79, "hit", "pA"), (NOON + 5400, NOON + 5459, "false_alarm", None)]
+    )
+    return matched, truth, [segment_from(np.full(7200, 0.1))]
+
+
+def core_pass_with_nan_scores(frac_nan: float):
+    """(matched, truth, segs): one undetected core PROP pass whose first frac_nan core seconds are NaN."""
+    core = (NOON + 640, NOON + 679)
+    scores = np.full(3600, 0.1)
+    n_nan = round(frac_nan * (core[1] - core[0] + 1))
+    scores[core[0] - NOON : core[0] - NOON + n_nan] = np.nan
+    truth = truth_frame([truth_row("p1", "PROP", (NOON + 600, NOON + 719), core=core)])
+    return matched_frame([]), truth, [segment_from(scores)]
+
+
+def truth_for(track: pd.DataFrame, type_code: str, cfg) -> pd.DataFrame:
+    """truth_passes at ACRAS1-8 for one straight track: passes and 1-s tracks built from it."""
+    from acras.evaluate import truth_passes
+    from acras.flights import build_passes
+    from acras.geometry import interpolate_tracks
+
+    trk = track.assign(type_code=type_code, callsign="TEST1")
+    return truth_passes(
+        build_passes(trk, cfg), interpolate_tracks(trk, cfg.pass_gap_s), cfg.stations[EVAL_STATION],
+        cfg.default_temp_c, cfg.delay_offset_s[EVAL_STATION], cfg,
+    )
+
+
+_SPIKE_S = 5
+
+
+def _f32_at_most(h: float) -> np.float32:
+    """The float32 nearest h from below, so a threshold equal to a spike never exceeds h itself."""
+    x = np.float32(h)
+    return x if float(x) <= h else np.nextafter(x, np.float32(0))
+
+
+def _noise_hour(seed: int) -> np.ndarray:
+    return np.random.default_rng(seed).uniform(0.0, 0.3, 3600).astype(np.float32)
+
+
+def one_hour_noise_with_spikes(heights: list[float], start_ts: int = NOON, seed: int = 0):
+    """([seg], empty truth): an hour of low noise with isolated 5-s false spikes every 10 min."""
+    scores = _noise_hour(seed)
+    for i, h in enumerate(heights):
+        scores[600 * (i + 1) : 600 * (i + 1) + _SPIKE_S] = _f32_at_most(h)
+    return [segment_from(scores, start_ts=start_ts)], truth_frame([])
+
+
+def spikes_on_plateau(plateau: float, heights: list[float], start_ts: int = NOON, seed: int = 0):
+    """([seg], empty truth): an hour of low noise with a 20-min plateau carrying 5-s false spikes."""
+    scores = _noise_hour(seed)
+    scores[600:1800] = _f32_at_most(plateau)
+    for i, h in enumerate(heights):
+        scores[600 + 300 * (i + 1) : 600 + 300 * (i + 1) + _SPIKE_S] = _f32_at_most(h)
+    return [segment_from(scores, start_ts=start_ts)], truth_frame([])
