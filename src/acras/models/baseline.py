@@ -7,6 +7,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.utils.class_weight import compute_sample_weight
 
 from acras.config import CFG
 from acras.dataset import WindowArrays, WindowSet
@@ -28,9 +29,13 @@ class BaselineModel:
         )
 
     def fit(self, train: WindowSet, val: WindowSet) -> None:
-        """Early stopping scores the `val` windows, never a random split of the training ones."""
+        """Early stopping scores the `val` windows, never a random split of the training ones.
+
+        The val loss gets the classifier's class weights, as the training loss does.
+        """
         self._clf.fit(
-            window_features(train.x), train.y, X_val=window_features(val.x), y_val=val.y
+            window_features(train.x), train.y, X_val=window_features(val.x), y_val=val.y,
+            sample_weight_val=compute_sample_weight(self._clf.class_weight, val.y),
         )
         log.info(
             "baseline: %d boosting iterations on %d windows (early stopping on %d val windows)",
@@ -38,6 +43,8 @@ class BaselineModel:
         )
 
     def predict_proba(self, x: WindowArrays) -> np.ndarray:
+        if len(x) == 0:
+            return np.zeros(0, dtype=np.float64)  # sklearn refuses zero rows
         return self._clf.predict_proba(window_features(x))[:, 1]
 
     def save(self, path: Path) -> None:

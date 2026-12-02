@@ -112,11 +112,18 @@ class CnnModel:
                 stale += 1
                 if stale >= cfg.cnn_patience:
                     break
+        if best_state is None:
+            raise ValueError(
+                f"CNN fit kept no epoch: none of cnn_max_epochs={cfg.cnn_max_epochs} gave a "
+                "finite validation AP"
+            )
         self._net.load_state_dict(best_state)
         log.info("cnn: kept the epoch with val AP %.4f (%d train windows)", best_ap, len(y))
 
     @torch.no_grad()
     def predict_proba(self, x: WindowArrays) -> np.ndarray:
+        if len(x) == 0:
+            return np.zeros(0, dtype=np.float32)  # torch.cat refuses an empty list
         self._net.eval()
         step = self._cfg.cnn_batch
         batches = (slice(lo, lo + step) for lo in range(0, len(x), step))

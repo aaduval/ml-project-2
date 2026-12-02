@@ -11,6 +11,7 @@ from helpers import (
     windows_with_tone,
 )
 from sklearn.metrics import roc_auc_score
+from sklearn.utils.class_weight import compute_sample_weight
 
 from acras.models.baseline import BaselineModel, EnergyModel
 from acras.models.features import FEATURE_NAMES, window_features
@@ -61,9 +62,14 @@ def test_noise_density_feature_reads_nd():
 
 def test_baseline_early_stops_on_val_group(monkeypatch):
     tr, va, _ = separable_window_sets()
+    keep = np.flatnonzero((va.y == 0) | (np.arange(len(va.y)) < 40))  # 1 PROP per 5 NONE
+    va = replace(va, x=va.x.take(keep), y=va.y[keep])
     fits = spy(monkeypatch, "sklearn.ensemble.HistGradientBoostingClassifier.fit")
     BaselineModel().fit(tr, va)
-    assert len(fits[0].kwargs["X_val"]) == len(va.y) and len(fits[0].kwargs["y_val"]) == len(va.y)
+    kw = fits[0].kwargs
+    assert kw["y_val"] is va.y and np.array_equal(kw["X_val"], window_features(va.x))
+    # the val loss is class-balanced like the training loss
+    assert np.array_equal(kw["sample_weight_val"], compute_sample_weight("balanced", va.y))
 
 
 def test_energy_model_ranks_loud_windows_higher():

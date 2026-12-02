@@ -1,11 +1,13 @@
 from dataclasses import replace
 
 import numpy as np
+import pytest
 from helpers import random_windows, separable_window_sets, spy, windows_with_az_ramp
 from sklearn.metrics import roc_auc_score
 
 from acras.config import CFG
 from acras.detector import MODEL_TYPES
+from acras.models.baseline import BaselineModel
 from acras.models.cnn import CnnModel, rotate_azimuth
 
 
@@ -56,3 +58,18 @@ def test_cnn_load_is_weights_only(tmp_path, monkeypatch):
 
 def test_detector_resolves_cnn_kind():
     assert MODEL_TYPES["cnn"] is CnnModel
+
+
+def test_cnn_fit_without_a_kept_epoch_raises():
+    tr, va, _ = separable_window_sets(n=20)
+    with pytest.raises(ValueError, match="no epoch"):
+        CnnModel(replace(CFG, cnn_max_epochs=0)).fit(tr, va)
+
+
+def test_zero_windows_score_to_empty():
+    tr, va, _ = separable_window_sets()
+    baseline = BaselineModel()
+    baseline.fit(tr, va)
+    for m in (baseline, CnnModel()):
+        p = m.predict_proba(random_windows(n=0))
+        assert p.shape == (0,) and p.dtype == m.predict_proba(random_windows(n=1)).dtype
