@@ -10,9 +10,10 @@ import torch
 from sklearn.metrics import average_precision_score
 from torch import nn
 
-from acras.background import N_AZ, N_EL
+from acras.background import DEG_PER_BIN, N_AZ, N_EL
 from acras.config import CFG, Config
 from acras.dataset import WindowArrays, WindowSet
+from acras.models.features import azimuth_peak
 
 log = logging.getLogger(__name__)
 
@@ -30,11 +31,16 @@ def device() -> torch.device:
 def rotate_azimuth(az: np.ndarray) -> np.ndarray:
     """az [n, W, 180] rolled per window (wrapping) so the window's first peak sits at bin 0.
 
-    The first peak is the argmax bin of the first second with any nonzero azimuth; a window with
-    none (all zeros) is left as it is. Spec 6.7: no absolute bearing reaches the model.
+    The first peak is `azimuth_peak` of the first second that has one (the circular mean of its
+    tied maximum bins, rounded to the nearest bin), so tied counts cannot make the rotation
+    depend on where north is; a window with no peak is left as it is. Spec 6.7: no absolute
+    bearing reaches the model.
     """
-    first = (az != 0).any(axis=2).argmax(axis=1)  # 0 for an all-zero window: rolled by 0
-    peak = az[np.arange(len(az)), first].argmax(axis=1)
+    deg, peaked = azimuth_peak(az)
+    first = peaked.argmax(axis=1)  # 0 for a window with no peak
+    peak_deg = deg[np.arange(len(az)), first]
+    peak = np.floor(peak_deg / DEG_PER_BIN + 0.5).astype(np.int64) % az.shape[2]
+    peak = np.where(peaked.any(axis=1), peak, 0)
     bins = (np.arange(az.shape[2]) + peak[:, None]) % az.shape[2]
     return np.take_along_axis(az, bins[:, None, :], axis=2)
 

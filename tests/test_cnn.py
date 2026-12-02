@@ -37,6 +37,15 @@ def test_rotate_azimuth_puts_first_peak_at_bin_0():
     assert np.array_equal(rot, rotate_azimuth(quiet)) and not rot[-1].any()
 
 
+def test_rotate_azimuth_ignores_absolute_bearing_with_tied_peaks():
+    # real azimuth arrays are small integer counts: most seconds have several tied maxima
+    az = np.random.default_rng(3).integers(0, 4, (40, CFG.window_s, 180)).astype(np.float16)
+    az[:10, :3] = 0  # quiet start: the anchor is a later second
+    base = rotate_azimuth(az)
+    for k in range(180):
+        assert np.array_equal(rotate_azimuth(np.roll(az, k, axis=2)), base), k
+
+
 def test_cnn_sees_no_absolute_bearing():
     x = quiet_start_ramps()  # one azimuth peak per second after a quiet start
     m = CnnModel()

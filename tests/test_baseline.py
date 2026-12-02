@@ -13,8 +13,10 @@ from helpers import (
 from sklearn.metrics import roc_auc_score
 from sklearn.utils.class_weight import compute_sample_weight
 
+from acras.background import DEG_PER_BIN, N_AZ
+from acras.config import CFG
 from acras.models.baseline import BaselineModel, EnergyModel
-from acras.models.features import FEATURE_NAMES, window_features
+from acras.models.features import FEATURE_NAMES, azimuth_peak, window_features
 
 
 def test_feature_shape():
@@ -69,6 +71,49 @@ def test_azimuth_features_are_nan_without_any_peak():
     assert np.isnan(window_features(replace(x, az=np.zeros_like(x.az)))[0, cols]).all()
 
 
+def test_one_peaked_second_has_std_but_no_slope():
+    x = random_windows(n=1)
+    az = np.zeros_like(x.az)
+    az[0, 5, 30] = 4
+    std, slope = window_features(replace(x, az=az))[0, [FEATURE_NAMES.index(f) for f in AZ_FEATURES]]
+    assert std == pytest.approx(0.0, abs=1e-3) and np.isnan(slope)
+
+
+def _tied_counts(n: int = 40, seed: int = 3) -> np.ndarray:
+    """az like the real arrays: small integer counts, so most seconds have tied maxima."""
+    return np.random.default_rng(seed).integers(0, 4, (n, CFG.window_s, N_AZ)).astype(np.float16)
+
+
+def test_azimuth_peak_turns_with_the_array():
+    # argmax would take the lowest tied bin, i.e. depend on where north is
+    az = _tied_counts()
+    deg, peaked = azimuth_peak(az)
+    for k in range(N_AZ):
+        d, p = azimuth_peak(np.roll(az, k, axis=2))
+        turn = (d - deg - k * DEG_PER_BIN + 180.0) % 360.0 - 180.0
+        assert np.array_equal(p, peaked) and np.abs(turn[peaked]).max() < 1e-6
+    north = np.zeros((1, 1, N_AZ), np.float16)
+    north[0, 0, [178, 179, 0, 1]] = 5  # 356..2 deg: peaks at its centre, not at bin 0 (argmax)
+    d, p = azimuth_peak(north)
+    assert p[0, 0] and abs(d[0, 0] - 359.0) < 1e-6
+
+
+def test_azimuth_features_ignore_absolute_bearing_with_ties_gaps_and_flips():
+    az = _tied_counts()
+    az[0:10, :4] = 0  # quiet start
+    az[10:20, 8:12] = 0  # quiet middle
+    az[20:30, -4:] = 0  # quiet end
+    az[30] = 0
+    az[30, ::2, 10] = 5  # the peak jumps by exactly 180 deg every second
+    az[30, 1::2, 100] = 5
+    x = replace(random_windows(n=len(az)), az=az)
+    cols = [FEATURE_NAMES.index(f) for f in AZ_FEATURES]
+    base = window_features(x)[:, cols]
+    for k in range(N_AZ):
+        rolled = window_features(replace(x, az=np.roll(az, k, axis=2)))[:, cols]
+        assert np.allclose(rolled, base, atol=1e-6, equal_nan=True), k
+
+
 def test_baseline_learns_separable_data():
     tr, va, te = separable_window_sets()  # PROP windows carry a tone, NONE do not
     m = BaselineModel()
@@ -100,7 +145,9 @@ def test_baseline_early_stops_on_val_group(monkeypatch):
     fits = spy(monkeypatch, "sklearn.ensemble.HistGradientBoostingClassifier.fit")
     BaselineModel().fit(tr, va)
     kw = fits[0].kwargs
-    assert kw["y_val"] is va.y and np.array_equal(kw["X_val"], window_features(va.x))
+    assert kw["y_val"] is va.y and np.array_equal(
+        kw["X_val"], window_features(va.x), equal_nan=True
+    )
     # the val loss is class-balanced like the training loss
     assert np.array_equal(kw["sample_weight_val"], compute_sample_weight("balanced", va.y))
 

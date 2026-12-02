@@ -20,6 +20,9 @@ _BANDS: tuple[tuple[str, int, int | None], ...] = (
     ),
     ("vlf", N_LF, None),
 )
+_PEAK_CHUNK = 4096  # windows per float64 pass in azimuth_peak (~120 MB), bounds memory
+_DEG_DECIMALS = 6  # bearings and steps are rounded so float noise never flips a +-180 step
+_MIN_R = 1e-6  # resultant length below which tied bins cancel (no peak) / std is capped
 
 FEATURE_NAMES: tuple[str, ...] = (
     *(f"{name}_{stat}" for name, _, _ in _BANDS for stat in ("mean", "max")),
@@ -40,13 +43,14 @@ def window_features(x: WindowArrays) -> np.ndarray:
     Band `_mean`/`_max`: band level per second (mean over the band's columns), then mean and
     max over the last TAIL_S seconds. The rest is over the whole window: tonality (per second
     LF max minus LF median), spectral flux (mean |second-to-second change| over all columns),
-    elevation and azimuth of the direction peak (argmax bin in degrees), azimuth slope from a
-    linear fit to the unwrapped azimuth, mean azimuth peak strength, mean noise density `x.nd`.
+    elevation of the direction peak (argmax bin in degrees), azimuth circular std and slope
+    of the azimuth peak (`azimuth_peak`, linear fit to the unwrapped bearing), mean azimuth
+    peak strength, mean noise density `x.nd`.
 
-    The azimuth statistics use only seconds that have an azimuth peak: a quiet second's argmax
-    is bin 0 (north), which would put absolute bearing into the model (spec 6.7). A window
-    with no such second gives NaN circular std, and fewer than two give NaN slope (the
-    gradient-boosting baseline handles NaN natively).
+    Spec 6.7: no absolute bearing reaches the model. The azimuth statistics use only seconds
+    that have a peak and are unchanged when every bearing is rotated. A window with no such
+    second gives NaN circular std, fewer than two give NaN slope (the gradient-boosting
+    baseline handles NaN natively).
     """
     # ponytail: whole-set float32 copy of spec (2x the float16 input); chunk over windows if
     # memory bites.
@@ -57,32 +61,66 @@ def window_features(x: WindowArrays) -> np.ndarray:
         level = spec[:, -TAIL_S:, lo:hi].mean(axis=2)
         cols += [level.mean(axis=1), level.max(axis=1)]
     el_deg = x.el.argmax(axis=2) * DEG_PER_BIN
-    az_deg = x.az.argmax(axis=2) * DEG_PER_BIN
-    peaked = x.az.max(axis=2) > 0
+    az_deg, peaked = azimuth_peak(x.az)
     cols += [
         (lf.max(axis=2) - np.median(lf, axis=2)).mean(axis=1),
         np.abs(np.diff(spec, axis=1)).mean(axis=(1, 2)),
         el_deg.mean(axis=1),
         el_deg.std(axis=1),
         _circular_std_deg(az_deg, peaked),
-        np.abs(_slope(np.unwrap(_hold_last_peak(az_deg, peaked), period=360.0, axis=1), peaked)),
+        np.abs(_slope(_unwrap_deg(_hold_last_peak(az_deg, peaked)), peaked)),
         x.az.max(axis=2).astype(np.float32).mean(axis=1),
         x.nd.mean(axis=1),
     ]
     return np.column_stack(cols).astype(np.float32)
 
 
+def azimuth_peak(az: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per-second azimuth peak of az [n, W, bins]: (bearing in degrees [n, W], has_peak [n, W]).
+
+    The peak is the circular mean of every bin tied for the second's maximum count, so it turns
+    with the array; argmax would take the lowest tied bin and so depend on where north is (the
+    arrays are small integer counts: most seconds have ties). A second with no positive count,
+    or whose tied bins cancel out, has no peak. Bearings are rounded to _DEG_DECIMALS so float
+    noise cannot move a difference across +-180 deg. Shared by the baseline and the CNN.
+    """
+    ang = np.radians(np.arange(az.shape[2]) * DEG_PER_BIN)
+    unit = np.stack([np.cos(ang), np.sin(ang)], axis=1)  # [bins, 2]
+    deg = np.zeros(az.shape[:2])
+    has = np.zeros(az.shape[:2], dtype=bool)
+    for i in range(0, len(az), _PEAK_CHUNK):
+        a = az[i : i + _PEAK_CHUNK]
+        mx = a.max(axis=2, keepdims=True)
+        v = ((a == mx) & (mx > 0)).astype(np.float64) @ unit  # [m, W, 2]
+        deg[i : i + _PEAK_CHUNK] = (
+            np.round(np.degrees(np.arctan2(v[..., 1], v[..., 0])), _DEG_DECIMALS) % 360.0
+        )
+        has[i : i + _PEAK_CHUNK] = np.hypot(v[..., 0], v[..., 1]) > _MIN_R
+    return deg, has
+
+
 def _circular_std_deg(deg: np.ndarray, use: np.ndarray) -> np.ndarray:
-    """Circular std per row over the seconds where `use`, sqrt(-2 ln R), in degrees; NaN if none."""
+    """Circular std per row over the seconds where `use`, sqrt(-2 ln R), in degrees; NaN if none.
+
+    R is floored at _MIN_R so float noise of antipodal seconds cannot drive the log."""
     n = use.sum(axis=1)
     r = np.abs((np.exp(1j * np.radians(deg)) * use).sum(axis=1)) / np.maximum(n, 1)
-    std = np.degrees(np.sqrt(-2.0 * np.log(np.clip(r, np.finfo(np.float64).tiny, 1.0))))
+    std = np.degrees(np.sqrt(-2.0 * np.log(np.clip(r, _MIN_R, 1.0))))
     return np.where(n > 0, std, np.nan)
+
+
+def _unwrap_deg(deg: np.ndarray) -> np.ndarray:
+    """Cumulative bearing per row from second-to-second steps wrapped into [-180, 180).
+
+    An exact 180 deg step always reads -180; np.unwrap keeps its sign, which tells whether the
+    bearing lay east or west of north before the step (absolute bearing)."""
+    step = np.round(np.diff(deg, axis=1, prepend=deg[:, :1]), _DEG_DECIMALS)
+    return np.cumsum((step + 180.0) % 360.0 - 180.0, axis=1)
 
 
 def _hold_last_peak(deg: np.ndarray, use: np.ndarray) -> np.ndarray:
     """deg with each unused second set to the last used one (the first used one before it), so
-    np.unwrap sees no jump into or out of a quiet second."""
+    unwrapping sees no jump into or out of a quiet second."""
     idx = np.maximum.accumulate(np.where(use, np.arange(deg.shape[1]), -1), axis=1)
     idx = np.where(idx < 0, use.argmax(axis=1)[:, None], idx)
     return np.take_along_axis(deg, idx, axis=1)
