@@ -1,0 +1,73 @@
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from helpers import (
+    loud_and_quiet_windows,
+    random_windows,
+    separable_window_sets,
+    spy,
+    windows_with_az_ramp,
+    windows_with_tone,
+)
+from sklearn.metrics import roc_auc_score
+
+from acras.models.baseline import BaselineModel, EnergyModel
+from acras.models.features import FEATURE_NAMES, window_features
+
+
+def test_feature_shape():
+    assert window_features(random_windows(n=7)).shape == (7, len(FEATURE_NAMES))
+
+
+def test_tonality_feature_rises_with_tone():
+    i = FEATURE_NAMES.index("tonality")
+    assert (
+        window_features(windows_with_tone(n=1))[0, i]
+        > window_features(random_windows(n=1))[0, i] + 10
+    )
+
+
+def test_azimuth_slope_feature():
+    i = FEATURE_NAMES.index("az_slope_deg_s")
+    assert window_features(windows_with_az_ramp(n=1, deg_s=2.0))[0, i] == pytest.approx(
+        2.0, abs=0.3
+    )
+
+
+def test_baseline_learns_separable_data():
+    tr, va, te = separable_window_sets()  # PROP windows carry a tone, NONE do not
+    m = BaselineModel()
+    m.fit(tr, va)
+    assert roc_auc_score(te.y, m.predict_proba(te.x)) > 0.9
+
+
+def test_baseline_save_load(tmp_path):
+    tr, va, te = separable_window_sets()
+    m = BaselineModel()
+    m.fit(tr, va)
+    m.save(tmp_path / "b")
+    assert np.allclose(BaselineModel.load(tmp_path / "b").predict_proba(te.x), m.predict_proba(te.x))
+
+
+def test_noise_density_feature_reads_nd():
+    i = FEATURE_NAMES.index("noise_density")
+    x = random_windows(n=2)
+    assert (window_features(x)[:, i] == 0).all()
+    assert window_features(replace(x, nd=np.full_like(x.nd, 0.5)))[:, i] == pytest.approx(
+        [0.5, 0.5]
+    )
+
+
+def test_baseline_early_stops_on_val_group(monkeypatch):
+    tr, va, _ = separable_window_sets()
+    fits = spy(monkeypatch, "sklearn.ensemble.HistGradientBoostingClassifier.fit")
+    BaselineModel().fit(tr, va)
+    assert len(fits[0].kwargs["X_val"]) == len(va.y) and len(fits[0].kwargs["y_val"]) == len(va.y)
+
+
+def test_energy_model_ranks_loud_windows_higher():
+    m = EnergyModel()
+    m.fit(*separable_window_sets()[:2])
+    p = m.predict_proba(loud_and_quiet_windows())  # window 0 is 20 dB louder over the last 10 s
+    assert p.shape == (2,) and p[0] > p[1]

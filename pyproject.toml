@@ -7,7 +7,7 @@ dependencies = [
     "numpy",
     "pandas",
     "pyarrow",
-    "scikit-learn",
+    "scikit-learn>=1.6",
     "torch",
     "matplotlib",
 ]

@@ -1,15 +1,19 @@
 """Shared synthetic-data builders for tests."""
 
 import email.message
+import functools
 import io
 import json
+import pkgutil
 import urllib.error
 import urllib.request
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
-from typing import Self
+from typing import Any, Self
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from acras.config import CFG, Station
 
@@ -568,3 +572,98 @@ def write_slot(
     )
     old = load_slots(cfg) if slots_path(cfg).exists() else []
     save_slots(cfg, old + [slot])
+
+
+def random_windows(n: int, W: int = CFG.window_s, seed: int = 0):
+    """WindowArrays of n windows: spec ~ N(0, 1) dB, random direction arrays, nd zeros."""
+    from acras.dataset import WindowArrays
+
+    rng = np.random.default_rng(seed)
+    return WindowArrays(
+        rng.normal(0, 1, (n, W, 163)).astype(np.float16),
+        rng.uniform(0, 10, (n, W, 180)).astype(np.float16),
+        rng.uniform(0, 10, (n, W, 45)).astype(np.float16),
+        np.zeros((n, W), np.float32),
+    )
+
+
+TONE_COLS = slice(20, 25)  # 5 LF columns (135-160 Hz)
+
+
+def windows_with_tone(n: int, seed: int = 0):
+    """random_windows with a +30 dB tone on TONE_COLS in every second."""
+    x = random_windows(n, seed=seed)
+    spec = x.spec.copy()
+    spec[:, :, TONE_COLS] += 30
+    return replace(x, spec=spec)
+
+
+def windows_with_az_ramp(n: int, deg_s: float):
+    """random_windows whose azimuth peak sweeps at deg_s (bin = floor(i * deg_s / 2))."""
+    from acras.background import DEG_PER_BIN
+
+    x = random_windows(n)
+    W = x.az.shape[1]
+    az = np.zeros_like(x.az)
+    az[:, np.arange(W), (np.arange(W) * deg_s / DEG_PER_BIN).astype(int) % 180] = 20
+    return replace(x, az=az)
+
+
+def loud_and_quiet_windows():
+    """Two random windows; window 0 is 20 dB louder on every LF column over the last 10 s."""
+    x = random_windows(2)
+    spec = x.spec.copy()
+    spec[0, -10:, :123] += 20
+    return replace(x, spec=spec)
+
+
+def _tone_set(n: int, group: int):
+    from acras.dataset import WindowSet
+    from acras.labels import Label
+
+    y = (np.arange(n) % 2).astype(np.int8)
+    x = random_windows(n, seed=group)
+    spec = x.spec.copy()
+    spec[y == 1, :, TONE_COLS] += 30
+    return WindowSet(
+        x=replace(x, spec=spec),
+        y=y,
+        label=np.where(y == 1, Label.PROP, Label.NONE).astype(np.int8),
+        station=np.full(n, "ACRAS1-8"),
+        ts=SYNTH_START + CFG.window_s * np.arange(n, dtype=np.int64),
+        week=np.full(n, CFG.study_weeks_summer[0]),
+        group=np.full(n, group, dtype=np.int8),
+    )
+
+
+def separable_window_sets(n: int = 200):
+    """(train, val, test) WindowSets of n windows each (groups 0, 1, 2), half PROP.
+
+    PROP windows carry a +30 dB tone on TONE_COLS, NONE windows do not.
+    """
+    return _tone_set(n, 0), _tone_set(n, 1), _tone_set(n, 2)
+
+
+@dataclass(frozen=True)
+class Call:
+    """One recorded call: the positional and keyword arguments as passed."""
+
+    args: tuple
+    kwargs: dict[str, Any]
+
+
+def spy(monkeypatch: pytest.MonkeyPatch, dotted_path: str) -> list[Call]:
+    """Wrap the callable at dotted_path; record each call's args/kwargs and pass it through.
+
+    A method patched on its class records `self` as args[0].
+    """
+    original = pkgutil.resolve_name(dotted_path)
+    calls: list[Call] = []
+
+    @functools.wraps(original)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        calls.append(Call(args, kwargs))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(dotted_path, wrapper)
+    return calls
