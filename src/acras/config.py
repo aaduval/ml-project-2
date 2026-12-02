@@ -85,6 +85,9 @@ class Config:
     sweep_resid_deg: float = 5.0
     sweep_min_peak: int = 10
     noise_density_max: float = 1e-3
+    # Site option (spec 6.8): models see noise-map density at the direction peak (x.nd). Off for
+    # the site-free headline model; cv.py and score_sound fill nd only when it is on.
+    use_noise_density: bool = False
     fault_db: float = -95.0
     fault_band_hz: tuple[int, int] = (400, 800)  # inclusive; LF column k is k Hz
     fault_hours_utc: tuple[int, int] = (0, 4)

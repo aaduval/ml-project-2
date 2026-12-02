@@ -2,7 +2,8 @@
 
 `nd` (noise density at each second's direction peak) is never stored: it depends on the noise
 map of the fold, so cv.py and score_sound refill it with `fill_noise_density`, the only code
-that computes it. `build_dataset` and `load_windows` leave it at zero.
+that computes it, when the `use_noise_density` site option is on (spec 6.8; off for the
+site-free model). `build_dataset` and `load_windows` leave it at zero.
 """
 
 import dataclasses

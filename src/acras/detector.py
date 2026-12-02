@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 SCORING_FIELDS: tuple[str, ...] = (
     "window_s", "hum_window_s", "hum_step_s", "hum_min_history_s", "lf_band_hz", "lf_bin_hz",
     "vlf_bin_hz", "elev_cutoff_deg", "sweep_window_s", "sweep_min_deg_s", "sweep_max_deg_s",
-    "sweep_resid_deg", "sweep_min_peak", "noise_density_max",
+    "sweep_resid_deg", "sweep_min_peak", "noise_density_max", "use_noise_density",
 )
 _META_FILE = "meta.json"
 _MODEL_DIR = "model"
@@ -131,8 +131,13 @@ def score_sound(b: ModelBundle, block: SoundBlock, chunk_s: int = 3600) -> Score
     """P(propeller) for every second of `block` (NaN where its window is not valid).
 
     Windows are cut exactly as `build_dataset` cuts training windows: `sliding_windows` returns
-    them in the float16 storage dtype, and `nd` is filled with the bundle's noise maps, as cv.py
-    fills it on training windows. Ends are scored `chunk_s` at a time to bound memory.
+    them in the float16 storage dtype. `nd` is filled with the bundle's noise maps only when the
+    bundle's `use_noise_density` site option is on; otherwise it stays zero, as `load_windows`
+    returns it. Task 18's cv.py must fill training `nd` under the same flag.
+
+    Preprocessing (hum removal, direction arrays) runs over the whole block before the ends are
+    scored `chunk_s` at a time, so chunking bounds only the window memory: score long stretches
+    one station-day at a time, each with a `hum_window_s` lead-in.
     """
     cfg = bundle_config(b)
     f = preprocess(block, cfg)
@@ -142,7 +147,9 @@ def score_sound(b: ModelBundle, block: SoundBlock, chunk_s: int = 3600) -> Score
         x, ok = sliding_windows(f, ends, cfg.window_s)
         rows = np.flatnonzero(ok)
         if len(rows):
-            x = fill_noise_density(x.take(rows), block.station, ends[rows], b.noise_maps)
+            x = x.take(rows)
+            if cfg.use_noise_density:
+                x = fill_noise_density(x, block.station, ends[rows], b.noise_maps)
             scores[lo + rows] = b.model.predict_proba(x)
     # ponytail: one map per block, by its first second; split blocks that cross a season change
     nm = b.noise_maps.get((block.station, season_of(int(f.t[0])))) if len(f.t) else None
@@ -157,6 +164,8 @@ def predict(
     `sonic_records`: a historic sound payload or /last record(s). A second is scored once
     hum_min_history_s earlier seconds and its whole window are present, so pass enough history.
     Index: UTC DatetimeIndex of the input seconds. `model_dir` defaults to `models/final`.
+    The whole payload is preprocessed at once (see `score_sound`): for long stretches, call
+    once per station-day, each with a `hum_window_s` lead-in.
     """
     if station not in CFG.stations:
         raise ValueError(f"unknown station {station!r}; expected one of {sorted(CFG.stations)}")

@@ -89,12 +89,25 @@ def test_score_sound_matches_training_windows(one_slot_study):
     key = (slot.station, season_of(slot.start_ts))
     maps = {key: peaked_noise_map(*key)}
     seg = score_sound(
-        bundle_with(MeanNdModel(), noise_maps=maps),
+        bundle_with(MeanNdModel(), noise_maps=maps, config={"use_noise_density": True}),
         load_sound(cfg, slot.station, slot.start_ts, slot.end_ts),
     )
     want = MeanNdModel().predict_proba(fill_noise_density(ws.x, ws.station, ws.ts, maps))
     assert len(ws.ts) > 0
     assert np.allclose(seg.scores[np.searchsorted(seg.ts, ws.ts)], want, atol=1e-6)
+
+
+def test_site_free_bundle_ignores_noise_maps():
+    blk = synthetic_block(n=300)  # no source: every second peaks at (az 0, el 0)
+    key = (blk.station, season_of(int(blk.t[0])))
+    maps = {key: peaked_noise_map(*key)}
+
+    def scores(**kw: object) -> np.ndarray:
+        return score_sound(bundle_with(MeanNdModel(), **kw), blk).scores
+
+    assert np.allclose(scores(noise_maps=maps), scores(), equal_nan=True)
+    on = scores(noise_maps=maps, config={"use_noise_density": True})
+    assert not np.allclose(on, scores(), equal_nan=True)  # the maps do matter once switched on
 
 
 def test_score_sound_uses_bundle_config():
