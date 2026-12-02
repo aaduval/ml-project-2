@@ -17,7 +17,7 @@ from helpers import (
 )
 
 from acras.config import CFG, all_study_days
-from acras.geometry import interpolate_tracks
+from acras.geometry import apparent_geometry, interpolate_tracks
 from acras.labels import (
     Label,
     apply_audibility,
@@ -79,9 +79,31 @@ def test_jet_with_other_class_aircraft_near_is_unsure():
 )
 def test_per_class_core_and_outer_radius(cls, km, label):
     """R43 cores: PROP/JET 5 km, HELI 3 km; outer: PROP 7, HELI 5, JET 10 km."""
-    elev = np.radians(30.0)  # above the cut-off at closest approach, which is `km` slant
-    trk = straight_track(ST1, km * np.cos(elev), ST1.alt_m + 1000 * km * np.sin(elev), 60, NOON, 600, cls=cls)
-    assert lab(trk)[NOON + round(km * 1000 / 343)] == label   # second the closest approach is heard
+    assert lab(_pass_at(km, cls))[NOON + round(km * 1000 / 343)] == label   # closest approach heard
+
+
+def _pass_at(km: float, cls: str) -> pd.DataFrame:
+    """Track whose closest approach is `km` slant at 30° elevation (above the cut-off)."""
+    elev = np.radians(30.0)
+    return straight_track(ST1, km * np.cos(elev), ST1.alt_m + 1000 * km * np.sin(elev), 60, NOON, 600, cls=cls)
+
+
+@pytest.mark.parametrize(("cls", "label"), [("PROP", Label.PROP), ("JET", Label.OTHER), ("HELI", Label.OTHER)])
+def test_core_edge_is_inclusive(cls, label):
+    """A second exactly at its class's core radius is inside: slant <= core_km.
+
+    A nominal 5.0 / 3.0 km track lands at 4.99998 / 3.00005 km in the geometry, so the edge is
+    set to the computed closest approach; margins off, since that one second is the whole run.
+    """
+    trk = _pass_at(CFG.core_km[cls], cls)
+    app = apparent_geometry(interpolate_tracks(trk, CFG.pass_gap_s), ST1, 20.0, 0.0)
+    cpa = app.loc[app["slant_km"].idxmin()]
+    edge = float(cpa["slant_km"])
+    assert abs(edge - CFG.core_km[cls]) < 1e-3
+    on_edge = replace(CFG, margin_s=0, core_km={**CFG.core_km, cls: edge})
+    assert lab(trk, cfg=on_edge)[int(cpa["ts_sound"])] == label
+    just_inside_edge = replace(on_edge, core_km={**CFG.core_km, cls: np.nextafter(edge, 0.0)})
+    assert lab(trk, cfg=just_inside_edge)[int(cpa["ts_sound"])] == Label.UNSURE
 
 
 def test_low_elevation_prop_is_unsure():

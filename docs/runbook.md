@@ -93,13 +93,15 @@ Turns the downloaded data into labelled training windows. Needs the `aaduval/ml-
 
 ```bash
 caffeinate -i bash -c '
-uv run acras calibrate && uv run acras label && uv run acras noise-maps && uv run acras label && uv run acras build-dataset
+uv run acras calibrate && uv run acras label && uv run acras noise-maps && uv run acras calibrate && uv run acras label && uv run acras build-dataset
 ' 2>&1 | tee -a logs/preprocess.log
 ```
 
 `label` runs twice on purpose: the first pass gives the "nothing flying" seconds that `noise-maps` learns each
 station's usual noise directions from; the second pass uses those maps to mark seconds with an untracked
-aircraft overhead as "unsure".
+aircraft overhead as "unsure". `calibrate` runs twice for the same reason: its "audible" check leaves out
+seconds whose direction falls on a noise-map background source, so it runs again once the maps exist (the
+sound delay it fits does not change between the two runs).
 
 Check after the run (aggregate numbers only — fine to share with the team):
 
@@ -111,6 +113,21 @@ Check after the run (aggregate numbers only — fine to share with the team):
 | `build-dataset` | `uv run python -c "import numpy as np, collections; from acras.config import CFG; c=collections.Counter(); [c.update((p.parent.name, int(l)) for l in np.load(p)['label']) for p in (CFG.data_dir()/'processed/windows').glob('*/*.npz')]; print(sorted(c.items()))"` | `(station, label)` counts (0 none, 1 propeller, 2 jet/heli): per station none ≈ 5× and jet/heli ≤ 2× propeller; ≥ 3 000 propeller windows in total | fewer → more study days needed (plan Task 19) |
 
 Every command can be rerun; `calibrate` must be rerun (and then `label` onwards) if flights or sound change.
+
+**Changing a label radius or the cut-off** (`core_km`, `outer_km`, `ground_outer_km`, `elev_cutoff_deg`; ruling R43 did) needs
+this full rerun, then cross-validation again. `calibrate` is part of it because the "audible" check
+(`data/interim/inaudible.parquet`) must cover every propeller pass inside the new core. Move the old tables
+aside first: `cv` and `transfer` merge new folds into an existing table, so old folds would mix with new ones.
+
+```bash
+mkdir -p results/old && mv results/cv_*.csv results/transfer_*.csv results/old/ 2>/dev/null
+caffeinate -i bash -c '
+uv run acras calibrate && uv run acras label && uv run acras noise-maps && uv run acras calibrate && uv run acras label && uv run acras build-dataset
+' 2>&1 | tee -a logs/preprocess.log
+```
+
+then `uv run acras cv --model <kind>` (and `transfer`) as in plan Task 18. `plan-slots` and the sound
+download do not change: slots use their own radii (`slot_prop_km`, `slot_other_km`).
 
 ## 6. Data summary
 

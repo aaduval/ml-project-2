@@ -7,7 +7,14 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from acras.config import Config, Station
+from acras.background import (
+    DEG_PER_BIN,
+    NoiseMap,
+    load_noise_map,
+    noise_density,
+    noise_map_path,
+)
+from acras.config import Config, Station, season_of
 from acras.download import load_sound
 from acras.flights import load_tracks, passes_path
 from acras.geometry import apparent_geometry, interpolate_tracks
@@ -22,6 +29,11 @@ LEVEL_BINS = slice(50, 401)  # LF column k is k Hz: 50-400 Hz
 LEVEL_WINDOW_S = 120
 LEAD_S = 120  # sound loaded before a pass so the trailing level median has history
 TAIL_S = 60  # sound delay of a 15 km pass is about 45 s
+# Passes.parquet's min_slant_km comes from the raw points; the 1-s track the labels use can come
+# closer between two points. Passes this far beyond the PROP core are loaded and kept for the
+# audible flag when their 1-s track enters the core. ponytail: a raw gap of ~110 s at closest
+# approach could still hide a pass; select on the 1-s minimum in build-passes if that matters.
+CORE_SELECT_MARGIN_KM = 1.0
 FIT_CLASSES = ("PROP", "JET")
 INAUDIBLE_COLS = ["station", "pass_id", "icao24", "start_ts", "end_ts"]
 DELTA_GRID = np.arange(-10, 11)
@@ -57,27 +69,53 @@ def _circular_err(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.minimum(d, 360.0 - d)
 
 
-def pass_agreement(app: pd.DataFrame, meas: pd.DataFrame, cfg: Config) -> PassAgreement:
-    """How many seconds the measured direction matches the aircraft (the audible flag, R43).
+def pass_agreement(
+    app: pd.DataFrame, meas: pd.DataFrame, cfg: Config, nm: NoiseMap | None = None
+) -> PassAgreement:
+    """Evidence for the audible flag (R43): agreement over the audible_window_s seconds centred
+    on the pass's closest approach.
 
-    Seconds within calib_km for a pass that comes that close, as before R43; else within the
-    PROP label core. A 5 km window on a close pass lets random directions reach
-    audible_min_seconds by chance (about half the time, against 2-6 % at 3 km).
+    The window has the same length at any distance, so the chance that random directions reach
+    audible_min_seconds does not grow with distance: 2.5-4 % at 60 m/s and 1-3.5 % at 40 m/s
+    from 1 to 4.9 km (synthetic mute passes, 200 seeds, 30° elevation). A fixed background
+    bearing near the aircraft's still agrees on many seconds of a distant pass; only `nm`
+    removes it: seconds whose measured peak sits in a cell of `nm` at or above
+    noise_density_max are left out.
     """
-    near = bool(app["slant_km"].min() <= cfg.calib_km)
-    return _evaluate(app, meas, cfg, cfg.calib_km if near else cfg.core_km["PROP"])[0]
+    m = _around_closest_approach(_merged(app, meas), app, cfg)
+    if nm is not None:
+        m = m[~_on_noise_map(m, nm, cfg)]
+    return _evaluate(m, cfg)[0]
 
 
-def _evaluate(
-    app: pd.DataFrame, meas: pd.DataFrame, cfg: Config, radius_km: float
-) -> tuple[PassAgreement, float]:
-    """Agreement over the seconds within radius_km, plus a soft score: each agreeing second
-    counts 1 - error / tolerance."""
+def _merged(app: pd.DataFrame, meas: pd.DataFrame) -> pd.DataFrame:
+    """Apparent geometry joined, per sound second, with the measured direction and the trailing
+    median of its level."""
     meas = meas.sort_values("ts").assign(
         level_med=lambda m: m["level_db"].rolling(LEVEL_WINDOW_S, min_periods=1).median()
     )
-    m = app.drop_duplicates("ts_sound").merge(meas, left_on="ts_sound", right_on="ts")
-    m = m[m["slant_km"] <= radius_km]
+    return app.drop_duplicates("ts_sound").merge(meas, left_on="ts_sound", right_on="ts")
+
+
+def _around_closest_approach(m: pd.DataFrame, app: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """Rows of `m` in the audible_window_s sound seconds centred on app's closest approach."""
+    slant = app["slant_km"].to_numpy(dtype=float)
+    if not np.isfinite(slant).any():
+        return m.iloc[0:0]
+    lo = int(app["ts_sound"].to_numpy()[np.nanargmin(slant)]) - cfg.audible_window_s // 2
+    return m[(m["ts_sound"] >= lo) & (m["ts_sound"] < lo + cfg.audible_window_s)]
+
+
+def _on_noise_map(m: pd.DataFrame, nm: NoiseMap, cfg: Config) -> np.ndarray:
+    """Seconds whose measured peak cell has noise density >= noise_density_max (as sweep_mask)."""
+    az_bin = (m["az_deg"].to_numpy() / DEG_PER_BIN).astype(int)
+    el_bin = (m["el_deg"].to_numpy() / DEG_PER_BIN).astype(int)
+    return noise_density(nm, az_bin, el_bin) >= cfg.noise_density_max
+
+
+def _evaluate(m: pd.DataFrame, cfg: Config) -> tuple[PassAgreement, float]:
+    """Agreement over the `_merged` rows `m`, plus a soft score: each agreeing second counts
+    1 - error / tolerance."""
     if m.empty:
         return PassAgreement(0, 0, float("nan"), float("nan")), 0.0
     az_err = _circular_err(m["az_deg"].to_numpy(), m["azimuth_deg"].to_numpy())
@@ -118,9 +156,15 @@ def _grid_score(
 ) -> float:
     """Soft agreement over all passes' seconds within calib_km at one delta: larger is better."""
     return sum(
-        _evaluate(apparent_geometry(trk, station, t, delta), meas, cfg, cfg.calib_km)[1]
+        _fit_score(apparent_geometry(trk, station, t, delta), meas, cfg)
         for (trk, meas), t in zip(pairs, temps, strict=True)
     )
+
+
+def _fit_score(app: pd.DataFrame, meas: pd.DataFrame, cfg: Config) -> float:
+    """Soft agreement of one pass over its seconds within calib_km (the delay fit)."""
+    m = _merged(app, meas)
+    return _evaluate(m[m["slant_km"] <= cfg.calib_km], cfg)[1]
 
 
 def _fit_delta_meas(
@@ -176,9 +220,11 @@ def _fits_delay(passes: pd.DataFrame, cfg: Config) -> pd.Series:
     return passes["cls"].isin(FIT_CLASSES) & (passes["min_slant_km"] <= cfg.calib_km)
 
 
-def _in_prop_core(passes: pd.DataFrame, cfg: Config) -> pd.Series:
-    """PROP passes within the PROP label core: they get the audible flag (R43)."""
-    return (passes["cls"] == "PROP") & (passes["min_slant_km"] <= cfg.core_km["PROP"])
+def _near_prop_core(passes: pd.DataFrame, cfg: Config) -> pd.Series:
+    """PROP passes whose raw minimum is within the PROP core plus CORE_SELECT_MARGIN_KM: the
+    candidates for the audible flag (R43)."""
+    reach = cfg.core_km["PROP"] + CORE_SELECT_MARGIN_KM
+    return (passes["cls"] == "PROP") & (passes["min_slant_km"] <= reach)
 
 
 def _collect(cfg: Config, station: str, sel: pd.DataFrame, days: set[str]) -> list[_PassData]:
@@ -212,26 +258,48 @@ def _collect(cfg: Config, station: str, sel: pd.DataFrame, days: set[str]) -> li
 def _station_passes(
     cfg: Config, station: str, passes: pd.DataFrame, days: set[str]
 ) -> tuple[list[_PassData], list[_PassData]]:
-    """(delay-fit passes, audibility passes) of one station.
+    """(delay-fit passes, audible-flag candidates) of one station.
 
     Fit passes are collected on their own, exactly as before R43, so the delay reproduces;
-    the PROP core passes beyond calib_km are collected apart and only checked for audibility.
+    the other candidates near the PROP core are collected apart and only checked for audibility.
     """
     mine = passes[passes["station"] == station]
-    fits, core = _fits_delay(mine, cfg), _in_prop_core(mine, cfg)
+    fits, near = _fits_delay(mine, cfg), _near_prop_core(mine, cfg)
     fit = _collect(cfg, station, mine[fits], days)
-    extra = _collect(cfg, station, mine[core & ~fits], days)
-    core_ids = set(mine.loc[core, "pass_id"])
-    return fit, [d for d in fit + extra if d.row["pass_id"] in core_ids]
+    extra = _collect(cfg, station, mine[near & ~fits], days)
+    near_ids = set(mine.loc[near, "pass_id"])
+    return fit, [d for d in fit + extra if d.row["pass_id"] in near_ids]
+
+
+def _noise_map(
+    cfg: Config, station: str, ts: int, maps: dict[tuple[str, str], NoiseMap | None]
+) -> NoiseMap | None:
+    """The station-season noise map, read from disk once; None (logged once) when absent."""
+    key = (station, season_of(ts))
+    if key not in maps:
+        path = noise_map_path(cfg, *key)
+        maps[key] = load_noise_map(path) if path.exists() else None
+        if maps[key] is None:
+            log.warning("no noise map for %s %s: the audible flag keeps every bearing", *key)
+    return maps[key]
 
 
 def _inaudible_rows(
-    cfg: Config, station: str, data: list[_PassData], delta: float
+    cfg: Config,
+    station: str,
+    data: list[_PassData],
+    delta: float,
+    maps: dict[tuple[str, str], NoiseMap | None],
 ) -> list[tuple[str, str, str, int, int]]:
+    """Candidates whose 1-s track enters the PROP core (as the labels see it) and whose sound
+    never follows them, off the station-season noise map."""
     rows = []
     for d in data:
         trk = apparent_geometry(d.track, cfg.stations[station], d.temp_c, delta)
-        if trk.empty or is_audible(pass_agreement(trk, d.meas, cfg), cfg):
+        if not (trk["slant_km"] <= cfg.core_km["PROP"]).any():
+            continue
+        nm = _noise_map(cfg, station, int(d.row["tmin_ts"]), maps)
+        if is_audible(pass_agreement(trk, d.meas, cfg, nm), cfg):
             continue
         rows.append(
             (station, d.row["pass_id"], d.row["icao24"],
@@ -244,7 +312,7 @@ def calibrate(cfg: Config) -> dict:
     """Fit the sound delay per station, flag inaudible PROP passes, write both results.
 
     The delay fits PROP/JET passes and seconds within calib_km; the audible flag covers every
-    PROP pass within the PROP label core, on the seconds pass_agreement picks (R43).
+    PROP pass whose 1-s track enters the PROP label core, judged by pass_agreement (R43).
     """
     passes = pd.read_parquet(passes_path(cfg))
     days = select_days(cfg)
@@ -270,13 +338,16 @@ def calibrate(cfg: Config) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, indent=2))
     delta = load_delta(cfg)
+    maps: dict[tuple[str, str], NoiseMap | None] = {}
     rows = [
-        r for st, data in checked.items() for r in _inaudible_rows(cfg, st, data, delta[st])
+        r
+        for st, data in checked.items()
+        for r in _inaudible_rows(cfg, st, data, delta[st], maps)
     ]
     inaudible = pd.DataFrame(rows, columns=INAUDIBLE_COLS).astype(
         {"start_ts": "int64", "end_ts": "int64"}
     )
     inaudible.to_parquet(inaudible_path(cfg), index=False)
-    n_checked = sum(len(data) for data in checked.values())
-    log.info("%d inaudible PROP pass(es) of %d checked", len(inaudible), n_checked)
+    n_cand = sum(len(data) for data in checked.values())
+    log.info("%d inaudible PROP pass(es) of %d candidate(s) with sound", len(inaudible), n_cand)
     return result

@@ -238,10 +238,15 @@ props audible to ~2.6 km, not at ≥ 3.7 km; it set the first 3 km core.
 IAV's 5 km guidance supersedes it as the training radius.)* Slot planning
 and the delay fit keep the radii they ran with (prop slots 5 km, other
 slots and delay fit 3 km), so downloaded sound stays valid. The "audible"
-flag covers every PROP pass within the 5 km core: a pass that comes
-within 3 km is judged on its seconds within 3 km, as before; one that
-stays at 3–5 km on its seconds within 5 km. A longer window on a close
-pass would let random directions reach the required seconds by chance.
+flag (6.4) covers every PROP pass whose 1-s track enters the 5 km core,
+and judges each the same way at any distance: 10 agreeing seconds out of
+the 90 s centred on closest approach, leaving out seconds whose measured
+direction falls in a noise-map cell of a background source (6.6). On
+synthetic mute passes with random directions (200 seeds, 1–4.9 km), 1–4 %
+pass by chance at 40 and 60 m/s, against 3 % and 28.5 % at 1 km for the
+earlier 3 km rule. A fixed background bearing near the aircraft's is
+removed only by the noise map, so `calibrate` runs again after
+`noise-maps`.
 
 UNSURE seconds are excluded from training. Expect many UNSURE seconds at
 ACRAS2 (props on the approach path mixed with jets).

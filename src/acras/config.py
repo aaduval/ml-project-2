@@ -88,6 +88,9 @@ class Config:
     overhead_elev_deg: float = 60.0
     audible_level_db: float = 10.0
     audible_min_seconds: int = 10
+    # Seconds centred on closest approach that the audible flag judges, the same for every pass
+    # so that chance agreement does not grow with distance (R43).
+    audible_window_s: int = 90
     sweep_window_s: int = 20
     sweep_min_deg_s: float = 0.3
     sweep_max_deg_s: float = 8.0
