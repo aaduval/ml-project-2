@@ -1,12 +1,15 @@
 import dataclasses
-from datetime import date
+import shutil
+from datetime import date, timedelta
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
-from helpers import write_slot
+from helpers import ST1, straight_track, synthetic_block, ts, write_slot, write_tracks
 
 from acras.config import CFG, Config
-from acras.download import SoundSlot, load_slots
+from acras.download import SoundSlot, load_slots, slot_path
 
 
 @pytest.fixture
@@ -20,3 +23,90 @@ def one_slot_study(tmp_cfg: Config) -> tuple[Config, SoundSlot]:
     """One 900 s prop slot (sound, labels, slots.parquet) on a winter study day; (cfg, slot)."""
     write_slot(tmp_cfg, "ACRAS1-8", date(2026, 1, 13), "prop")
     return tmp_cfg, load_slots(tmp_cfg)[0]
+
+
+# --- tiny_study (Task 18) ----------------------------------------------------------------------
+
+TINY_WEEKS_SUMMER = ("2025-07-07", "2025-07-14", "2025-07-21", "2025-07-28", "2025-08-04")
+TINY_WEEKS_WINTER = ("2026-01-05", "2026-01-12", "2026-01-19", "2026-01-26", "2026-02-02")
+TINY_EVAL_DAYS = ("2025-06-25", "2025-12-17")  # outside the study weeks
+_DAY_S = 86_400
+_SOURCE_DIR = (120, 16)  # (azimuth bin, elevation bin) of a steady background source
+
+
+def _write_day_sound(cfg: Config, station: str, day: date, kind: str, n: int, hour: int,
+                     labels: bool) -> None:
+    """n seconds of sound from `hour` UTC in the whole-day file `download-eval` writes; all-NONE
+    labels for the day if `labels`."""
+    from acras.labels import Label, save_labels
+    from acras.sound import save_sound
+
+    day0 = ts(day.isoformat())
+    path = slot_path(cfg, SoundSlot(station, day0, day0 + _DAY_S, kind))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save_sound(synthetic_block(n=n, station=station, start_ts=day0 + hour * 3600,
+                               fixed_dir=_SOURCE_DIR), path)
+    if labels:
+        save_labels(cfg, station, day, pd.DataFrame({
+            "ts": day0 + np.arange(_DAY_S, dtype=np.int64),
+            "label": np.full(_DAY_S, int(Label.NONE), dtype=np.int8),
+        }))
+
+
+def _prop_track(day: date, i: int) -> pd.DataFrame:
+    """A PROP aircraft 1 km from ACRAS1-8, closest near write_slot's PROP seconds of `day`."""
+    closest = ts(day.isoformat()) + 10 * 3600 + 330
+    track = straight_track(ST1, 1.0, 1500.0, 60.0, closest, 600, icao24=f"p{i:05d}")
+    return track.assign(type_code="C172", callsign="TEST1")
+
+
+def _tiny_cfg(root: Path) -> Config:
+    """tiny_study's config; a 120 s hum window keeps preprocessing its short sound quick."""
+    mondays = [date.fromisoformat(w) for w in TINY_WEEKS_SUMMER + TINY_WEEKS_WINTER]
+    return dataclasses.replace(
+        CFG, data_root=root, out_root=root, hum_window_s=120,
+        study_weeks_summer=TINY_WEEKS_SUMMER, study_weeks_winter=TINY_WEEKS_WINTER,
+        val_days=tuple((m + timedelta(days=2)).isoformat() for m in mondays),
+        eval_days=TINY_EVAL_DAYS, robustness_days=(),
+    )
+
+
+@pytest.fixture(scope="session")
+def _tiny_study_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """tiny_study written once per session (compressing its sound takes seconds)."""
+    from acras.dataset import build_dataset
+    from acras.flights import build_passes, passes_path
+
+    root = tmp_path_factory.mktemp("tiny_study")
+    cfg = _tiny_cfg(root)
+    tracks = []
+    for i, monday in enumerate(map(date.fromisoformat, cfg.study_weeks_summer
+                                   + cfg.study_weeks_winter)):
+        for st in sorted(cfg.stations):
+            write_slot(cfg, st, monday + timedelta(days=1), "prop", tone_db=30,
+                       fixed_dir=_SOURCE_DIR)
+            _write_day_sound(cfg, st, monday + timedelta(days=2), "val", 1200, 14, labels=True)
+        tracks.append(_prop_track(monday + timedelta(days=1), i))
+    for day in map(date.fromisoformat, TINY_EVAL_DAYS):
+        for st in sorted(cfg.stations):
+            _write_day_sound(cfg, st, day, "eval", 900, 10, labels=False)
+    trk = pd.concat(tracks, ignore_index=True)
+    write_tracks(cfg, trk)
+    passes_path(cfg).parent.mkdir(parents=True, exist_ok=True)
+    build_passes(trk, cfg).to_parquet(passes_path(cfg), index=False)
+    build_dataset(cfg)
+    return root
+
+
+@pytest.fixture
+def tiny_study(_tiny_study_root: Path, tmp_path: Path) -> Config:
+    """Ten study weeks (5 summer, 5 winter: two per CV group) at both stations, in tmp_path.
+
+    Per week and station: a 900 s prop slot on Tuesday 10:00 UTC (PROP labels and a 30 dB tone
+    300-360 s into it; one PROP aircraft in tracks and passes) and 1200 s of sound from 14:00 on
+    Wednesday, the week's val day (all-NONE labels). Both eval days carry 900 s of sound and no
+    labels. All sound has a steady background source at _SOURCE_DIR. Windows are built by
+    build_dataset. Returns the study's config (data and outputs under tmp_path).
+    """
+    shutil.copytree(_tiny_study_root, tmp_path, dirs_exist_ok=True)
+    return _tiny_cfg(tmp_path)

@@ -211,29 +211,14 @@ def _cmd_noise_maps(args: argparse.Namespace, cfg: Config) -> int:
     from acras.background import (
         map_from_counts,
         noise_map_path,
-        peak_counts,
+        none_counts_by_season,
         save_noise_map,
     )
-    from acras.config import season_of
-    from acras.download import load_sound
-    from acras.labels import DAY_S, Label, _day_start, labels_path, load_labels
     from acras.quality import select_days
 
     if _missing_stage(cfg.data_dir() / "interim" / "labels", "label"):
         return 1
-    counts: dict[tuple[str, str], Any] = {}
-    for st, days in select_days(cfg).items():
-        for day in days:
-            if not labels_path(cfg, st, day).exists():
-                continue
-            start = _day_start(day)
-            block = load_sound(cfg, st, start, start + DAY_S)
-            if not len(block.t):
-                continue
-            lab = load_labels(cfg, st, day).set_index("ts")["label"]
-            none = lab.reindex(block.t, fill_value=Label.UNSURE).to_numpy() == Label.NONE
-            key = (st, season_of(start))
-            counts[key] = counts.get(key, 0) + peak_counts(block.lf_az, block.lf_el, none)
+    counts = none_counts_by_season(cfg, select_days(cfg))
     for (st, season), c in sorted(counts.items()):
         path = noise_map_path(cfg, st, season)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -257,6 +242,71 @@ def _cmd_build_dataset(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+_MODEL_KINDS = ("baseline", "cnn", "energy")
+_FINAL_KINDS = ("baseline", "cnn")
+_SEASONS = ("summer", "winter")
+
+
+def _model_inputs_missing(cfg: Config) -> bool:
+    """True (with a hint logged) if passes, slots or training windows are not built yet."""
+    from acras.dataset import windows_dir
+    from acras.download import slots_path
+    from acras.flights import passes_path
+
+    return (
+        _missing_stage(passes_path(cfg), "build-passes")
+        or _missing_stage(slots_path(cfg), "plan-slots")
+        or _missing_stage(windows_dir(cfg), "build-dataset")
+    )
+
+
+def _cmd_cv(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.models.cv import run_cv
+
+    if _model_inputs_missing(cfg):
+        return 1
+    mean = run_cv(args.model, cfg).set_index("fold").loc["mean"]
+    log.info("cv %s: mean recall_core %.3f at %.2f FA/h", args.model, mean["recall_core"],
+             mean["fa_per_hour"])
+    return 0
+
+
+def _cmd_transfer(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.models.cv import Filter, run_transfer
+
+    if _model_inputs_missing(cfg):
+        return 1
+    every = tuple(sorted(cfg.stations))
+    train = Filter((args.train_station,) if args.train_station else every, args.train)
+    test = Filter((args.test_station,) if args.test_station else every, args.test)
+    if train == test:
+        log.error("give different sides: --train/--test seasons or --train-station/--test-station")
+        return 2
+    run_transfer(args.model, train, test, cfg)
+    return 0
+
+
+def _cmd_train_final(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.models.cv import train_final
+
+    if _model_inputs_missing(cfg):
+        return 1
+    log.info("final %s bundle in %s", args.model, train_final(args.model, cfg))
+    return 0
+
+
+def _cmd_select_final(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.models.cv import FINAL_KINDS, select_final
+
+    for kind in FINAL_KINDS:
+        if _missing_stage(cfg.results_dir() / f"cv_{kind}.csv", f"cv --model {kind}"):
+            return 1
+        if _missing_stage(cfg.models_dir() / f"final_{kind}", f"train-final --model {kind}"):
+            return 1
+    log.info("final bundle in %s", select_final(cfg))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acras", description="Propeller aircraft detection from ACRAS stations."
@@ -277,6 +327,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("calibrate", help="Fit the sound delay and flag inaudible propeller passes.")
     sub.add_parser("noise-maps", help="Build label-cleaning noise maps from NONE seconds.")
     sub.add_parser("build-dataset", help="Build the training windows per station and week.")
+    cv = sub.add_parser("cv", help="Week-grouped cross-validation -> results/cv_{model}.csv.")
+    cv.add_argument("--model", required=True, choices=_MODEL_KINDS)
+    tr = sub.add_parser("transfer", help="Train on one season or station, test on the other.")
+    tr.add_argument("--model", required=True, choices=_MODEL_KINDS)
+    tr.add_argument("--train", choices=_SEASONS, help="training season")
+    tr.add_argument("--test", choices=_SEASONS, help="test season")
+    tr.add_argument("--train-station", choices=sorted(CFG.stations), help="training station")
+    tr.add_argument("--test-station", choices=sorted(CFG.stations), help="test station")
+    tf = sub.add_parser("train-final", help="Train the final bundle -> models/final_{model}/.")
+    tf.add_argument("--model", required=True, choices=_FINAL_KINDS)
+    sub.add_parser("select-final", help="Copy the model chosen by CV to models/final/.")
     return parser
 
 
@@ -301,6 +362,10 @@ def main(argv: list[str] | None = None) -> int:
         "calibrate": _cmd_calibrate,
         "noise-maps": _cmd_noise_maps,
         "build-dataset": _cmd_build_dataset,
+        "cv": _cmd_cv,
+        "transfer": _cmd_transfer,
+        "train-final": _cmd_train_final,
+        "select-final": _cmd_select_final,
     }
     handler = handlers.get(args.command)
     if handler is None:

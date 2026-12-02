@@ -1,13 +1,14 @@
 """Sound preprocessing: hum removal, noise maps and the sweeping-source mask."""
 
 import logging
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 import numpy as np
 
-from acras.config import Config
+from acras.config import Config, season_of
 from acras.sound import SoundBlock, slice_time
 
 log = logging.getLogger(__name__)
@@ -112,6 +113,52 @@ def build_noise_map(
     return map_from_counts(counts, station, season)
 
 
+def _day_start(day: date) -> int:
+    return int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
+
+
+def day_none_counts(cfg: Config, station: str, day: date) -> np.ndarray | None:
+    """Direction-peak counts (`peak_counts`) over the NONE seconds of one station-day.
+
+    None when the day has no labels or no stored sound.
+    """
+    from acras.download import load_sound
+    from acras.labels import Label, labels_path, load_labels
+
+    if not labels_path(cfg, station, day).exists():
+        return None
+    start = _day_start(day)
+    block = load_sound(cfg, station, start, start + DAY_S)
+    if not len(block.t):
+        return None
+    lab = load_labels(cfg, station, day).set_index("ts")["label"]
+    none = lab.reindex(block.t, fill_value=Label.UNSURE).to_numpy() == Label.NONE
+    return peak_counts(block.lf_az, block.lf_el, none)
+
+
+def none_counts_by_season(
+    cfg: Config,
+    days: Mapping[str, Iterable[date]],
+    cache: dict[tuple[str, date], np.ndarray | None] | None = None,
+) -> dict[tuple[str, str], np.ndarray]:
+    """NONE-second peak counts of the given station-days, summed per (station, season).
+
+    `cache` keeps each station-day's counts across calls, so cross-validation reads a day's
+    sound once however many folds train on it.
+    """
+    cache = {} if cache is None else cache
+    counts: dict[tuple[str, str], np.ndarray] = {}
+    for st, ds in sorted(days.items()):
+        for day in ds:
+            if (st, day) not in cache:
+                cache[(st, day)] = day_none_counts(cfg, st, day)
+            c = cache[(st, day)]
+            if c is not None:
+                key = (st, season_of(_day_start(day)))
+                counts[key] = counts.get(key, 0) + c
+    return counts
+
+
 def noise_density(nm: NoiseMap, az_bin: np.ndarray, el_bin: np.ndarray) -> np.ndarray:
     return nm.density[np.asarray(az_bin), np.asarray(el_bin)]
 
@@ -193,7 +240,7 @@ def day_sweep(cfg: Config, station: str, day: date, nm: NoiseMap) -> np.ndarray:
     """bool[86400] sweep mask of a station-day on the day's second grid, dilated by margin_s."""
     from acras.download import load_sound
 
-    start = int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
+    start = _day_start(day)
     block = slice_time(load_sound(cfg, station, start, start + DAY_S), start, start + DAY_S)
     grid = np.zeros(DAY_S, dtype=bool)
     if len(block.t):

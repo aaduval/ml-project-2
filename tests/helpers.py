@@ -550,11 +550,13 @@ def windows_with_peak(n: int, az_bin: int, el_bin: int, W: int = CFG.window_s):
 
 
 def write_slot(
-    cfg, station: str, day: date, kind: str, n: int = 900, prop: bool = True
+    cfg, station: str, day: date, kind: str, n: int = 900, prop: bool = True, tone_db: int = 0,
+    fixed_dir: tuple[int, int] | None = None,
 ) -> None:
     """Sound, labels and a slots.parquet row for one slot of n seconds from 10:00 UTC of `day`.
 
-    Labels: whole day NONE except (if `prop`) a PROP block 300..360 s into the slot.
+    Labels: whole day NONE except (if `prop`) a PROP block 300..360 s into the slot; `tone_db`
+    adds a tone on the 100-104 Hz bins over those PROP seconds; `fixed_dir` as synthetic_block.
     """
     from acras.download import SoundSlot, load_slots, save_slots, slot_path, slots_path
     from acras.labels import Label, save_labels
@@ -564,7 +566,11 @@ def write_slot(
     slot = SoundSlot(station, start, start + n, kind)
     path = slot_path(cfg, slot)
     path.parent.mkdir(parents=True, exist_ok=True)
-    save_sound(synthetic_block(n=n, station=station, start_ts=start), path)
+    burst = (300, 360, 100, tone_db) if prop and tone_db else None
+    save_sound(
+        synthetic_block(n=n, station=station, start_ts=start, burst=burst, fixed_dir=fixed_dir),
+        path,
+    )
     day0 = start - 10 * 3600
     label = np.full(86_400, int(Label.NONE), dtype=np.int8)
     if prop:

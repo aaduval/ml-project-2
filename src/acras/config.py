@@ -88,6 +88,9 @@ class Config:
     # Site option (spec 6.8): models see noise-map density at the direction peak (x.nd). Off for
     # the site-free headline model; cv.py and score_sound fill nd only when it is on.
     use_noise_density: bool = False
+    # Spec 6.8: training windows get a time-reversed copy each (never early-stopping windows,
+    # threshold days or test slots).
+    augment_time_reverse: bool = True
     fault_db: float = -95.0
     fault_band_hz: tuple[int, int] = (400, 800)  # inclusive; LF column k is k Hz
     fault_hours_utc: tuple[int, int] = (0, 4)
