@@ -27,6 +27,16 @@ def device() -> torch.device:
     return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 
 
+def rotate_azimuth(az: np.ndarray) -> np.ndarray:
+    """az [n, W, 180] rolled per window (wrapping) so its first second's peak bin is bin 0.
+
+    Spec 6.7: no absolute bearing reaches the model, only azimuth relative to the window start.
+    """
+    first_peak = az[:, 0, :].argmax(axis=1)
+    bins = (np.arange(az.shape[2]) + first_peak[:, None]) % az.shape[2]
+    return np.take_along_axis(az, bins[:, None, :], axis=2)
+
+
 class _Net(nn.Module):
     def __init__(self, channels: tuple[int, ...]) -> None:
         super().__init__()
@@ -53,7 +63,7 @@ class _Net(nn.Module):
 
 
 class CnnModel:
-    """WindowModel on spec and az/el (x.nd is not used); early stopping on validation AP."""
+    """WindowModel on spec, bearing-free az and el (x.nd is not used); early stopping on val AP."""
 
     def __init__(self, cfg: Config = CFG) -> None:
         self._cfg = cfg
@@ -64,9 +74,12 @@ class CnnModel:
     def _inputs(
         self, x: WindowArrays, idx: np.ndarray | slice
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """One batch cast from float16: spec as a 1-channel image, az|el as channels over time."""
+        """One batch cast from float16: spec as a 1-channel image, az|el as channels over time.
+
+        Azimuth goes through `rotate_azimuth` here, so x keeps the raw arrays.
+        """
         spec = torch.from_numpy(x.spec[idx].astype(np.float32)).unsqueeze(1)
-        az_el = np.concatenate([x.az[idx], x.el[idx]], axis=2).astype(np.float32)
+        az_el = np.concatenate([rotate_azimuth(x.az[idx]), x.el[idx]], axis=2).astype(np.float32)
         direction = torch.from_numpy(az_el).transpose(1, 2)
         return spec.to(self._dev), direction.to(self._dev)
 

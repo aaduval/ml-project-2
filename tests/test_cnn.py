@@ -1,17 +1,30 @@
 from dataclasses import replace
 
 import numpy as np
-from helpers import random_windows, separable_window_sets, spy
+from helpers import random_windows, separable_window_sets, spy, windows_with_az_ramp
 from sklearn.metrics import roc_auc_score
 
 from acras.config import CFG
 from acras.detector import MODEL_TYPES
-from acras.models.cnn import CnnModel
+from acras.models.cnn import CnnModel, rotate_azimuth
 
 
 def test_forward_shape():
     m = CnnModel()
     assert m.predict_proba(random_windows(n=5)).shape == (5,)
+
+
+def test_rotate_azimuth_puts_first_second_peak_at_bin_0():
+    az = windows_with_az_ramp(n=2, deg_s=2.0).az  # the first second already peaks at bin 0
+    assert np.array_equal(rotate_azimuth(np.roll(az, 170, axis=2)), az)  # wraps past bin 179
+
+
+def test_cnn_sees_no_absolute_bearing():
+    x = windows_with_az_ramp(n=4, deg_s=2.0)  # one azimuth peak per second
+    m = CnnModel()
+    p = m.predict_proba(x)
+    for k in (37, 170):
+        assert np.allclose(m.predict_proba(replace(x, az=np.roll(x.az, k, axis=2))), p, atol=1e-6)
 
 
 def test_cnn_learns_separable_data():
