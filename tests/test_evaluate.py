@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 from helpers import NOON, ST1, straight_track, ts
 
+from acras.aircraft_types import AircraftClass
 from acras.config import CFG
 from acras.evaluate import (
     MATCH_COLS,
@@ -195,6 +196,20 @@ def test_event_spilling_past_pass_adds_false_alarm_piece():
     assert match_events(ev, truth, segs, CFG)["outcome"].tolist() == ["hit", "false_alarm"]
 
 
+@pytest.mark.parametrize("jet_arr,outcomes", [
+    ((NOON + 30, NOON + 89), ["hit"]),                  # inside the PROP interval: no row of its own
+    ((NOON + 60, NOON + 239), ["hit", "wrong_type"]),   # running past it: wrong_type as well
+])
+def test_jet_inside_a_prop_interval_adds_no_row(jet_arr, outcomes):
+    truth = truth_frame([
+        truth_row("p1", "PROP", (NOON, NOON + 119), core=(NOON + 40, NOON + 79)),
+        truth_row("j1", "JET", jet_arr),
+    ])
+    ev = [Event(EVAL_STATION, NOON, max(NOON + 119, jet_arr[1]), 0.9)]
+    segs = [segment_from(np.full(600, 0.9), start_ts=NOON - 100)]
+    assert match_events(ev, truth, segs, CFG)["outcome"].tolist() == outcomes
+
+
 def test_constant_high_scorer_gives_many_false_alarms():
     seg, truth = constant_segment_with_passes(score=0.99, hours=1, core_props=1, jets=5)  # passes evenly spaced, not overlapping
     m = match_events(events_from_scores(seg, 0.5, CFG), truth, [seg], CFG)
@@ -223,6 +238,24 @@ def test_truth_prop_radius_and_engine():
     assert CFG.truth_prop_outer_km == 10.0 and CFG.min_scorable_frac == 0.5
     assert len(t) == 1 and t["band"].iloc[0] == "6-10" and t["engine"].iloc[0] == "piston" and not t["core"].iloc[0]
     assert len(truth_for(trk, type_code="P28A", cfg=replace(CFG, truth_prop_outer_km=5.0))) == 0
+
+
+def test_truth_keeps_only_airborne_prop_jet_heli_passes():
+    trk = straight_track(ST1, closest_km=1.0, alt_m=1500, speed_ms=60, t_closest=NOON, duration_s=900)
+    trk = trk.assign(type_code="P28A", callsign="TEST1")
+    p = build_passes(trk, CFG).query("station == @EVAL_STATION")
+    assert len(p) == 1 and p["airborne"].iloc[0] and p["cls"].iloc[0] == AircraftClass.PROP
+    passes = pd.concat([
+        p.assign(pass_id="kept"),
+        p.assign(pass_id="ground", airborne=False),
+        p.assign(pass_id="other", cls=AircraftClass.OTHER),
+        p.assign(pass_id="unknown", cls=AircraftClass.UNKNOWN),
+    ], ignore_index=True)
+    t = truth_passes(
+        passes, interpolate_tracks(trk, CFG.pass_gap_s), CFG.stations[EVAL_STATION],
+        CFG.default_temp_c, CFG.delay_offset_s[EVAL_STATION], CFG,
+    )
+    assert t["pass_id"].tolist() == ["kept"]
 
 
 def test_intervals():
