@@ -16,13 +16,29 @@ def test_forward_shape():
     assert m.predict_proba(random_windows(n=5)).shape == (5,)
 
 
-def test_rotate_azimuth_puts_first_second_peak_at_bin_0():
+QUIET = (0, 1, 2, CFG.window_s)  # leading seconds without an azimuth peak, per window
+
+
+def quiet_start_ramps():
+    """windows_with_az_ramp (second t peaks at bin t), window i silent for its first QUIET[i] s."""
+    x = windows_with_az_ramp(n=len(QUIET), deg_s=2.0)
+    az = x.az.copy()
+    for i, q in enumerate(QUIET):
+        az[i, :q] = 0
+    return replace(x, az=az)
+
+
+def test_rotate_azimuth_puts_first_peak_at_bin_0():
     az = windows_with_az_ramp(n=2, deg_s=2.0).az  # the first second already peaks at bin 0
     assert np.array_equal(rotate_azimuth(np.roll(az, 170, axis=2)), az)  # wraps past bin 179
+    quiet = quiet_start_ramps().az
+    rot = rotate_azimuth(np.roll(quiet, 170, axis=2))
+    assert [rot[i, q].argmax() for i, q in enumerate(QUIET[:-1])] == [0, 0, 0]
+    assert np.array_equal(rot, rotate_azimuth(quiet)) and not rot[-1].any()
 
 
 def test_cnn_sees_no_absolute_bearing():
-    x = windows_with_az_ramp(n=4, deg_s=2.0)  # one azimuth peak per second
+    x = quiet_start_ramps()  # one azimuth peak per second after a quiet start
     m = CnnModel()
     p = m.predict_proba(x)
     for k in (37, 170):

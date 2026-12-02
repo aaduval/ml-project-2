@@ -28,12 +28,14 @@ def device() -> torch.device:
 
 
 def rotate_azimuth(az: np.ndarray) -> np.ndarray:
-    """az [n, W, 180] rolled per window (wrapping) so its first second's peak bin is bin 0.
+    """az [n, W, 180] rolled per window (wrapping) so the window's first peak sits at bin 0.
 
-    Spec 6.7: no absolute bearing reaches the model, only azimuth relative to the window start.
+    The first peak is the argmax bin of the first second with any nonzero azimuth; a window with
+    none (all zeros) is left as it is. Spec 6.7: no absolute bearing reaches the model.
     """
-    first_peak = az[:, 0, :].argmax(axis=1)
-    bins = (np.arange(az.shape[2]) + first_peak[:, None]) % az.shape[2]
+    first = (az != 0).any(axis=2).argmax(axis=1)  # 0 for an all-zero window: rolled by 0
+    peak = az[np.arange(len(az)), first].argmax(axis=1)
+    bins = (np.arange(az.shape[2]) + peak[:, None]) % az.shape[2]
     return np.take_along_axis(az, bins[:, None, :], axis=2)
 
 
