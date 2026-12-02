@@ -212,6 +212,34 @@ def test_a_failed_rollback_logs_both_paths_and_keeps_the_original_error(
     assert ".m.old" in caplog.text and str(path) in caplog.text and "rollback refused" in caplog.text
 
 
+def test_save_restores_a_bundle_stranded_by_a_failed_rollback(tmp_path, caplog):
+    path = tmp_path / "m"
+    save_bundle(replace(bundle_with(MeanModel()), threshold=0.25), path)
+    path.rename(tmp_path / ".m.old")  # what a failed rollback leaves: only the .old copy
+    with caplog.at_level(logging.WARNING):
+        save_bundle(replace(bundle_with(MeanModel()), threshold=0.75), path)
+    assert "restor" in caplog.text and load_bundle(path).threshold == 0.75
+    assert not (tmp_path / ".m.old").exists()
+
+
+def test_save_keeps_a_stranded_bundle_when_the_new_save_fails(tmp_path, monkeypatch):
+    path = tmp_path / "m"
+    save_bundle(replace(bundle_with(MeanModel()), threshold=0.25), path)
+    path.rename(tmp_path / ".m.old")
+    real_rename = Path.rename
+
+    def fail_into_place(self: Path, target: Path) -> Path:
+        if self.name.endswith(".saving"):
+            raise OSError("disk went away")
+        return real_rename(self, target)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "rename", fail_into_place)
+        with pytest.raises(OSError, match="disk went away"):
+            save_bundle(bundle_with(MeanModel()), path)
+    assert load_bundle(path).threshold == 0.25  # the stranded copy was put back first
+
+
 def test_a_failed_cleanup_of_the_old_bundle_is_logged(tmp_path, monkeypatch, caplog):
     save_bundle(bundle_with(MeanModel()), tmp_path / "m")
     real_rmtree = shutil.rmtree

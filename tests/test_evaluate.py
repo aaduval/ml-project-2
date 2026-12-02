@@ -1,3 +1,4 @@
+import logging
 from dataclasses import replace
 
 import numpy as np
@@ -277,6 +278,13 @@ def test_threshold_for_far():
     segs, truth = one_hour_noise_with_spikes(heights=[0.6, 0.7, 0.8])  # 3 isolated false spikes
     th = threshold_for_far(segs, truth, 1.0, CFG)
     assert 0.7 < th <= 0.8
+
+
+def test_threshold_for_far_warns_when_the_cap_cannot_be_met(caplog):
+    segs, truth = one_hour_noise_with_spikes(heights=[0.6, 0.7, 0.8])
+    with caplog.at_level(logging.WARNING, logger="acras.evaluate"):
+        th = threshold_for_far(segs, truth, 0.0, CFG)  # no threshold gives 0 FA/h here
+    assert th > 0 and "cannot meet" in caplog.text and "0.00" in caplog.text
 
 
 def test_threshold_scan_stops_at_first_violation():

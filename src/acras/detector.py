@@ -114,6 +114,7 @@ def make_provenance(
         "train_groups": list(train_groups),
         "threshold_groups": list(threshold_groups),
         "seed": cfg.seed,
+        "augment_time_reverse": cfg.augment_time_reverse,
         "sklearn_version": metadata.version("scikit-learn"),
         "torch_version": metadata.version("torch"),  # without importing torch
     }
@@ -125,6 +126,10 @@ def save_bundle(b: ModelBundle, path: Path) -> None:
     """
     if path.exists() and not (path / _META_FILE).is_file():
         raise ValueError(f"{path} exists and is not a model bundle; refusing to replace it")
+    old = path.with_name(f".{path.name}.old")
+    if not path.exists() and (old / _META_FILE).is_file():
+        log.warning("restoring %s from %s: an earlier save failed to roll back", path, old)
+        old.rename(path)  # the last good bundle; never delete it
     tmp = path.with_name(f".{path.name}.saving")
     if tmp.exists():  # left by a save that died
         shutil.rmtree(tmp)
@@ -136,7 +141,6 @@ def save_bundle(b: ModelBundle, path: Path) -> None:
     meta = {"kind": b.kind, "threshold": b.threshold, "config": b.config,
             "provenance": b.provenance}
     (tmp / _META_FILE).write_text(json.dumps(meta, indent=2))
-    old = path.with_name(f".{path.name}.old")
     if old.exists():  # left by a save that died
         shutil.rmtree(old)
     had_old = path.exists()

@@ -362,8 +362,12 @@ def threshold_for_far(
         raise ValueError(f"no scored seconds (daytime_only={daytime_only}) to select a threshold on")
     candidates = np.unique(threshold_candidates(np.concatenate([s.scores for s in segs]), cfg))[::-1]
     chosen = candidates[0]
-    for th in candidates:
-        if _n_false(segs, truth, th, cfg, daytime_only) / hours > max_fa_per_hour:
+    for i, th in enumerate(candidates):
+        fa = _n_false(segs, truth, th, cfg, daytime_only) / hours
+        if fa > max_fa_per_hour:
+            if i == 0:
+                log.warning("cannot meet %.2f FA/h: even the highest threshold %.4f reaches %.2f",
+                            max_fa_per_hour, th, fa)
             break
         chosen = th
     log.info("threshold %.4f for <= %.2f FA/h over %.1f scored h", chosen, max_fa_per_hour, hours)
