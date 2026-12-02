@@ -52,6 +52,7 @@ from acras.evaluate import (
     ScoredSegment,
     events_from_scores,
     match_events,
+    pool_counts,
     summarize,
     threshold_for_far,
     truth_passes,
@@ -265,12 +266,50 @@ def _fit_bundle(
     return dataclasses.replace(b, threshold=th)
 
 
+def run_suffix(cfg: Config) -> str:
+    """Name suffix of a run's outputs: "" for default flags, else "_nd" (use_noise_density) then
+    "_norev" (no time-reverse augmentation), so a flagged run never overwrites the default one."""
+    return ("_nd" if cfg.use_noise_density else "") + (
+        "" if cfg.augment_time_reverse else "_norev")
+
+
+def cv_table(fold_rows: list[dict[str, Any]]) -> pd.DataFrame:
+    """The fold rows, then `mean` and `std` over them and a `pooled` row: counts summed over the
+    folds, recall_core and fa_per_hour from the sums with 95 % Wilson and Poisson bounds."""
+    per_fold = pd.DataFrame(fold_rows)
+    num = per_fold.drop(columns="fold")
+    pooled = pool_counts(num.assign(_all=0), ["_all"]).drop(columns="_all").iloc[0]
+    return pd.DataFrame(
+        [*fold_rows, {"fold": "mean", **num.mean()}, {"fold": "std", **num.std()},
+         {"fold": "pooled", **pooled}])
+
+
+def _nan_folds(df: pd.DataFrame) -> list[int]:
+    """Folds of a CV table whose recall_core or fa_per_hour is NaN."""
+    folds = df[df["fold"].str.isdigit()]
+    return [int(f) for f in folds.loc[folds[["recall_core", "fa_per_hour"]].isna().any(axis=1),
+                                      "fold"]]
+
+
+def _merged_fold_rows(path: Path, new: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fold rows of the table at `path` (if any) with `new` rows replacing the same folds."""
+    old: list[dict[str, Any]] = []
+    if path.exists():
+        df = pd.read_csv(path, dtype={"fold": str})
+        old = df[df["fold"].str.isdigit()].to_dict("records")
+    by_fold = {r["fold"]: r for r in [*old, *new]}
+    return [by_fold[f] for f in sorted(by_fold, key=int)]
+
+
 def _run_folds(
-    kind: str, cfg: Config, train: Filter, test: Filter, folds: Iterable[int] | None
+    kind: str, cfg: Config, train: Filter, test: Filter, folds: Iterable[int] | None, path: Path
 ) -> pd.DataFrame:
-    """One row per fold (`summarize` counts and rates, threshold), then mean and std rows."""
+    """Fold rows (`summarize` counts and rates, threshold) merged into the table at `path`, then
+    mean, std and pooled rows. The table is rewritten after every fold, so a crash keeps the
+    folds done; rows already in it for other folds stay (they may come from other runs)."""
     study = _Study.load(cfg)
-    rows = []
+    rows: list[dict[str, Any]] = []
+    table = pd.DataFrame()
     for k in range(cfg.n_groups) if folds is None else folds:
         train_groups, val, test_group = fold_split(k, cfg.n_groups)
         b = _fit_bundle(study, kind, train_groups, val, train, (train, test))
@@ -279,10 +318,12 @@ def _run_folds(
         row = evaluate_segments(segs, _truth(study, slots), b.threshold, cfg)
         log.info("%s fold %d: recall_core %.3f, %.2f FA/h over %.1f h", kind, k,
                  row["recall_core"], row["fa_per_hour"], row["scored_hours"])
+        if math.isnan(row["recall_core"]) or math.isnan(row["fa_per_hour"]):
+            log.warning("%s fold %d has NaN recall_core or fa_per_hour (no scorable core pass or "
+                        "no scored hours): select_final will refuse the table", kind, k)
         rows.append({"fold": str(k), "threshold": b.threshold, **row})
-    per_fold = pd.DataFrame(rows)
-    num = per_fold.drop(columns="fold")
-    return pd.DataFrame([*rows, {"fold": "mean", **num.mean()}, {"fold": "std", **num.std()}])
+        table = _save_csv(cv_table(_merged_fold_rows(path, rows)), path)
+    return table
 
 
 def _save_csv(df: pd.DataFrame, path: Path) -> pd.DataFrame:
@@ -297,10 +338,13 @@ def _all_stations(cfg: Config) -> Filter:
 
 
 def run_cv(kind: str, cfg: Config, folds: Iterable[int] | None = None) -> pd.DataFrame:
-    """Cross-validate `kind` over `folds` (all by default) -> results/cv_{kind}.csv."""
+    """Cross-validate `kind` over `folds` (all by default) -> results/cv_{kind}{run_suffix}.csv.
+
+    The new fold rows are merged into the existing table, which keeps its other folds (possibly
+    from different runs); mean, std and pooled rows are recomputed over the merged fold rows."""
     every = _all_stations(cfg)
-    return _save_csv(_run_folds(kind, cfg, every, every, folds),
-                     cfg.results_dir() / f"cv_{kind}.csv")
+    return _run_folds(kind, cfg, every, every, folds,
+                      cfg.results_dir() / f"cv_{kind}{run_suffix(cfg)}.csv")
 
 
 def _side_name(side: Filter, cfg: Config) -> str:
@@ -313,47 +357,70 @@ def run_transfer(
 ) -> pd.DataFrame:
     """The CV fold loop with training windows, early stopping and threshold days from `train`
     and metrics on `test` slots of the test group only (the stations hear the same passes, so
-    the two sides never share weeks) -> results/transfer_{kind}_{train}_to_{test}.csv (R25)."""
-    name = f"transfer_{kind}_{_side_name(train, cfg)}_to_{_side_name(test, cfg)}.csv"
-    return _save_csv(_run_folds(kind, cfg, train, test, folds), cfg.results_dir() / name)
+    the two sides never share weeks) -> results/transfer_{kind}_{train}_to_{test}{run_suffix}.csv
+    (R25). Merges into an existing table like `run_cv`."""
+    name = (f"transfer_{kind}_{_side_name(train, cfg)}_to_{_side_name(test, cfg)}"
+            f"{run_suffix(cfg)}.csv")
+    return _run_folds(kind, cfg, train, test, folds, cfg.results_dir() / name)
 
 
 def train_final(kind: str, cfg: Config) -> Path:
     """Bundle trained on groups 0..n-2, early-stopped and thresholded on group n-1's windows and
-    val days -> models/final_{kind}/."""
+    val days -> models/final_{kind}{run_suffix}/."""
     study = _Study.load(cfg)
     train, val = list(range(cfg.n_groups - 1)), cfg.n_groups - 1
     every = _all_stations(cfg)
     b = _fit_bundle(study, kind, train, val, every, (every,),
                     make_provenance(cfg, train, [val], study.delta))
-    path = cfg.models_dir() / f"final_{kind}"
+    path = cfg.models_dir() / f"final_{kind}{run_suffix(cfg)}"
     save_bundle(b, path)
     return path
 
 
 def _cv_means(cfg: Config, kind: str) -> dict[str, float]:
-    """Mean-row recall_core and fa_per_hour of a CV table that holds every fold 0..n_groups-1."""
-    path = cfg.results_dir() / f"cv_{kind}.csv"
-    df = pd.read_csv(path, dtype={"fold": str}).set_index("fold")
-    missing = sorted(set(range(cfg.n_groups)) - {int(f) for f in df.index if f.isdigit()})
+    """Mean-row recall_core and fa_per_hour of a CV table that holds every fold 0..n_groups-1,
+    none with a NaN metric (the mean would skip it)."""
+    path = cfg.results_dir() / f"cv_{kind}{run_suffix(cfg)}.csv"
+    df = pd.read_csv(path, dtype={"fold": str})
+    missing = sorted(set(range(cfg.n_groups)) - {int(f) for f in df["fold"] if f.isdigit()})
     if missing:
         raise ValueError(
             f"{path} lacks fold rows {missing} of {cfg.n_groups}: rerun `acras cv --model {kind}`"
             " over all folds"
         )
+    if nan_folds := _nan_folds(df):
+        raise ValueError(f"{path} has NaN recall_core or fa_per_hour in folds {nan_folds}")
+    df = df.set_index("fold")
     means = {m: float(df.loc["mean", m]) for m in ("recall_core", "fa_per_hour")}
     if any(math.isnan(v) for v in means.values()):
-        raise ValueError(f"cv_{kind}.csv has no mean recall_core / fa_per_hour: {means}")
+        raise ValueError(f"{path.name} has no mean recall_core / fa_per_hour: {means}")
     return means
 
 
+def _check_flags(b: ModelBundle, path: Path, cfg: Config) -> None:
+    """Raise ValueError if the bundle was trained with other site or augmentation flags than cfg."""
+    got = {"use_noise_density": b.config.get("use_noise_density"),
+           "augment_time_reverse": b.provenance.get("augment_time_reverse")}
+    want = {"use_noise_density": cfg.use_noise_density,
+            "augment_time_reverse": cfg.augment_time_reverse}
+    if got != want:
+        raise ValueError(f"{path} was trained with {got}, but select_final runs with {want}")
+
+
 def select_final(cfg: Config) -> Path:
-    """Copy final_{kind} of the kind with the higher CV mean recall_core (tie: lower mean
-    fa_per_hour) to models/final/, with both CV means as `selected_by`. Eval days play no part."""
+    """Copy final_{kind}{run_suffix} of the kind with the higher CV mean recall_core (tie: lower
+    mean fa_per_hour) to models/final{run_suffix}/, with both CV means as `selected_by`. Raises
+    ValueError if a candidate bundle's flags differ from cfg's. Eval days play no part."""
+    suffix = run_suffix(cfg)
     means = {kind: _cv_means(cfg, kind) for kind in FINAL_KINDS}
+    bundles = {}
+    for kind in FINAL_KINDS:
+        path = cfg.models_dir() / f"final_{kind}{suffix}"
+        bundles[kind] = load_bundle(path)
+        _check_flags(bundles[kind], path, cfg)
     best = max(FINAL_KINDS, key=lambda k: (means[k]["recall_core"], -means[k]["fa_per_hour"]))
-    b = load_bundle(cfg.models_dir() / f"final_{best}")
-    path = cfg.models_dir() / "final"
+    b = bundles[best]
+    path = cfg.models_dir() / f"final{suffix}"
     save_bundle(dataclasses.replace(b, provenance={**b.provenance, "selected_by": means}), path)
     log.info("selected %s by CV: %s", best, means)
     return path

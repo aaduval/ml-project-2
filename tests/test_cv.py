@@ -1,3 +1,4 @@
+import logging
 import shutil
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
@@ -37,7 +38,9 @@ from acras.evaluate import (
 )
 from acras.models.cv import (
     Filter,
+    cv_table,
     run_cv,
+    run_suffix,
     run_transfer,
     score_slots,
     select_final,
@@ -45,7 +48,7 @@ from acras.models.cv import (
     val_day_slots,
 )
 
-FOLD_ROWS = "fold != 'mean' and fold != 'std'"
+FOLD_ROWS = "fold != 'mean' and fold != 'std' and fold != 'pooled'"
 
 
 def utc_day(t: int) -> date:
@@ -67,7 +70,8 @@ def groups_of(call, cfg) -> list[int]:
 
 
 def write_cv_means(
-    cfg, recall: dict[str, float], fa: dict[str, float] | None = None, folds: int | None = None
+    cfg, recall: dict[str, float], fa: dict[str, float] | None = None, folds: int | None = None,
+    suffix: str = "",
 ) -> None:
     """results/cv_{kind}.csv: rows for folds 0..folds-1 (default: every group), then mean and std
     rows, all with that kind's recall_core and fa_per_hour."""
@@ -78,7 +82,7 @@ def write_cv_means(
         pd.DataFrame({"fold": [*map(str, range(n)), "mean", "std"],
                       "recall_core": [r] * (n + 1) + [0.0],
                       "fa_per_hour": [f] * (n + 1) + [0.0]}).to_csv(
-            cfg.results_dir() / f"cv_{kind}.csv", index=False)
+            cfg.results_dir() / f"cv_{kind}{suffix}.csv", index=False)
 
 
 @dataclass(frozen=True)
@@ -124,7 +128,7 @@ def test_cv_has_one_row_per_fold(baseline_run):
     assert len(folds) == cfg.n_groups and "recall_core" in df
     assert {"n_core_passes", "n_core_hit", "n_false_alarm", "n_wrong_type", "scored_hours",
             "threshold"} <= set(df.columns)
-    assert list(df["fold"].iloc[-2:]) == ["mean", "std"]
+    assert list(df["fold"].iloc[-3:]) == ["mean", "std", "pooled"]
     assert df.set_index("fold").loc["mean", "scored_hours"] == pytest.approx(
         folds["scored_hours"].mean())
     assert folds["n_core_passes"].sum() > 0  # truth reaches the test slots
@@ -209,6 +213,8 @@ def test_time_reversed_copies_only_for_training_windows(baseline_run):
     assert len(train.y) == 2 * n
     assert len(early.y) == len(load_windows(cfg, [val]).y)  # early stopping sees no copies
     assert_reversed_copies(train, n, ("spec", "az"))
+    assert set(early.group) == {val}  # early stopping sees the val group only
+    assert set(train.group) == set(train_groups)
 
 
 def test_time_reversed_copies_reverse_elevation_and_noise_density(noise_density_run):
@@ -365,6 +371,157 @@ def test_select_final_refuses_a_partial_cv_table(tmp_cfg):
         select_final(tmp_cfg)
 
 
+# --- resumable tables, flag suffixes, NaN folds, pooled row --------------------------------------
+
+
+def hand_rows() -> list[dict]:
+    base = {"n_untracked": 0, "n_hit": 0, "n_hit_at_range": 0, "n_miss": 0}
+    return [
+        {"fold": "0", "threshold": 0.5, "n_core_passes": 4, "n_core_hit": 3, "n_false_alarm": 1,
+         "n_wrong_type": 1, "scored_hours": 10.0, "recall_core": 0.75, "fa_per_hour": 0.2, **base},
+        {"fold": "1", "threshold": 0.6, "n_core_passes": 6, "n_core_hit": 6, "n_false_alarm": 0,
+         "n_wrong_type": 2, "scored_hours": 30.0, "recall_core": 1.0, "fa_per_hour": 2 / 30,
+         **base},
+    ]
+
+
+def test_cv_table_has_a_pooled_row_with_intervals():
+    from acras.evaluate import poisson_interval, wilson_interval
+
+    df = cv_table(hand_rows()).set_index("fold")
+    assert list(df.index) == ["0", "1", "mean", "std", "pooled"]
+    p = df.loc["pooled"]
+    assert p["recall_core"] == pytest.approx(9 / 10) and p["fa_per_hour"] == pytest.approx(4 / 40)
+    assert (p["recall_core_lo"], p["recall_core_hi"]) == pytest.approx(wilson_interval(9, 10))
+    assert (p["fa_per_hour_lo"], p["fa_per_hour_hi"]) == pytest.approx(poisson_interval(4, 40.0))
+    assert np.isnan(p["threshold"])
+    assert df.loc["mean", "recall_core"] == pytest.approx(0.875)  # mean row stays a fold mean
+
+
+def test_run_suffix_names_the_training_flags(tmp_cfg):
+    assert run_suffix(tmp_cfg) == ""
+    assert run_suffix(replace(tmp_cfg, use_noise_density=True)) == "_nd"
+    assert run_suffix(replace(tmp_cfg, augment_time_reverse=False)) == "_norev"
+    both = replace(tmp_cfg, use_noise_density=True, augment_time_reverse=False)
+    assert run_suffix(both) == "_nd_norev"
+
+
+def test_default_flags_keep_the_default_file_names(tiny_study):
+    run_cv("energy", tiny_study, folds=[0])
+    assert (tiny_study.results_dir() / "cv_energy.csv").exists()
+    assert train_final("baseline", tiny_study) == tiny_study.models_dir() / "final_baseline"
+
+
+def test_flagged_runs_write_suffixed_names(tiny_study):
+    cfg = replace(tiny_study, augment_time_reverse=False)
+    run_cv("energy", cfg, folds=[0])
+    both = tuple(sorted(cfg.stations))
+    run_transfer("energy", Filter(both, "summer"), Filter(both, "winter"), cfg, folds=[0])
+    assert (cfg.results_dir() / "cv_energy_norev.csv").exists()
+    assert (cfg.results_dir() / "transfer_energy_summer_to_winter_norev.csv").exists()
+    assert not (cfg.results_dir() / "cv_energy.csv").exists()
+    assert train_final("baseline", cfg) == cfg.models_dir() / "final_baseline_norev"
+    prov = load_bundle(cfg.models_dir() / "final_baseline_norev").provenance
+    assert prov["augment_time_reverse"] is False
+
+
+def test_select_final_reads_and_writes_suffixed_names(tiny_study):
+    cfg = replace(tiny_study, cnn_max_epochs=1, augment_time_reverse=False)
+    for kind in ("baseline", "cnn"):
+        train_final(kind, cfg)
+    write_cv_means(cfg, {"baseline": 0.6, "cnn": 0.7}, suffix="_norev")
+    assert select_final(cfg) == cfg.models_dir() / "final_norev"
+    assert load_bundle(cfg.models_dir() / "final_norev").kind == "cnn"
+
+
+@pytest.mark.parametrize(
+    ("flags", "suffix", "key"),
+    [({"use_noise_density": True}, "_nd", "use_noise_density"),
+     ({"augment_time_reverse": False}, "_norev", "augment_time_reverse")],
+)
+def test_select_final_refuses_a_bundle_trained_with_other_flags(tiny_study, flags, suffix, key):
+    cfg = replace(tiny_study, cnn_max_epochs=1)
+    flagged = replace(cfg, **flags)
+    for kind in ("baseline", "cnn"):  # default-flag bundles, filed under the flagged names
+        shutil.copytree(train_final(kind, cfg), flagged.models_dir() / f"final_{kind}{suffix}")
+    write_cv_means(flagged, {"baseline": 0.6, "cnn": 0.7}, suffix=suffix)
+    with pytest.raises(ValueError, match=key):
+        select_final(flagged)
+
+
+def test_a_failing_last_fold_keeps_the_earlier_rows(tiny_study, monkeypatch):
+    from acras.models import cv
+
+    real, calls = cv._fit_bundle, []
+
+    def fail_in_fold_3(*a, **kw):
+        calls.append(1)
+        if len(calls) == 4:
+            raise RuntimeError("fold 3 died")
+        return real(*a, **kw)
+
+    monkeypatch.setattr(cv, "_fit_bundle", fail_in_fold_3)
+    with pytest.raises(RuntimeError, match="fold 3 died"):
+        run_cv("energy", tiny_study, folds=[0, 1, 2, 3])
+    saved = pd.read_csv(tiny_study.results_dir() / "cv_energy.csv", dtype={"fold": str})
+    assert list(saved["fold"]) == ["0", "1", "2", "mean", "std", "pooled"]
+
+
+def test_a_partial_run_replaces_its_fold_and_keeps_the_others(tiny_study):
+    path = tiny_study.results_dir() / "cv_energy.csv"
+    full = run_cv("energy", tiny_study)
+    path.write_text(full.assign(threshold=full["threshold"].where(
+        full["fold"] != "2", 123.0)).to_csv(index=False))
+    df = run_cv("energy", tiny_study, folds=[2])
+    folds = df.query(FOLD_ROWS).set_index("fold")
+    assert list(folds.index) == ["0", "1", "2", "3", "4"]
+    assert folds.loc["2", "threshold"] != 123.0  # replaced by the new run
+    assert folds.loc["0", "threshold"] == pytest.approx(
+        full.set_index("fold").loc["0", "threshold"])  # kept
+    assert df.set_index("fold").loc["mean", "scored_hours"] == pytest.approx(
+        folds["scored_hours"].mean())  # recomputed over the merged rows
+
+
+def test_cv_cli_parses_folds(tiny_study):
+    from acras.cli import build_parser
+
+    p = build_parser()
+    assert p.parse_args(["cv", "--model", "energy"]).folds is None
+    assert p.parse_args(["cv", "--model", "energy", "--folds", "0,2", "--folds", "4"]).folds == [
+        0, 2, 4]
+    assert p.parse_args(["transfer", "--model", "energy", "--folds", "1"]).folds == [1]
+
+
+def test_cv_cli_runs_only_the_given_folds(tiny_study):
+    from acras.cli import _cmd_cv, build_parser
+
+    args = build_parser().parse_args(["cv", "--model", "energy", "--folds", "1"])
+    assert _cmd_cv(args, tiny_study) == 0
+    saved = pd.read_csv(tiny_study.results_dir() / "cv_energy.csv", dtype={"fold": str})
+    assert list(saved["fold"][:1]) == ["1"] and len(saved.query(FOLD_ROWS)) == 1
+
+
+def test_a_fold_without_scorable_core_passes_is_refused_and_warned(tiny_study, caplog):
+    write_cv_means(tiny_study, {"baseline": 0.6, "cnn": 0.7})
+    path = tiny_study.results_dir() / "cv_cnn.csv"
+    df = pd.read_csv(path, dtype={"fold": str})
+    df.loc[df["fold"] == "2", "recall_core"] = np.nan
+    df.to_csv(path, index=False)
+    with pytest.raises(ValueError, match=r"folds \[2\]"):
+        select_final(tiny_study)
+
+
+def test_run_cv_warns_about_a_nan_fold(tiny_study, monkeypatch, caplog):
+    from acras.models import cv
+
+    real = cv.evaluate_segments
+    monkeypatch.setattr(cv, "evaluate_segments",
+                        lambda *a, **kw: {**real(*a, **kw), "recall_core": float("nan")})
+    with caplog.at_level(logging.WARNING, logger="acras.models.cv"):
+        run_cv("energy", tiny_study, folds=[0])
+    assert "fold 0" in caplog.text and "NaN" in caplog.text
+
+
 # --- CLI -------------------------------------------------------------------------------------
 
 
@@ -373,7 +530,7 @@ def test_cv_cli_writes_results(tiny_study):
 
     assert _cmd_cv(build_parser().parse_args(["cv", "--model", "energy"]), tiny_study) == 0
     saved = pd.read_csv(tiny_study.results_dir() / "cv_energy.csv")
-    assert len(saved) == tiny_study.n_groups + 2  # folds, mean, std
+    assert len(saved) == tiny_study.n_groups + 3  # folds, mean, std, pooled
 
 
 def test_transfer_cli_station_check(tiny_study):

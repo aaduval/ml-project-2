@@ -247,6 +247,20 @@ _FINAL_KINDS = ("baseline", "cnn")
 _SEASONS = ("summer", "winter")
 
 
+def _folds_arg(text: str) -> list[int]:
+    """`--folds 0,2,4`: a comma list of fold numbers (the option may repeat)."""
+    try:
+        return [int(f) for f in text.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected fold numbers like 0,2,4, got {text!r}") from None
+
+
+def _add_folds(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--folds", type=_folds_arg, action="extend", default=None,
+                   help="fold numbers to run, comma list or repeated (default: all); the "
+                        "table keeps its other folds")
+
+
 def _model_inputs_missing(cfg: Config) -> bool:
     """True (with a hint logged) if passes, slots or training windows are not built yet."""
     from acras.dataset import windows_dir
@@ -265,7 +279,7 @@ def _cmd_cv(args: argparse.Namespace, cfg: Config) -> int:
 
     if _model_inputs_missing(cfg):
         return 1
-    mean = run_cv(args.model, cfg).set_index("fold").loc["mean"]
+    mean = run_cv(args.model, cfg, args.folds).set_index("fold").loc["mean"]
     log.info("cv %s: mean recall_core %.3f at %.2f FA/h", args.model, mean["recall_core"],
              mean["fa_per_hour"])
     return 0
@@ -285,7 +299,7 @@ def _cmd_transfer(args: argparse.Namespace, cfg: Config) -> int:
     if train == test:
         log.error("give different sides: --train/--test seasons or --train-station/--test-station")
         return 2
-    run_transfer(args.model, train, test, cfg)
+    run_transfer(args.model, train, test, cfg, args.folds)
     return 0
 
 
@@ -299,12 +313,14 @@ def _cmd_train_final(args: argparse.Namespace, cfg: Config) -> int:
 
 
 def _cmd_select_final(args: argparse.Namespace, cfg: Config) -> int:
-    from acras.models.cv import FINAL_KINDS, select_final
+    from acras.models.cv import FINAL_KINDS, run_suffix, select_final
 
+    suffix = run_suffix(cfg)
     for kind in FINAL_KINDS:
-        if _missing_stage(cfg.results_dir() / f"cv_{kind}.csv", f"cv --model {kind}"):
+        if _missing_stage(cfg.results_dir() / f"cv_{kind}{suffix}.csv", f"cv --model {kind}"):
             return 1
-        if _missing_stage(cfg.models_dir() / f"final_{kind}", f"train-final --model {kind}"):
+        if _missing_stage(cfg.models_dir() / f"final_{kind}{suffix}",
+                          f"train-final --model {kind}"):
             return 1
     try:
         path = select_final(cfg)
@@ -337,8 +353,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("build-dataset", help="Build the training windows per station and week.")
     cv = sub.add_parser("cv", help="Week-grouped cross-validation -> results/cv_{model}.csv.")
     cv.add_argument("--model", required=True, choices=_MODEL_KINDS)
+    _add_folds(cv)
     tr = sub.add_parser("transfer", help="Train on one season or station, test on the other.")
     tr.add_argument("--model", required=True, choices=_MODEL_KINDS)
+    _add_folds(tr)
     tr.add_argument("--train", choices=_SEASONS, help="training season")
     tr.add_argument("--test", choices=_SEASONS, help="test season")
     tr.add_argument("--train-station", choices=sorted(CFG.stations), help="training station")
