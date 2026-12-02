@@ -33,8 +33,13 @@ class BaselineModel:
 
         The val loss gets the classifier's class weights, as the training loss does.
         """
+        X, X_val = window_features(train.x), window_features(val.x)
+        # An azimuth feature is NaN without an azimuth peak (R36); sklearn crashes on a column
+        # that is NaN in every training window. predict_proba keeps its NaNs.
+        dead = np.isnan(X).all(axis=0)
+        X[:, dead], X_val[:, dead] = 0.0, 0.0
         self._clf.fit(
-            window_features(train.x), train.y, X_val=window_features(val.x), y_val=val.y,
+            X, train.y, X_val=X_val, y_val=val.y,
             sample_weight_val=compute_sample_weight(self._clf.class_weight, val.y),
         )
         log.info(

@@ -1,4 +1,6 @@
 import json
+import logging
+import subprocess
 from dataclasses import replace
 
 import numpy as np
@@ -17,6 +19,7 @@ from acras.config import CFG, season_of
 from acras.dataset import build_dataset, fill_noise_density, load_windows
 from acras.detector import (
     MODEL_TYPES,
+    SCORING_FIELDS,
     load_bundle,
     make_provenance,
     predict,
@@ -160,3 +163,64 @@ def test_bundle_keeps_noise_maps_and_sweep_uses_them(tmp_path):
     c = load_bundle(tmp_path / "m")
     assert np.array_equal(c.noise_maps[key].density, swept_on_map[key].density)
     assert not score_sound(c, blk).sweep.any()  # on the noise map: not an off-map source
+
+
+def test_saving_over_a_non_bundle_raises_and_keeps_it(tmp_path):
+    (tmp_path / "m").mkdir()
+    (tmp_path / "m" / "precious.txt").write_text("keep")
+    with pytest.raises(ValueError, match="m"):
+        save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    assert (tmp_path / "m" / "precious.txt").read_text() == "keep"
+
+
+def test_saving_over_a_bundle_leaves_no_siblings(tmp_path):
+    save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    (tmp_path / ".m.old").mkdir()  # left by a save that died
+    save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    assert [p.name for p in tmp_path.iterdir()] == ["m"]
+    assert sorted(p.name for p in (tmp_path / "m").iterdir()) == [
+        "meta.json", "model", "noise_maps"
+    ]
+
+
+def _rewrite_config(path, edit):
+    meta = json.loads((path / "meta.json").read_text())
+    edit(meta["config"])
+    (path / "meta.json").write_text(json.dumps(meta))
+
+
+def test_load_rejects_an_unknown_config_key(tmp_path):
+    save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    _rewrite_config(tmp_path / "m", lambda c: c.update(bogus_key=1))
+    with pytest.raises(ValueError, match="bogus_key"):
+        load_bundle(tmp_path / "m")
+
+
+def test_load_warns_on_a_missing_config_key(tmp_path, caplog):
+    save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    _rewrite_config(tmp_path / "m", lambda c: c.pop("sweep_min_peak"))
+    with caplog.at_level(logging.WARNING, logger="acras.detector"):
+        b = load_bundle(tmp_path / "m")
+    assert [r.getMessage() for r in caplog.records if "sweep_min_peak" in r.getMessage()]
+    assert "sweep_min_peak" not in b.config
+    assert set(b.config) < set(SCORING_FIELDS)
+
+
+@pytest.mark.parametrize("field,value", [("lf_band_hz", [35, 700]), ("lf_bin_hz", 10),
+                                         ("vlf_bin_hz", 2)])
+def test_load_rejects_another_spectral_layout(tmp_path, field, value):
+    save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    _rewrite_config(tmp_path / "m", lambda c: c.update({field: value}))
+    with pytest.raises(ValueError, match=field):
+        load_bundle(tmp_path / "m")
+
+
+@pytest.mark.parametrize("stdout,expected", [("M a.py\n", True), ("", False), (None, None)])
+def test_provenance_git_dirty(monkeypatch, stdout, expected):
+    def fake_run(cmd, **kw):
+        if stdout is None:
+            raise OSError("no git")
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout if "status" in cmd else "abc\n")
+
+    monkeypatch.setattr("acras.detector.subprocess.run", fake_run)
+    assert make_provenance(CFG, [0], [1], {})["git_dirty"] is expected

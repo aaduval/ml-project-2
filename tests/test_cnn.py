@@ -108,3 +108,23 @@ def test_zero_windows_score_to_empty():
     for m in (baseline, CnnModel()):
         p = m.predict_proba(random_windows(n=0))
         assert p.shape == (0,) and p.dtype == m.predict_proba(random_windows(n=1)).dtype
+
+
+def test_fit_restores_the_best_epoch(monkeypatch):
+    tr, va, _ = separable_window_sets(n=20)
+    m = CnnModel(replace(CFG, cnn_max_epochs=8, cnn_patience=3))
+    aps = iter([0.5, 0.9, 0.6, 0.4, 0.3, 0.2, 0.1, 0.1])
+    seen: list[float] = []
+    best: dict = {}
+
+    def scripted(y, p):
+        ap = next(aps)
+        seen.append(ap)
+        if ap == 0.9:
+            best.update({k: v.clone() for k, v in m._net.state_dict().items()})
+        return ap
+
+    monkeypatch.setattr("acras.models.cnn.average_precision_score", scripted)
+    m.fit(tr, va)
+    assert len(seen) == 5  # epoch 2 was best; three stale epochs stop it
+    assert all((v == m._net.state_dict()[k]).all() for k, v in best.items())

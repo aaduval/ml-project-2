@@ -8,6 +8,7 @@ from helpers import NOON, ST1, straight_track, ts
 from acras.aircraft_types import AircraftClass
 from acras.config import CFG
 from acras.evaluate import (
+    BANDS,
     MATCH_COLS,
     TRUTH_COLS,
     Event,
@@ -300,3 +301,8 @@ def test_threshold_for_far_ignores_night_false_alarms():
     th = threshold_for_far(day_segs + night_segs, truth, 1.0, CFG)
     assert th <= 0.8                                                   # night spikes do not count
     assert threshold_for_far(day_segs + night_segs, truth, 1.0, CFG, daytime_only=False) > 0.8
+
+
+def test_band_edges_match_the_truth_radii():
+    assert BANDS[0][1] == CFG.core_km
+    assert BANDS[-1][1] == CFG.truth_prop_outer_km

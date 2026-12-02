@@ -34,6 +34,7 @@ SCORING_FIELDS: tuple[str, ...] = (
     "vlf_bin_hz", "elev_cutoff_deg", "sweep_window_s", "sweep_min_deg_s", "sweep_max_deg_s",
     "sweep_resid_deg", "sweep_min_peak", "noise_density_max", "use_noise_density",
 )
+_LAYOUT_FIELDS = ("lf_band_hz", "lf_bin_hz", "vlf_bin_hz")
 _META_FILE = "meta.json"
 _MODEL_DIR = "model"
 _MAPS_DIR = "noise_maps"
@@ -81,15 +82,25 @@ def bundle_config(b: ModelBundle) -> Config:
     )
 
 
-def _git_sha() -> str:
+def _git(*args: str) -> str | None:
+    """Stdout of `git args` run in the package directory; None when git is unavailable or fails."""
     try:
         out = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, capture_output=True,
-            text=True, check=True,
+            ["git", *args], cwd=Path(__file__).parent, capture_output=True, text=True, check=True,
         )
     except (OSError, subprocess.CalledProcessError):
-        return "unknown"
-    return out.stdout.strip()
+        return None
+    return out.stdout
+
+
+def _git_sha() -> str:
+    out = _git("rev-parse", "HEAD")
+    return "unknown" if out is None else out.strip()
+
+
+def _git_dirty() -> bool | None:
+    out = _git("status", "--porcelain", "--untracked-files=no")
+    return None if out is None else bool(out.strip())
 
 
 def make_provenance(
@@ -98,6 +109,7 @@ def make_provenance(
     """What a bundle was trained from: code version, data split, calibration, seed, libraries."""
     return {
         "git_sha": _git_sha(),
+        "git_dirty": _git_dirty(),
         "delta_s": dict(delta_s),
         "train_groups": list(train_groups),
         "threshold_groups": list(threshold_groups),
@@ -111,6 +123,8 @@ def save_bundle(b: ModelBundle, path: Path) -> None:
     """Write `model/`, `noise_maps/{station}_{season}.npz` and `meta.json` (last) into a sibling
     directory, then replace `path` with it: the saved bundle holds exactly its own files.
     """
+    if path.exists() and not (path / _META_FILE).is_file():
+        raise ValueError(f"{path} exists and is not a model bundle; refusing to replace it")
     tmp = path.with_name(f".{path.name}.saving")
     if tmp.exists():  # left by a save that died
         shutil.rmtree(tmp)
@@ -122,14 +136,35 @@ def save_bundle(b: ModelBundle, path: Path) -> None:
     meta = {"kind": b.kind, "threshold": b.threshold, "config": b.config,
             "provenance": b.provenance}
     (tmp / _META_FILE).write_text(json.dumps(meta, indent=2))
+    old = path.with_name(f".{path.name}.old")
+    if old.exists():  # left by a save that died
+        shutil.rmtree(old)
     if path.exists():
-        shutil.rmtree(path)
+        path.rename(old)
     tmp.rename(path)
+    shutil.rmtree(old, ignore_errors=True)
     log.info("wrote %s bundle to %s", b.kind, path)
+
+
+def _check_config(config: dict[str, Any]) -> None:
+    """Reject keys scoring does not know, and a spectrum layout other than CFG's."""
+    if unknown := sorted(set(config) - set(SCORING_FIELDS)):
+        raise ValueError(f"bundle config has unknown keys {unknown}")
+    if missing := [k for k in SCORING_FIELDS if k not in config]:
+        log.warning("bundle config lacks %s; scoring uses the current CFG values", missing)
+    # features.py and EnergyModel fix their spectrum columns from CFG at import time
+    here = scoring_config(CFG)
+    for k in _LAYOUT_FIELDS:
+        if k in config and config[k] != here[k]:
+            raise ValueError(
+                f"bundle {k}={config[k]!r} differs from CFG's {here[k]!r}; "
+                "the spectrum columns would not line up"
+            )
 
 
 def load_bundle(path: Path) -> ModelBundle:
     meta = json.loads((path / _META_FILE).read_text())
+    _check_config(meta["config"])
     model = MODEL_TYPES[meta["kind"]].load(path / _MODEL_DIR)
     maps = [load_noise_map(p) for p in sorted((path / _MAPS_DIR).glob("*.npz"))]
     return ModelBundle(

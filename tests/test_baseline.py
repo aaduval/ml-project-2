@@ -189,3 +189,12 @@ def test_energy_model_ranks_loud_windows_higher():
     m.fit(*separable_window_sets()[:2])
     p = m.predict_proba(loud_and_quiet_windows())  # window 0 is 20 dB louder over the last 10 s
     assert p.shape == (2,) and p[0] > p[1]
+
+
+def test_fit_survives_an_all_nan_feature_column():
+    tr, va, te = separable_window_sets()
+    tr, va, te = (replace(s, x=replace(s.x, az=np.zeros_like(s.x.az))) for s in (tr, va, te))
+    assert np.isnan(window_features(tr.x)[:, [FEATURE_NAMES.index(n) for n in AZ_FEATURES]]).all()
+    m = BaselineModel()
+    m.fit(tr, va)
+    assert np.isfinite(m.predict_proba(te.x)).all()
