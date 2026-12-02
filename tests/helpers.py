@@ -7,6 +7,7 @@ import json
 import pkgutil
 import urllib.error
 import urllib.request
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Any, Self
@@ -42,12 +43,14 @@ def _values(sec_idx: int, width: int, salt: int) -> list[int]:
     return [((sec_idx * 7 + i * 3 + salt) % 200) - 100 for i in range(width)]
 
 
-def historic_payload(start_ts: int, n: int, **overrides: list) -> dict:
-    """Historic-API payload with n consecutive seconds in every stream."""
+def historic_payload(start_ts: int, n: int, drop: Iterable[int] = (), **overrides: list) -> dict:
+    """Historic-API payload with n consecutive seconds in every stream, minus the `drop` offsets."""
+    dropped = set(drop)
+    keep = [k for k in range(n) if k not in dropped]
     payload: dict = {
         name: [
             {"startTime": (start_ts + k) * 1000, "values": _values(start_ts + k, width, j)}
-            for k in range(n)
+            for k in keep
         ]
         for j, (name, width) in enumerate(STREAM_WIDTHS.items())
     }
@@ -824,3 +827,51 @@ def spikes_on_plateau(plateau: float, heights: list[float], start_ts: int = NOON
     for i, h in enumerate(heights):
         scores[600 + 300 * (i + 1) : 600 + 300 * (i + 1) + _SPIKE_S] = _f32_at_most(h)
     return [segment_from(scores, start_ts=start_ts)], truth_frame([])
+
+
+# --- detector (Task 16) -----------------------------------------------------------------------
+
+
+class MeanModel:
+    """WindowModel: sigmoid of the window's mean spec value (dB)."""
+
+    def fit(self, train, val) -> None:
+        """Nothing to learn."""
+
+    def _logit(self, x) -> np.ndarray:
+        return x.spec.astype(np.float64).mean(axis=(1, 2))
+
+    def predict_proba(self, x) -> np.ndarray:
+        return 1.0 / (1.0 + np.exp(-self._logit(x)))
+
+    def save(self, path) -> None:
+        path.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def load(cls, path) -> Self:
+        return cls()
+
+
+class MeanNdModel(MeanModel):
+    """MeanModel whose logit also gains 1e3 x the window mean of x.nd."""
+
+    def _logit(self, x) -> np.ndarray:
+        return super()._logit(x) + 1e3 * x.nd.astype(np.float64).mean(axis=1)
+
+
+def bundle_with(model, noise_maps=None, config=None, provenance=None, fitted: bool = False):
+    """ModelBundle of `model` (threshold 0.5); `config` overrides scoring_config(CFG).
+
+    fitted: fit the model on separable_window_sets() first. The kind is the MODEL_TYPES key of
+    the model's class (tests register theirs with monkeypatch.setitem), else the class name.
+    """
+    from acras.detector import MODEL_TYPES, ModelBundle, scoring_config
+
+    if fitted:
+        train, val, _ = separable_window_sets()
+        model.fit(train, val)
+    kind = next((k for k, t in MODEL_TYPES.items() if type(model) is t), type(model).__name__)
+    return ModelBundle(
+        model, kind, dict(noise_maps or {}), 0.5, {**scoring_config(CFG), **(config or {})},
+        dict(provenance or {}),
+    )

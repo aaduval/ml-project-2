@@ -184,10 +184,23 @@ class Config:
     cnn_max_epochs: int = 20
     cnn_patience: int = 3
     data_root: Path | None = None
+    out_root: Path | None = None  # parent of models/, results/, report/; None = the repo root
 
     def data_dir(self) -> Path:
         """Data directory: explicit root if set, else the module default."""
         return self.data_root if self.data_root is not None else data_dir()
+
+    def _out(self, name: str) -> Path:
+        return (self.out_root if self.out_root is not None else _repo_root()) / name
+
+    def models_dir(self) -> Path:
+        return self._out("models")
+
+    def results_dir(self) -> Path:
+        return self._out("results")
+
+    def report_dir(self) -> Path:
+        return self._out("report")
 
 
 CFG = Config()

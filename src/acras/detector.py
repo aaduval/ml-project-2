@@ -1,0 +1,165 @@
+"""Detector: a trained model bundle, per-second scoring of sound, and the `predict` entry point."""
+
+import dataclasses
+import json
+import logging
+import subprocess
+from dataclasses import dataclass
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from acras.background import (
+    NoiseMap,
+    load_noise_map,
+    preprocess,
+    save_noise_map,
+    sweep_mask,
+)
+from acras.config import CFG, Config, season_of
+from acras.dataset import fill_noise_density, sliding_windows
+from acras.evaluate import ScoredSegment
+from acras.models import WindowModel
+from acras.models.baseline import BaselineModel, EnergyModel
+from acras.sound import SoundBlock, parse_sonic_payload
+
+log = logging.getLogger(__name__)
+
+SCORING_FIELDS: tuple[str, ...] = (
+    "window_s", "hum_window_s", "hum_step_s", "hum_min_history_s", "lf_band_hz", "lf_bin_hz",
+    "vlf_bin_hz", "elev_cutoff_deg", "sweep_window_s", "sweep_min_deg_s", "sweep_max_deg_s",
+    "sweep_resid_deg", "sweep_min_peak", "noise_density_max",
+)
+_META_FILE = "meta.json"
+_MODEL_DIR = "model"
+_MAPS_DIR = "noise_maps"
+
+
+class _ModelTypes(dict[str, type]):
+    """Model kind -> class; "cnn" is imported on first use, so torch loads only when needed."""
+
+    def __missing__(self, kind: str) -> type:
+        if kind != "cnn":
+            raise KeyError(f"unknown model kind {kind!r}")
+        from acras.models.cnn import CnnModel
+
+        self[kind] = CnnModel
+        return CnnModel
+
+
+MODEL_TYPES: dict[str, type] = _ModelTypes(baseline=BaselineModel, energy=EnergyModel)
+
+
+@dataclass(frozen=True)
+class ModelBundle:
+    """A trained model with everything scoring needs: its noise maps, threshold and settings."""
+
+    model: WindowModel
+    kind: str  # key of MODEL_TYPES
+    noise_maps: dict[tuple[str, str], NoiseMap]  # (station, season) -> map
+    threshold: float
+    config: dict[str, Any]  # scoring_config of the training Config
+    provenance: dict[str, Any]
+
+
+def scoring_config(cfg: Config) -> dict[str, Any]:
+    """The SCORING_FIELDS of cfg, JSON-ready (tuples as lists)."""
+    values = {k: getattr(cfg, k) for k in SCORING_FIELDS}
+    return {k: list(v) if isinstance(v, tuple) else v for k, v in values.items()}
+
+
+def bundle_config(b: ModelBundle) -> Config:
+    """CFG with the bundle's scoring settings (JSON lists turned back into tuples)."""
+    return dataclasses.replace(
+        CFG, **{k: tuple(v) if isinstance(v, list) else v for k, v in b.config.items()}
+    )
+
+
+def _git_sha() -> str:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, capture_output=True,
+            text=True, check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return out.stdout.strip()
+
+
+def make_provenance(
+    cfg: Config, train_groups: list[int], threshold_groups: list[int], delta_s: dict[str, float]
+) -> dict[str, Any]:
+    """What a bundle was trained from: code version, data split, calibration, seed, libraries."""
+    return {
+        "git_sha": _git_sha(),
+        "delta_s": dict(delta_s),
+        "train_groups": list(train_groups),
+        "threshold_groups": list(threshold_groups),
+        "seed": cfg.seed,
+        "sklearn_version": metadata.version("scikit-learn"),
+        "torch_version": metadata.version("torch"),  # without importing torch
+    }
+
+
+def save_bundle(b: ModelBundle, path: Path) -> None:
+    """Write `model/`, `noise_maps/{station}_{season}.npz`, then `meta.json` (written last)."""
+    maps_dir = path / _MAPS_DIR
+    maps_dir.mkdir(parents=True, exist_ok=True)
+    b.model.save(path / _MODEL_DIR)
+    for (station, season), nm in b.noise_maps.items():
+        save_noise_map(nm, maps_dir / f"{station}_{season}.npz")
+    meta = {"kind": b.kind, "threshold": b.threshold, "config": b.config,
+            "provenance": b.provenance}
+    (path / _META_FILE).write_text(json.dumps(meta, indent=2))
+    log.info("wrote %s bundle to %s", b.kind, path)
+
+
+def load_bundle(path: Path) -> ModelBundle:
+    meta = json.loads((path / _META_FILE).read_text())
+    model = MODEL_TYPES[meta["kind"]].load(path / _MODEL_DIR)
+    maps = [load_noise_map(p) for p in sorted((path / _MAPS_DIR).glob("*.npz"))]
+    return ModelBundle(
+        model, meta["kind"], {(nm.station, nm.season): nm for nm in maps},
+        float(meta["threshold"]), meta["config"], meta["provenance"],
+    )
+
+
+def score_sound(b: ModelBundle, block: SoundBlock, chunk_s: int = 3600) -> ScoredSegment:
+    """P(propeller) for every second of `block` (NaN where its window is not valid).
+
+    Windows are cut exactly as `build_dataset` cuts training windows: `sliding_windows` returns
+    them in the float16 storage dtype, and `nd` is filled with the bundle's noise maps, as cv.py
+    fills it on training windows. Ends are scored `chunk_s` at a time to bound memory.
+    """
+    cfg = bundle_config(b)
+    f = preprocess(block, cfg)
+    scores = np.full(len(f.t), np.nan, dtype=np.float32)
+    for lo in range(0, len(f.t), chunk_s):
+        ends = f.t[lo : lo + chunk_s]
+        x, ok = sliding_windows(f, ends, cfg.window_s)
+        rows = np.flatnonzero(ok)
+        if len(rows):
+            x = fill_noise_density(x.take(rows), block.station, ends[rows], b.noise_maps)
+            scores[lo + rows] = b.model.predict_proba(x)
+    # ponytail: one map per block, by its first second; split blocks that cross a season change
+    nm = b.noise_maps.get((block.station, season_of(int(f.t[0])))) if len(f.t) else None
+    return ScoredSegment(block.station, f.t, scores, sweep_mask(f, nm, cfg))
+
+
+def predict(
+    sonic_records: dict | list[dict], station: str, model_dir: Path | None = None
+) -> pd.Series:
+    """P(propeller) per input second of `station`; NaN where the second cannot be scored.
+
+    `sonic_records`: a historic sound payload or /last record(s). A second is scored once
+    hum_min_history_s earlier seconds and its whole window are present, so pass enough history.
+    Index: UTC DatetimeIndex of the input seconds. `model_dir` defaults to `models/final`.
+    """
+    if station not in CFG.stations:
+        raise ValueError(f"unknown station {station!r}; expected one of {sorted(CFG.stations)}")
+    b = load_bundle(model_dir if model_dir is not None else CFG.models_dir() / "final")
+    seg = score_sound(b, parse_sonic_payload(sonic_records, station))
+    return pd.Series(seg.scores, index=pd.to_datetime(seg.ts, unit="s", utc=True), name=station)

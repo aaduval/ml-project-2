@@ -1,0 +1,128 @@
+import json
+
+import numpy as np
+import pytest
+from helpers import (
+    MeanModel,
+    MeanNdModel,
+    bundle_with,
+    historic_payload,
+    last_record,
+    synthetic_block,
+)
+
+from acras.background import NoiseMap
+from acras.config import CFG, season_of
+from acras.dataset import build_dataset, fill_noise_density, load_windows
+from acras.detector import (
+    MODEL_TYPES,
+    load_bundle,
+    make_provenance,
+    predict,
+    save_bundle,
+    score_sound,
+)
+from acras.download import load_sound
+from acras.models.baseline import BaselineModel
+
+
+@pytest.fixture(autouse=True)
+def _test_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(MODEL_TYPES, "mean", MeanModel)
+    monkeypatch.setitem(MODEL_TYPES, "mean_nd", MeanNdModel)
+
+
+def peaked_noise_map(station: str, season: str) -> NoiseMap:
+    """Density 1e-3 at (az 0, el 0), where synthetic sound without a source peaks; 0 elsewhere."""
+    density = np.zeros((180, 45), dtype=np.float32)
+    density[0, 0] = 1e-3
+    return NoiseMap(station, season, density)
+
+
+def test_scores_align_with_seconds(tmp_path):
+    b = bundle_with(MeanModel())
+    seg = score_sound(b, synthetic_block(n=200))
+    assert len(seg.ts) == 200 and np.isnan(seg.scores[: CFG.hum_min_history_s]).all()
+    assert np.isfinite(seg.scores[CFG.hum_min_history_s + CFG.window_s :]).all()
+
+
+def test_chunking_does_not_change_scores():
+    b = bundle_with(MeanModel())
+    blk = synthetic_block(n=900)
+    assert np.allclose(
+        score_sound(b, blk, chunk_s=100).scores,
+        score_sound(b, blk, chunk_s=3600).scores,
+        equal_nan=True,
+    )
+
+
+def test_predict_short_and_gappy_input(tmp_path):
+    save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    one = predict(last_record(1_784_340_000), "ACRAS1-8", tmp_path / "m")
+    gappy = predict(historic_payload(1_784_340_000, n=300, drop=[150]), "ACRAS1-8", tmp_path / "m")
+    W = CFG.window_s
+    assert one.isna().all() and len(gappy) == 299
+    assert gappy.iloc[150 : 150 + W - 1].isna().all() and np.isfinite(gappy.iloc[150 + W - 1])
+    assert str(gappy.index.tz) == "UTC" and gappy.index[0].timestamp() == 1_784_340_000
+
+
+def test_unknown_station_raises(tmp_path):
+    save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    with pytest.raises(ValueError, match="station"):
+        predict(last_record(0), "NOPE", tmp_path / "m")
+
+
+def test_bundle_roundtrip(tmp_path):
+    b = bundle_with(BaselineModel(), fitted=True)
+    save_bundle(b, tmp_path / "m")
+    c = load_bundle(tmp_path / "m")
+    blk = synthetic_block(n=300)
+    assert c.threshold == b.threshold and np.allclose(
+        score_sound(c, blk).scores, score_sound(b, blk).scores, equal_nan=True
+    )
+
+
+def test_score_sound_matches_training_windows(one_slot_study):
+    cfg, slot = one_slot_study
+    build_dataset(cfg)
+    ws = load_windows(cfg, groups=range(cfg.n_groups))
+    key = (slot.station, season_of(slot.start_ts))
+    maps = {key: peaked_noise_map(*key)}
+    seg = score_sound(
+        bundle_with(MeanNdModel(), noise_maps=maps),
+        load_sound(cfg, slot.station, slot.start_ts, slot.end_ts),
+    )
+    want = MeanNdModel().predict_proba(fill_noise_density(ws.x, ws.station, ws.ts, maps))
+    assert len(ws.ts) > 0
+    assert np.allclose(seg.scores[np.searchsorted(seg.ts, ws.ts)], want, atol=1e-6)
+
+
+def test_score_sound_uses_bundle_config():
+    # CFG default is 60: a window needs hum_min_history_s present seconds before its first second
+    seg = score_sound(
+        bundle_with(MeanModel(), config={"hum_min_history_s": 120}), synthetic_block(n=300)
+    )
+    first = 120 + CFG.window_s - 1
+    assert np.isnan(seg.scores[:first]).all() and np.isfinite(seg.scores[first:]).all()
+
+
+def test_bundle_meta_has_provenance(tmp_path):
+    p = make_provenance(CFG, [0, 1, 2, 3], [4], {"ACRAS1-8": -2.0, "ACRAS2-8": -1.0})
+    save_bundle(bundle_with(MeanModel(), provenance=p), tmp_path / "m")
+    meta = json.loads((tmp_path / "m" / "meta.json").read_text())
+    assert {
+        "git_sha", "delta_s", "train_groups", "threshold_groups", "seed", "sklearn_version",
+        "torch_version",
+    } <= set(meta["provenance"])
+    assert load_bundle(tmp_path / "m").provenance["threshold_groups"] == [4]
+
+
+def test_bundle_keeps_noise_maps_and_sweep_uses_them(tmp_path):
+    key = ("ACRAS1-8", season_of(1_784_340_000))
+    blk = synthetic_block(n=300, az_ramp_deg_s=2.0, el_bin=20)  # a high source sweeping 2 deg/s
+    assert score_sound(bundle_with(MeanModel()), blk).sweep[100:].all()
+    swept_on_map = {key: NoiseMap(*key, np.ones((180, 45), dtype=np.float32))}
+    save_bundle(bundle_with(MeanModel(), noise_maps=swept_on_map), tmp_path / "m")
+    c = load_bundle(tmp_path / "m")
+    assert np.array_equal(c.noise_maps[key].density, swept_on_map[key].density)
+    assert not score_sound(c, blk).sweep.any()  # on the noise map: not an off-map source
