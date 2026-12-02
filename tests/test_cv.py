@@ -1,12 +1,25 @@
-from dataclasses import replace
+import shutil
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
-from helpers import MeanModel, bundle_with, quality_row, spy, ts, write_quality
+from conftest import tiny_cfg
+from helpers import (
+    Call,
+    MeanModel,
+    bundle_with,
+    quality_row,
+    random_windows,
+    spy,
+    ts,
+    write_quality,
+)
 
-from acras.config import season_of
+from acras.config import Config, season_of
 from acras.dataset import fold_split, load_windows, week_groups
 from acras.detector import load_bundle
 from acras.download import (
@@ -15,6 +28,12 @@ from acras.download import (
     load_sound,
     plan_eval_slots,
     save_slots,
+)
+from acras.evaluate import (
+    events_from_scores,
+    is_daytime,
+    match_events,
+    threshold_candidates,
 )
 from acras.models.cv import (
     Filter,
@@ -62,67 +81,156 @@ def write_cv_means(
             cfg.results_dir() / f"cv_{kind}.csv", index=False)
 
 
-def test_cv_has_one_row_per_fold(tiny_study):
-    df = run_cv("baseline", tiny_study)
+@dataclass(frozen=True)
+class RecordedRun:
+    """One full 5-fold baseline `run_cv` with its spies; tests only read it."""
+
+    cfg: Config
+    df: pd.DataFrame
+    fits: list[Call]  # BaselineModel.fit(self, train, early_stop), one per fold
+    thr: list[Call]  # threshold_for_far(segs, truth, ...), one per fold
+    maps: list[Call]  # none_counts_by_season(cfg, days, cache): the days one fold's maps count
+
+
+def record_run(root: Path, tmp_path_factory: pytest.TempPathFactory, **changes: Any) -> RecordedRun:
+    path = tmp_path_factory.mktemp("cv_run")
+    shutil.copytree(root, path, dirs_exist_ok=True)
+    cfg = replace(tiny_cfg(path), **changes)
+    with pytest.MonkeyPatch.context() as mp:
+        fits = spy(mp, "acras.models.baseline.BaselineModel.fit")
+        thr = spy(mp, "acras.models.cv.threshold_for_far")
+        maps = spy(mp, "acras.models.cv.none_counts_by_season")
+        df = run_cv("baseline", cfg)
+    return RecordedRun(cfg, df, fits, thr, maps)
+
+
+@pytest.fixture(scope="module")
+def baseline_run(_tiny_study_root, tmp_path_factory) -> RecordedRun:
+    return record_run(_tiny_study_root, tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def noise_density_run(_tiny_study_root, tmp_path_factory) -> RecordedRun:
+    return record_run(_tiny_study_root, tmp_path_factory, use_noise_density=True)
+
+
+def test_cv_has_one_row_per_fold(baseline_run):
+    cfg, df = baseline_run.cfg, baseline_run.df
     folds = df.query(FOLD_ROWS)
-    assert len(folds) == tiny_study.n_groups and "recall_core" in df
+    assert len(folds) == cfg.n_groups and "recall_core" in df
     assert {"n_core_passes", "n_core_hit", "n_false_alarm", "n_wrong_type", "scored_hours",
             "threshold"} <= set(df.columns)
     assert list(df["fold"].iloc[-2:]) == ["mean", "std"]
     assert df.set_index("fold").loc["mean", "scored_hours"] == pytest.approx(
         folds["scored_hours"].mean())
     assert folds["n_core_passes"].sum() > 0  # truth reaches the test slots
-    assert len(pd.read_csv(tiny_study.results_dir() / "cv_baseline.csv")) == len(df)
+    assert len(pd.read_csv(cfg.results_dir() / "cv_baseline.csv")) == len(df)
 
 
-def test_noise_maps_use_training_groups_only(tiny_study, monkeypatch):
-    for k in range(tiny_study.n_groups):
-        seen = spy(monkeypatch, "acras.background.day_none_counts")
-        run_cv("baseline", tiny_study, folds=[k])
-        train = set(fold_split(k, tiny_study.n_groups)[0])
-        assert {g for c in seen for g in groups_of(c, tiny_study)} == train
+def test_noise_maps_use_training_groups_only(baseline_run):
+    cfg = baseline_run.cfg
+    assert len(baseline_run.maps) == cfg.n_groups
+    for k, call in enumerate(baseline_run.maps):
+        days = [d for ds in call.args[1].values() for d in ds]
+        assert days and {group_of_day(d, cfg) for d in days} == set(fold_split(k, cfg.n_groups)[0])
 
 
-def test_threshold_uses_val_group_val_days_only(tiny_study, monkeypatch):
-    seen = spy(monkeypatch, "acras.models.cv.threshold_for_far")
-    run_cv("baseline", tiny_study)
-    assert len(seen) == tiny_study.n_groups
+def test_threshold_uses_val_group_val_days_only(baseline_run):
+    cfg, seen = baseline_run.cfg, baseline_run.thr
+    assert len(seen) == cfg.n_groups
     for k, call in enumerate(seen):
-        val = fold_split(k, tiny_study.n_groups)[1]
+        val = fold_split(k, cfg.n_groups)[1]
         segs = call.args[0]
         assert segs and all(
-            group_of(s, tiny_study) == val and utc_day(s.ts[0]).isoformat() in tiny_study.val_days
-            for s in segs
+            group_of(s, cfg) == val and utc_day(s.ts[0]).isoformat() in cfg.val_days for s in segs
         )
 
 
-def test_training_windows_carry_fold_noise_density(tiny_study, monkeypatch):
-    fits = spy(monkeypatch, "acras.models.baseline.BaselineModel.fit")
-    run_cv("baseline", replace(tiny_study, use_noise_density=True))
+def daytime_false_alarms_per_hour(call: Call, threshold: float, cfg: Config) -> float:
+    """Daytime FA/h of the threshold_for_far(segs, truth, ...) call's segments at `threshold`."""
+    segs, truth = call.args[:2]
+    events = [e for s in segs for e in events_from_scores(s, threshold, cfg)]
+    m = match_events(events, truth, segs, cfg)
+    false = m[m["outcome"].isin(("false_alarm", "wrong_type"))]
+    hours = sum(int((np.isfinite(s.scores) & is_daytime(s.ts, cfg)).sum()) for s in segs) / 3600
+    return int(is_daytime(false["start_ts"], cfg).sum()) / hours
+
+
+def test_each_threshold_holds_the_daytime_fa_cap_and_is_set_by_it(baseline_run):
+    cfg = baseline_run.cfg
+    thresholds = baseline_run.df.query(FOLD_ROWS)["threshold"]
+    for call, th in zip(baseline_run.thr, thresholds, strict=True):
+        scores = np.concatenate([s.scores for s in call.args[0]])
+        candidates = np.unique(threshold_candidates(scores, cfg))
+        assert daytime_false_alarms_per_hour(call, th, cfg) <= cfg.max_fa_per_hour
+        assert th > candidates[0]  # not the lowest candidate: the cap is what stopped the scan
+        below = candidates[candidates < th][-1]
+        assert daytime_false_alarms_per_hour(call, below, cfg) > cfg.max_fa_per_hour
+
+
+def test_training_windows_carry_fold_noise_density(noise_density_run):
+    fits = noise_density_run.fits
     assert fits and all(c.args[1].x.nd.any() and c.args[2].x.nd.any() for c in fits)
 
 
-def test_site_free_training_windows_have_no_noise_density(tiny_study, monkeypatch):
-    fits = spy(monkeypatch, "acras.models.baseline.BaselineModel.fit")
-    run_cv("baseline", tiny_study, folds=[0])
+def test_site_free_training_windows_have_no_noise_density(baseline_run):
+    fits = baseline_run.fits
     assert fits and not any(c.args[1].x.nd.any() or c.args[2].x.nd.any() for c in fits)
 
 
-@pytest.mark.parametrize("augment", [True, False])
-def test_time_reversed_copies_only_for_training_windows(tiny_study, monkeypatch, augment):
-    cfg = replace(tiny_study, augment_time_reverse=augment)
+def assert_reversed_copies(train, n: int, fields: tuple[str, ...]) -> None:
+    for f in fields:
+        a = getattr(train.x, f)
+        assert np.array_equal(a[n:], a[:n, ::-1]), f
+    for f in ("y", "ts"):
+        assert np.array_equal(getattr(train, f)[n:], getattr(train, f)[:n]), f
+
+
+def test_time_reversed_copies_only_for_training_windows(baseline_run):
+    cfg = baseline_run.cfg
+    train_groups, val, _ = fold_split(0, cfg.n_groups)
+    train, early = baseline_run.fits[0].args[1], baseline_run.fits[0].args[2]
+    n = len(load_windows(cfg, train_groups).y)
+    assert len(train.y) == 2 * n
+    assert len(early.y) == len(load_windows(cfg, [val]).y)  # early stopping sees no copies
+    assert_reversed_copies(train, n, ("spec", "az"))
+
+
+def test_time_reversed_copies_reverse_elevation_and_noise_density(noise_density_run):
+    cfg = noise_density_run.cfg
+    train = noise_density_run.fits[0].args[1]
+    n = len(load_windows(cfg, fold_split(0, cfg.n_groups)[0]).y)
+    assert train.x.nd[:n].any()  # a real nd, so reversing it proves something
+    assert_reversed_copies(train, n, ("el", "nd"))
+
+
+def test_with_time_reversed_reverses_every_input_over_a_varying_window():
+    """tiny_study's source never moves, so its el and nd are flat in time: use varying ones."""
+    from acras.dataset import WindowSet
+    from acras.models.cv import _with_time_reversed
+
+    n, W = 3, 6
+    x = random_windows(n, W)
+    x = replace(x, nd=np.random.default_rng(1).uniform(0, 1, (n, W)).astype(np.float32))
+    ws = WindowSet(x, np.arange(n, dtype=np.int8), np.arange(n, dtype=np.int8),
+                   np.array(["a"] * n), np.arange(n, dtype=np.int64), np.array(["w"] * n),
+                   np.arange(n, dtype=np.int8))
+    both = _with_time_reversed(ws)
+    assert len(both.y) == 2 * n
+    for f in ("spec", "az", "el", "nd"):
+        a = getattr(both.x, f)
+        assert not np.array_equal(a[:n], a[:n, ::-1]), f  # varying, so the check can fail
+        assert np.array_equal(a[n:], a[:n, ::-1]), f
+        assert np.array_equal(a[:n], getattr(x, f)), f
+
+
+def test_no_time_reversed_copies_when_augmentation_is_off(tiny_study, monkeypatch):
+    cfg = replace(tiny_study, augment_time_reverse=False)
     fits = spy(monkeypatch, "acras.models.baseline.BaselineModel.fit")
     run_cv("baseline", cfg, folds=[0])
     train_groups, val, _ = fold_split(0, cfg.n_groups)
-    train, early = fits[0].args[1], fits[0].args[2]
-    n = len(load_windows(cfg, train_groups).y)
-    assert len(train.y) == (2 if augment else 1) * n
-    assert len(early.y) == len(load_windows(cfg, [val]).y)  # early stopping sees no copies
-    if augment:
-        assert np.array_equal(train.x.spec[n:], train.x.spec[:n, ::-1])
-        assert np.array_equal(train.x.az[n:], train.x.az[:n, ::-1])
-        assert np.array_equal(train.y[n:], train.y[:n])
-        assert np.array_equal(train.ts[n:], train.ts[:n])
+    assert len(fits[0].args[1].y) == len(load_windows(cfg, train_groups).y)
+    assert len(fits[0].args[2].y) == len(load_windows(cfg, [val]).y)
 
 
 def test_val_day_slots_skip_faulty_station_days(tiny_study):

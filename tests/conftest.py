@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from helpers import ST1, straight_track, synthetic_block, ts, write_slot, write_tracks
+from helpers import straight_track, synthetic_block, ts, write_slot, write_tracks
 
 from acras.config import CFG, Config
 from acras.download import SoundSlot, load_slots, slot_path
@@ -35,9 +35,9 @@ _SOURCE_DIR = (120, 16)  # (azimuth bin, elevation bin) of a steady background s
 
 
 def _write_day_sound(cfg: Config, station: str, day: date, kind: str, n: int, hour: int,
-                     labels: bool) -> None:
+                     labels: bool, tone_db: int = 0) -> None:
     """n seconds of sound from `hour` UTC in the whole-day file `download-eval` writes; all-NONE
-    labels for the day if `labels`."""
+    labels for the day if `labels`. `tone_db` adds a tone 300-360 s in, as write_slot's PROP one."""
     from acras.labels import Label, save_labels
     from acras.sound import save_sound
 
@@ -45,6 +45,7 @@ def _write_day_sound(cfg: Config, station: str, day: date, kind: str, n: int, ho
     path = slot_path(cfg, SoundSlot(station, day0, day0 + _DAY_S, kind))
     path.parent.mkdir(parents=True, exist_ok=True)
     save_sound(synthetic_block(n=n, station=station, start_ts=day0 + hour * 3600,
+                               burst=(300, 360, 100, tone_db) if tone_db else None,
                                fixed_dir=_SOURCE_DIR), path)
     if labels:
         save_labels(cfg, station, day, pd.DataFrame({
@@ -53,14 +54,15 @@ def _write_day_sound(cfg: Config, station: str, day: date, kind: str, n: int, ho
         }))
 
 
-def _prop_track(day: date, i: int) -> pd.DataFrame:
-    """A PROP aircraft 1 km from ACRAS1-8, closest near write_slot's PROP seconds of `day`."""
-    closest = ts(day.isoformat()) + 10 * 3600 + 330
-    track = straight_track(ST1, 1.0, 1500.0, 60.0, closest, 600, icao24=f"p{i:05d}")
+def _prop_track(day: date, i: int, hour: int = 10, station: str = "ACRAS1-8") -> pd.DataFrame:
+    """A PROP aircraft 1 km from `station`, closest 330 s into `hour` UTC of `day` (mid-tone)."""
+    closest = ts(day.isoformat()) + hour * 3600 + 330
+    track = straight_track(CFG.stations[station], 1.0, 1500.0, 60.0, closest, 600,
+                           icao24=f"p{i:05d}")
     return track.assign(type_code="C172", callsign="TEST1")
 
 
-def _tiny_cfg(root: Path) -> Config:
+def tiny_cfg(root: Path) -> Config:
     """tiny_study's config; a 120 s hum window keeps preprocessing its short sound quick."""
     mondays = [date.fromisoformat(w) for w in TINY_WEEKS_SUMMER + TINY_WEEKS_WINTER]
     return dataclasses.replace(
@@ -78,14 +80,18 @@ def _tiny_study_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from acras.flights import build_passes, passes_path
 
     root = tmp_path_factory.mktemp("tiny_study")
-    cfg = _tiny_cfg(root)
+    cfg = tiny_cfg(root)
     tracks = []
     for i, monday in enumerate(map(date.fromisoformat, cfg.study_weeks_summer
                                    + cfg.study_weeks_winter)):
         for st in sorted(cfg.stations):
             write_slot(cfg, st, monday + timedelta(days=1), "prop", tone_db=30,
                        fixed_dir=_SOURCE_DIR)
-            _write_day_sound(cfg, st, monday + timedelta(days=2), "val", 1200, 14, labels=True)
+            _write_day_sound(cfg, st, monday + timedelta(days=2), "val", 1200, 14, labels=True,
+                             tone_db=30)
+            if not (i % 2 and st == "ACRAS2-8"):  # odd weeks: ACRAS2-8's tone has no aircraft
+                tracks.append(_prop_track(monday + timedelta(days=2), 100 * (1 + i) + len(tracks),
+                                          14, st))
         tracks.append(_prop_track(monday + timedelta(days=1), i))
     for day in map(date.fromisoformat, TINY_EVAL_DAYS):
         for st in sorted(cfg.stations):
@@ -104,9 +110,12 @@ def tiny_study(_tiny_study_root: Path, tmp_path: Path) -> Config:
 
     Per week and station: a 900 s prop slot on Tuesday 10:00 UTC (PROP labels and a 30 dB tone
     300-360 s into it; one PROP aircraft in tracks and passes) and 1200 s of sound from 14:00 on
-    Wednesday, the week's val day (all-NONE labels). Both eval days carry 900 s of sound and no
+    Wednesday, the week's val day (all-NONE labels; a 30 dB tone 300-360 s in with a
+    PROP aircraft 1 km from the station (a hit), except ACRAS2-8 in odd weeks (no
+    aircraft). The saturated baseline scores every tone ~1, so the cap binds across the lower
+    candidates, where noise seconds become false alarms). Both eval days carry 900 s of sound and no
     labels. All sound has a steady background source at _SOURCE_DIR. Windows are built by
     build_dataset. Returns the study's config (data and outputs under tmp_path).
     """
     shutil.copytree(_tiny_study_root, tmp_path, dirs_exist_ok=True)
-    return _tiny_cfg(tmp_path)
+    return tiny_cfg(tmp_path)
