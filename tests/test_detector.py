@@ -191,6 +191,27 @@ def test_a_failed_replace_puts_the_old_bundle_back(tmp_path, monkeypatch):
     assert not (tmp_path / ".m.old").exists()
 
 
+def test_a_failed_rollback_logs_both_paths_and_keeps_the_original_error(
+    tmp_path, monkeypatch, caplog
+):
+    path = tmp_path / "m"
+    save_bundle(bundle_with(MeanModel()), path)
+    real_rename = Path.rename
+
+    def fail_into_place_and_back(self: Path, target: Path) -> Path:
+        if self.name.endswith(".saving"):
+            raise OSError("disk went away")
+        if self.name.endswith(".old"):
+            raise OSError("rollback refused")
+        return real_rename(self, target)
+
+    with monkeypatch.context() as m, caplog.at_level(logging.ERROR):
+        m.setattr(Path, "rename", fail_into_place_and_back)
+        with pytest.raises(OSError, match="disk went away"):
+            save_bundle(bundle_with(MeanModel()), path)
+    assert ".m.old" in caplog.text and str(path) in caplog.text and "rollback refused" in caplog.text
+
+
 def test_a_failed_cleanup_of_the_old_bundle_is_logged(tmp_path, monkeypatch, caplog):
     save_bundle(bundle_with(MeanModel()), tmp_path / "m")
     real_rmtree = shutil.rmtree

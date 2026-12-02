@@ -146,10 +146,18 @@ def save_bundle(b: ModelBundle, path: Path) -> None:
         tmp.rename(path)
     except OSError:
         if had_old:
-            old.rename(path)  # never leave `path` missing
+            _restore(old, path)  # never leave `path` missing
         raise
     _remove_old(old)
     log.info("wrote %s bundle to %s", b.kind, path)
+
+
+def _restore(old: Path, path: Path) -> None:
+    """Move the replaced bundle back; a failure is logged so the original error still surfaces."""
+    try:
+        old.rename(path)
+    except OSError as exc:
+        log.error("could not restore %s to %s: %s", old, path, exc)
 
 
 def _remove_old(old: Path) -> None:

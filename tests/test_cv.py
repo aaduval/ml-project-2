@@ -92,7 +92,10 @@ class RecordedRun:
     maps: list[Call]  # none_counts_by_season(cfg, days, cache): the days one fold's maps count
 
 
-def record_run(root: Path, tmp_path_factory: pytest.TempPathFactory, **changes: Any) -> RecordedRun:
+def record_run(
+    root: Path, tmp_path_factory: pytest.TempPathFactory, folds: list[int] | None = None,
+    **changes: Any,
+) -> RecordedRun:
     path = tmp_path_factory.mktemp("cv_run")
     shutil.copytree(root, path, dirs_exist_ok=True)
     cfg = replace(tiny_cfg(path), **changes)
@@ -100,7 +103,7 @@ def record_run(root: Path, tmp_path_factory: pytest.TempPathFactory, **changes: 
         fits = spy(mp, "acras.models.baseline.BaselineModel.fit")
         thr = spy(mp, "acras.models.cv.threshold_for_far")
         maps = spy(mp, "acras.models.cv.none_counts_by_season")
-        df = run_cv("baseline", cfg)
+        df = run_cv("baseline", cfg, folds=folds)
     return RecordedRun(cfg, df, fits, thr, maps)
 
 
@@ -111,7 +114,8 @@ def baseline_run(_tiny_study_root, tmp_path_factory) -> RecordedRun:
 
 @pytest.fixture(scope="module")
 def noise_density_run(_tiny_study_root, tmp_path_factory) -> RecordedRun:
-    return record_run(_tiny_study_root, tmp_path_factory, use_noise_density=True)
+    # fold 0 only: its checks (nd filled, copies reversed) hold per fold, and fold 0 is the one read
+    return record_run(_tiny_study_root, tmp_path_factory, folds=[0], use_noise_density=True)
 
 
 def test_cv_has_one_row_per_fold(baseline_run):
@@ -133,6 +137,14 @@ def test_noise_maps_use_training_groups_only(baseline_run):
     for k, call in enumerate(baseline_run.maps):
         days = [d for ds in call.args[1].values() for d in ds]
         assert days and {group_of_day(d, cfg) for d in days} == set(fold_split(k, cfg.n_groups)[0])
+
+
+def test_a_cold_fold_counts_none_seconds_of_training_days_only(tiny_study, monkeypatch):
+    """The days `day_none_counts` really loads (a fresh run, so no cached counts hide any)."""
+    counted = spy(monkeypatch, "acras.background.day_none_counts")
+    run_cv("baseline", tiny_study, folds=[0])
+    train = set(fold_split(0, tiny_study.n_groups)[0])
+    assert counted and {group_of_day(c.args[2], tiny_study) for c in counted} == train
 
 
 def test_threshold_uses_val_group_val_days_only(baseline_run):
@@ -162,6 +174,9 @@ def test_each_threshold_holds_the_daytime_fa_cap_and_is_set_by_it(baseline_run):
     for call, th in zip(baseline_run.thr, thresholds, strict=True):
         scores = np.concatenate([s.scores for s in call.args[0]])
         candidates = np.unique(threshold_candidates(scores, cfg))
+        # Trivially true when the fixture's false alarms all sit at the top scores (0 FA/h at th);
+        # the two checks below are the ones that bind: th is not the lowest candidate, and the
+        # next lower one breaches the cap.
         assert daytime_false_alarms_per_hour(call, th, cfg) <= cfg.max_fa_per_hour
         assert th > candidates[0]  # not the lowest candidate: the cap is what stopped the scan
         below = candidates[candidates < th][-1]
