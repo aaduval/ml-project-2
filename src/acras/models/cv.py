@@ -40,7 +40,13 @@ from acras.detector import (
     score_sound,
     scoring_config,
 )
-from acras.download import SoundSlot, load_slots, load_sound, plan_eval_slots
+from acras.download import (
+    SoundSlot,
+    assert_not_eval,
+    load_slots,
+    load_sound,
+    plan_eval_slots,
+)
 from acras.evaluate import (
     TRUTH_COLS,
     ScoredSegment,
@@ -113,12 +119,17 @@ def val_day_slots(groups: Iterable[int], cfg: Config) -> list[SoundSlot]:
 
 
 def _test_slots(study: _Study, group: int, side: Filter) -> list[SoundSlot]:
-    """prop/other/none slots of one group (by start day) on selected station-days of `side`."""
+    """prop/other/none slots of `side` whose every day is a selected day of `group`'s weeks.
+
+    A slot crossing into another group's week would share seconds with that group's windows
+    (the next week is the fold's val group); one crossing into a dropped day would score it.
+    """
+    selected = study.selected
     return [
         s for s in study.slots
         if s.kind in _SLOT_KINDS and side.keeps(s.station, s.start_ts)
-        and _day_of(s.start_ts) in study.selected.get(s.station, set())
-        and _group_of(_day_of(s.start_ts), study.cfg) == group
+        and all(d in selected.get(s.station, set()) and _group_of(d, study.cfg) == group
+                for d in _slot_days(s))
     ]
 
 
@@ -127,18 +138,12 @@ def score_slots(b: ModelBundle, slots: list[SoundSlot], cfg: Config) -> list[Sco
 
     Each slot is loaded with up to hum_window_s of stored lead-in, so its first seconds have
     hum history, and its segment keeps only the slot's own seconds (lead-in seconds never count
-    as scored hours). Raises RuntimeError naming the day if a slot overlaps an eval or
-    robustness day.
+    as scored hours). Raises RuntimeError naming the day (`assert_not_eval`) if a slot or its
+    lead-in touches an eval or robustness day.
     """
     todo = [s for s in slots if s.kind != "eval"]
-    held_out = set(cfg.eval_days) | set(cfg.robustness_days)
-    for s in todo:
-        bad = sorted(d.isoformat() for d in _slot_days(s) if d.isoformat() in held_out)
-        if bad:
-            raise RuntimeError(
-                f"{s.station} {s.kind} slot on held-out day {bad[0]}: eval and robustness days"
-                " are scored only by the final evaluation"
-            )
+    read = [dataclasses.replace(s, start_ts=s.start_ts - cfg.hum_window_s) for s in todo]
+    assert_not_eval([d for s in read for d in _slot_days(s)], cfg)
     return [seg for s in todo if (seg := _score_slot(b, s, cfg)) is not None]
 
 

@@ -9,7 +9,13 @@ from helpers import MeanModel, bundle_with, quality_row, spy, ts, write_quality
 from acras.config import season_of
 from acras.dataset import fold_split, load_windows, week_groups
 from acras.detector import load_bundle
-from acras.download import SoundSlot, load_sound, plan_eval_slots
+from acras.download import (
+    SoundSlot,
+    load_slots,
+    load_sound,
+    plan_eval_slots,
+    save_slots,
+)
 from acras.models.cv import (
     Filter,
     run_cv,
@@ -174,6 +180,30 @@ def test_score_slots_refuses_robustness_days(tiny_study):
     slot = replace(plan_eval_slots([date.fromisoformat(day)], cfg)[0], kind="none")
     with pytest.raises(RuntimeError, match=day):
         score_slots(bundle_with(MeanModel()), [slot], cfg)
+
+
+def test_score_slots_refuses_a_lead_in_on_an_eval_day(tiny_study):
+    day_after = ts(tiny_study.eval_days[0]) + 86_400
+    slot = SoundSlot("ACRAS1-8", day_after + 30, day_after + 900, "none")  # lead-in: day before
+    with pytest.raises(RuntimeError, match=tiny_study.eval_days[0]):
+        score_slots(bundle_with(MeanModel()), [slot], tiny_study)
+
+
+def test_test_slots_lie_wholly_on_selected_days_of_the_test_group(tiny_study, monkeypatch):
+    cfg = tiny_study
+    sunday = ts(cfg.study_weeks_summer[1]) - 600  # 10 min before week 1 (group 1) starts
+    thursday = date.fromisoformat(cfg.study_weeks_summer[0]) + timedelta(days=3)  # week 0
+    night = ts(thursday.isoformat()) - 600  # Wednesday 23:50, crossing into Thursday
+    crosses_week = SoundSlot("ACRAS1-8", sunday, sunday + 1200, "prop")
+    onto_faulty = SoundSlot("ACRAS1-8", night, night + 1200, "prop")
+    onto_healthy = SoundSlot("ACRAS2-8", night, night + 1200, "prop")
+    save_slots(cfg, load_slots(cfg) + [crosses_week, onto_faulty, onto_healthy])
+    write_quality(cfg, [quality_row("ACRAS1-8", thursday, fault=True)])
+    scored = spy(monkeypatch, "acras.models.cv.score_slots")
+    run_cv("energy", cfg, folds=[0])  # test group 0, val group 1
+    slots = {s for c in scored for s in c.args[1]}
+    assert onto_healthy in slots
+    assert crosses_week not in slots and onto_faulty not in slots
 
 
 def test_score_slots_scores_only_slot_seconds_after_a_lead_in(tiny_study):

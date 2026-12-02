@@ -305,6 +305,9 @@ def test_assert_not_eval():
         assert_not_eval(np.array([ts("2026-02-21T00:00:01Z")]), CFG)
     with pytest.raises(RuntimeError, match="2025-12-16"):
         assert_not_eval([date(2025, 12, 16)], CFG)
+    rob = date.fromisoformat(CFG.robustness_days[0])  # held out as well
+    with pytest.raises(RuntimeError, match=rob.isoformat()):
+        assert_not_eval([rob], CFG)
 
 
 def test_cli_build_dataset_needs_slots(tmp_cfg):

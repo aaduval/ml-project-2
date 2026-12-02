@@ -231,7 +231,8 @@ def load_sound(cfg: Config, station: str, start_ts: int, end_ts: int) -> SoundBl
 
 
 def assert_not_eval(ts_or_days: Iterable[Any] | np.ndarray, cfg: Config) -> None:
-    """Raise RuntimeError naming the first eval day among epoch seconds or dates."""
+    """Raise RuntimeError naming the first held-out day (eval or robustness) among epoch seconds
+    or dates: only the final evaluation may read those days."""
     items = np.asarray(ts_or_days) if isinstance(ts_or_days, np.ndarray) else list(ts_or_days)
     days: set[date] = set()
     if isinstance(items, np.ndarray):
@@ -239,9 +240,12 @@ def assert_not_eval(ts_or_days: Iterable[Any] | np.ndarray, cfg: Config) -> None
     else:
         for x in items:
             days.add(x if isinstance(x, date) else _day_of(int(x)))
-    bad = sorted(d.isoformat() for d in days if d.isoformat() in cfg.eval_days)
+    held_out = set(cfg.eval_days) | set(cfg.robustness_days)
+    bad = sorted(d.isoformat() for d in days if d.isoformat() in held_out)
     if bad:
-        raise RuntimeError(f"eval day {bad[0]} must never enter training data")
+        raise RuntimeError(
+            f"held-out day {bad[0]} (eval or robustness) must never enter training or CV data"
+        )
 
 
 def slots_path(cfg: Config) -> Path:
