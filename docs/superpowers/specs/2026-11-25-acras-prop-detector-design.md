@@ -229,10 +229,15 @@ otherwise UNKNOWN.
 | NONE | no aircraft within its class's outer radius during window ± margin, and no overhead sweeping source |
 | UNSURE | margin band, between core and outer radius, UNKNOWN type, PROP mixed with another aircraft |
 
-Starting values (tune in the study): core radius 3 km *(audit: props
-audible to ~2.6 km, not at ≥ 3.7 km)*; outer radius per class: PROP/HELI
-5 km, JET 10 km, aircraft on the ground 5 km; elevation cut-off 15°;
-margin 10 s.
+Starting values (tune in the study): core radius per class: PROP and JET
+5 km, HELI 3 km *(IAV: work on signals within 5 km, beyond that the
+signal-to-noise ratio is too poor; jets 5 km, helicopters perhaps 2–3 km;
+R43)*; outer radius per class: PROP 7 km, HELI 5 km, JET 10 km, aircraft
+on the ground 5 km; elevation cut-off 15°; margin 10 s. *(Earlier audit:
+props audible to ~2.6 km, not at ≥ 3.7 km; it set the first 3 km core.
+IAV's 5 km guidance supersedes it as the training radius.)* Slot planning
+and the delay calibration keep the radii they ran with (prop slots 5 km,
+other slots and calibration 3 km), so downloaded sound stays valid.
 
 UNSURE seconds are excluded from training. Expect many UNSURE seconds at
 ACRAS2 (props on the approach path mixed with jets).
@@ -302,10 +307,11 @@ moves steadily.
 - Detections matched to ADS-B passes with a time tolerance (± T s).
 - Evaluation truth uses ADS-B geometry only, never the "audible" flag or
   direction data. The flag only cleans training labels.
-- Headline recall: PROP passes with closest approach within the core
-  radius and above the cut-off. A detection on a PROP pass at 3–10 km is a
-  hit-at-range (not a false alarm, not in headline recall). Recall also
-  per distance band (0–3, 3–6, 6–10 km).
+- Headline recall: PROP passes with closest approach within the PROP core
+  radius (5 km) and above the cut-off. A detection on a PROP pass at
+  5–10 km is a hit-at-range (not a false alarm, not in headline recall).
+  Recall also per distance band (0–3, 3–5, 5–10 km): 0–3 and 3–5 split the
+  core, to show any decay with range the audit predicted.
 - Outcome groups: (1) hit, (2) miss, (3) wrong type (fires on JET/HELI),
   (4) probable untracked aircraft (no ADS-B, overhead sweeping source),
   (5) false alarm, with likely cause where possible.
@@ -335,7 +341,7 @@ handled *(IAV asked for this list)*:
 | Site noise (Tannay road, Sauverny quiet nights) | per-station metrics; station check |
 | Time of day (props fly by day) | no time inputs; false alarms per hour by day and by night |
 | Season | weeks paired summer + winter; seasonal check |
-| Distance (trained ≤ 3 km) | recall per distance band |
+| Distance (trained ≤ 5 km) | recall per distance band |
 | Label noise (wrong delay, untracked aircraft, ground source in line) | audibility gate, sweep → UNSURE, manual check of false alarms |
 | Leakage between overlapping windows | folds grouped by week |
 | Aircraft type within PROP | recall per type code (piston vs turboprop) |
