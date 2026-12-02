@@ -41,14 +41,19 @@ def groups_of(call, cfg) -> list[int]:
     return [group_of_day(call.args[2], cfg)]
 
 
-def write_cv_means(cfg, recall: dict[str, float], fa: dict[str, float] | None = None) -> None:
-    """results/cv_{kind}.csv with one fold row and mean/std rows of recall_core and fa_per_hour."""
+def write_cv_means(
+    cfg, recall: dict[str, float], fa: dict[str, float] | None = None, folds: int | None = None
+) -> None:
+    """results/cv_{kind}.csv: rows for folds 0..folds-1 (default: every group), then mean and std
+    rows, all with that kind's recall_core and fa_per_hour."""
     cfg.results_dir().mkdir(parents=True, exist_ok=True)
+    n = cfg.n_groups if folds is None else folds
     for kind, r in recall.items():
         f = (fa or {}).get(kind, 1.0)
-        pd.DataFrame({"fold": ["0", "mean", "std"], "recall_core": [r, r, 0.0],
-                      "fa_per_hour": [f, f, 0.0]}).to_csv(cfg.results_dir() / f"cv_{kind}.csv",
-                                                          index=False)
+        pd.DataFrame({"fold": [*map(str, range(n)), "mean", "std"],
+                      "recall_core": [r] * (n + 1) + [0.0],
+                      "fa_per_hour": [f] * (n + 1) + [0.0]}).to_csv(
+            cfg.results_dir() / f"cv_{kind}.csv", index=False)
 
 
 def test_cv_has_one_row_per_fold(tiny_study):
@@ -198,6 +203,13 @@ def test_select_final_by_cv_recall(tiny_study):
     assert b.provenance["train_groups"] == [0, 1, 2, 3]
     write_cv_means(cfg, {"baseline": 0.7, "cnn": 0.7}, fa={"baseline": 0.5, "cnn": 0.9})
     assert load_bundle(select_final(cfg)).kind == "baseline"  # tie: lower mean FA/h
+
+
+def test_select_final_refuses_a_partial_cv_table(tmp_cfg):
+    write_cv_means(tmp_cfg, {"baseline": 0.6})
+    write_cv_means(tmp_cfg, {"cnn": 0.9}, folds=1)  # as left by run_cv("cnn", cfg, folds=[0])
+    with pytest.raises(ValueError, match=r"cv_cnn\.csv.*\[1, 2, 3, 4\]"):
+        select_final(tmp_cfg)
 
 
 # --- CLI -------------------------------------------------------------------------------------

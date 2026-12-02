@@ -331,7 +331,15 @@ def train_final(kind: str, cfg: Config) -> Path:
 
 
 def _cv_means(cfg: Config, kind: str) -> dict[str, float]:
-    df = pd.read_csv(cfg.results_dir() / f"cv_{kind}.csv", dtype={"fold": str}).set_index("fold")
+    """Mean-row recall_core and fa_per_hour of a CV table that holds every fold 0..n_groups-1."""
+    path = cfg.results_dir() / f"cv_{kind}.csv"
+    df = pd.read_csv(path, dtype={"fold": str}).set_index("fold")
+    missing = sorted(set(range(cfg.n_groups)) - {int(f) for f in df.index if f.isdigit()})
+    if missing:
+        raise ValueError(
+            f"{path} lacks fold rows {missing} of {cfg.n_groups}: rerun `acras cv --model {kind}`"
+            " over all folds"
+        )
     means = {m: float(df.loc["mean", m]) for m in ("recall_core", "fa_per_hour")}
     if any(math.isnan(v) for v in means.values()):
         raise ValueError(f"cv_{kind}.csv has no mean recall_core / fa_per_hour: {means}")
