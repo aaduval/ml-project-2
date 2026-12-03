@@ -48,6 +48,9 @@ def _extras_row(p: Any, track: pd.DataFrame | None, station: Station, temp_c: fl
         return None
     t = app["ts_sound"].to_numpy(dtype=np.int64)
     slant = app["slant_km"].to_numpy(dtype=float)
+    arrival_km = cfg.truth_prop_outer_km if p.cls == AircraftClass.PROP else cfg.outer_km[p.cls]
+    if not (slant <= arrival_km).any():  # as _truth_row: never within its arrival radius
+        return None
     core = slant <= cfg.core_km[p.cls]
     if p.cls == AircraftClass.PROP:  # the truth's own core: PROP needs the elevation cut
         core &= app["elevation_deg"].to_numpy(dtype=float) >= cfg.elev_cutoff_deg
@@ -61,11 +64,11 @@ def _extras_row(p: Any, track: pd.DataFrame | None, station: Station, temp_c: fl
 
 def truth_extras(passes: pd.DataFrame, tracks_1s: pd.DataFrame, station: Station, temp_c: float,
                  delta_s: float, cfg: Config) -> pd.DataFrame:
-    """Per airborne PROP/JET/HELI pass of `station` (the passes truth_passes reads): pass_id,
-    station, min_slant_km and EXTRA_COLS. cpa_sound_ts is the sound second of minimum slant;
-    cls_core_* the first/last sound second within core_km[cls] (PROP also at elevation >=
-    elev_cutoff_deg, so its truth core; JET and HELI with no cut); in5_* within NEAR_KM; -1 if
-    never."""
+    """Per pass of `station` truth_passes keeps (airborne PROP/JET/HELI coming within its
+    arrival radius): pass_id, station, min_slant_km and EXTRA_COLS. cpa_sound_ts is the sound
+    second of minimum slant; cls_core_* the first/last sound second within core_km[cls] (PROP
+    also at elevation >= elev_cutoff_deg, so its truth core; JET and HELI with no cut); in5_*
+    within NEAR_KM; -1 if never."""
     own = passes[(passes["station"] == station.name) & passes["airborne"].astype(bool)
                  & passes["cls"].isin(_TRUTH_CLASSES)]
     by_icao = dict(tuple(tracks_1s.groupby("icao24")))

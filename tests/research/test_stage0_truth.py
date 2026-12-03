@@ -191,3 +191,13 @@ def test_sky_busy_marks_sound_seconds_with_any_aircraft_within_10_km(tmp_cfg):
     assert np.all(np.diff(b) > 0)
     assert NOON + 10 in b and NOON - 3000 not in b and NOON + 400 not in b
     assert 250 < b.size < 350  # +-~160 s inside 10 km at 60 m/s
+
+
+def test_extras_keep_only_passes_truth_passes_keeps():
+    # never within the 10 km JET arrival radius: truth_passes drops it, so must the extras (or a
+    # midnight pass's later, out-of-radius copy would replace the copy the truth kept)
+    far = straight_track(ST1, 11.0, 3000.0, 120.0, NOON, 600, cls="JET", icao24="far001")
+    near = straight_track(ST1, 2.0, 1500.0, 60.0, NOON + 3000, 600)
+    _, passes, tracks = _passes_and_tracks(far, near)
+    args = (passes, tracks, ST1, CFG.default_temp_c, 0.0, CFG)
+    assert truth_extras(*args)["pass_id"].tolist() == truth_passes(*args)["pass_id"].tolist()
