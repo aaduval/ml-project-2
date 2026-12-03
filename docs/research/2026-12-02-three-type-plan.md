@@ -197,7 +197,8 @@ Every "change in recall" below is read on val days during the programme (W-scree
 | X6 | M2 and M3; typed targets from the label geometry | M3 - M2 and M2 - M1 change in recall; 4x4 window confusion; per-class AP; permutation importance; per station and type | 2.0 + presence cache | no | X0 |
 | X7 | M4 (OTHER weight x3) | Change in recall vs X0; false-alarm composition | 1.2 | no | X1 (Gate 1 not "dead"), X3 |
 | X8 | M5 (binary + raw-level mixing, p = 0.3) | Change in recall vs X0; overlapped vs isolated stratum | 1.5 build + 1.2 train, after about 1 day of code | no | X2 (rule M), X3 |
-| X9 | M6 sigmoid, no mixing, stored windows, pre-registered sampler and head weights | Change in recall vs X0; concurrent-jet stratum; veto rule; per-class diagnostics | 1.3 | no | X1 (Gate 1), X3, X6 |
+| X9 | M6 sigmoid, no mixing, stored windows, pre-registered sampler and head weights | Change in recall vs X9c (heads) and vs X0 (total); concurrent-jet stratum; veto rule; per-class diagnostics | 1.3 | no | X1 (Gate 1), X3, X6 |
+| X9c | Matched control for the sampler confound: the typed CNN of X9 with the same sampler and draw but head_weights (1, 0, 0), so only the PROP head's loss is trained (`x9c_cnn3_prop_only`) | The part of X9 - X0 owed to the sampler, not the JET/HELI targets | 1.3 | no | X6 |
 | X10 | M6 sigmoid + raw-level mixing (reuses X8's mixed windows) | Change in recall vs X8 (effect of the heads) and vs X0 (total) | 1.3 | no | X8, X9 |
 | X11 | M7 softmax, no mixing | Change in recall vs X9 and X0; concurrent-jet stratum | 1.3 | no | X9 |
 | **Stage 2: HELI/JET heads (interest only; PROP must not drop)** | | | | | |
@@ -216,7 +217,7 @@ Every "change in recall" below is read on val days during the programme (W-scree
 | stage | laptop hours |
 |---|---|
 | Stage 0 | 9.0 (X3 at 5 seeds) |
-| Stage 1 | 4.5-6.0 for X6 + X9 + one binary lever (X7, or X8 with its 1.5 h build); 9.8 for all of it |
+| Stage 1 | 5.8-7.3 for X6 + X9 + X9c + one binary lever (X7, or X8 with its 1.5 h build); 11.1 for all of it |
 | Stage 2 | 5.4 (11.1 with X15) |
 | Stage 3 | 9.4 |
 | X19 | 4.5 |
@@ -243,7 +244,7 @@ Every "change in recall" below is read on val days during the programme (W-scree
 ### Recall metrics (both read for every decision)
 
 - **recall_core:** pooled recall of scorable R43 core PROP passes (airborne, <= 5 km, >= 15 deg at CPA), a hit being any event that touches the pass's arrival interval +- match_tol_s (the headline definition, unchanged).
-- **Causal-hit recall:** the same passes, a hit being an event whose **peak second (its highest score) lies within +- 15 s of the pass's sound-arrival closest approach** (the sound time of minimum slant range, from the same apparent geometry as the truth). Research code adds this column beside truth_passes; evaluate.py is unchanged.
+- **Causal-hit recall:** the same passes, a hit being an event that **overlaps [CPA_sound - 15 s, CPA_sound + window_s + 15 s]**, CPA_sound being the sound-arrival time of closest approach (minimum slant range, from the same apparent geometry as the truth). Scores are stamped at the window end, so a pass's score peaks between CPA_sound and CPA_sound + window_s, hence the window. It is an overlap test, not an argmax of the peak, so ties on saturated plateaus cannot move a hit. The 15 s tolerance is checked on the X0 val caches (hit rate against the width of the tolerance, and the position of the peaks relative to CPA_sound) before it is pre-registered. Research code adds this column beside truth_passes; evaluate.py is unchanged. No code helper exists yet: it is built with the X1 tools (section 9), with a test.
 - **Chance-hit rate:** per arm, the share of core passes "hit" by the arm's events after the local time shift of the G1 null, for both definitions, for PROP and for HELI. Reported beside every recall.
 - **Rule:** a decision that rests on a PROP recall change (W, T, M, R, V, the X4/X5 selection) needs the change to hold on **both** recall_core and causal recall. Rules V and H use the causal version.
 - **Audible-only recall (secondary):** recall_core and causal recall with the core passes that inaudible.parquet marks inaudible (station, aircraft, overlapping core seconds) removed from the truth. Reported in every table and paired comparison, because geometric truth keeps inaudible 3-5 km passes as misses for every arm. H7 and rule R's 3-5 km gap read the audible stratum.
@@ -260,7 +261,7 @@ Every "change in recall" below is read on val days during the programme (W-scree
 
 ### Selection hygiene
 
-- **Val only during the programme.** Every gate (G1, G1b, M, R), every arm choice, the X4/X5 selection, every grid, mixing p, class weight and sampler ratio is computed from val days and val-group data only. Analysis code reads `val_*` caches; the runner writes `test_*` caches, which stay unopened.
+- **Val only during the programme.** Every gate (G1, G1b, M, R), every arm choice, the X4/X5 selection, every grid, mixing p, class weight and sampler ratio is computed from val days and val-group data only. Analysis code reads `val_*` caches; the runner writes `test_*` caches, which stay unopened. This is enforced in code: for every arm except X0 (whose test rows gate G0b) the default `results/research/<name>.csv` and the logs carry val-side summaries only, and the test-fold summaries go to `results/research/sealed/<name>.csv`. Reading or printing them needs the explicit `--unseal` flag (`read_sealed(..., unseal=True)`), used only at W-final, after the short list is committed.
 - **W-screen (val).** An arm goes on to the short list if, on pooled val-day passes over the 5 folds, both recall_core and causal recall rise by >= 0.01 against its reference, val FA/h stays <= 1 by construction, and no station loses more than 0.03. Val holds a few hundred core passes, so this screen is deliberately lenient; it ranks, it does not confirm.
 - **Short list.** At most 3 arms with their references, chosen by val gain and written into this document (a commit) before any test cache is read.
 - **W-final (test, once).** The short list is read on test folds once, with a Holm correction across the listed comparisons (bootstrap p-values, section "Statistics"). Requiring both recall definitions is an intersection test and needs no further correction. Nothing is tuned after the readout.
@@ -357,7 +358,7 @@ Fold mean +- std is reported but never used for a decision.
 Three ceilings, all on val days with the threshold re-chosen on val days:
 - **U (upper bound):** remove every false alarm overlapping a JET (10 km) or HELI (5 km) **arrival interval** +- match_tol_s. These are the intervals that make rows wrong_type, so U bounds what any veto can remove. U_core (the 5 km JET / 3 km HELI core +- 10 s version) is reported beside it.
 - **E (expected):** remove only the excess-over-null share of pure wrong_type rows, averaged over 50 random draws.
-- **C (causal):** remove false alarms whose peak lies within +- 15 s of a JET/HELI sound-arrival CPA at <= 5 km. Reported beside U and E; not part of the gate.
+- **C (causal):** remove false alarms that overlap [CPA_sound - 15 s, CPA_sound + window_s + 15 s] of a JET/HELI sound-arrival CPA at <= 5 km (the same window as the causal hit). Reported beside U and E; not part of the gate.
 
 Each ceiling is the change in val recall_core and causal recall; a verdict needs both. Let S = 2 x the X3 seed SD.
 
@@ -385,7 +386,7 @@ If co-hit plus multi-pass rows are more than 30% of the wrong_type rows on val d
 ### Rules for typed heads
 
 - **T (typed heads).** A typed model counts only if it passes W against the binary model with identical windows and augmentation:
-  - X9 against X0;
+  - X9 against X9c (the same typed CNN and sampler with the PROP loss alone), so the sampler is not credited to the heads; X9 against X0 is reported beside it;
   - X10 against X8;
   - X13 against cnn_sup;
   - for HGB, M3 against M2 (M3 differs from its binary partner in the objective only, section 3).
@@ -418,7 +419,7 @@ If co-hit plus multi-pass rows are more than 30% of the wrong_type rows on val d
   Otherwise the head is labelled "airframe recognition, not established" and is not passed to the other teams as evidence.
 - **DL (download).** X15 runs only if all of the following hold:
   - G1 is open, or the team explicitly asks for HELI numbers;
-  - X14's unseen-airframe recall is >= 0.6 with an interval wider than 0.4, or the team asks for it;
+  - X14's unseen-airframe HELI recall, read on **val days only** (the sealed test caches stay closed), is >= 0.6 with an interval wider than 0.4, or the team asks for it;
   - the sound goes into a fresh data root with no symlinks to data/ (section 7);
   - the headline is already frozen.
 
@@ -508,7 +509,7 @@ If co-hit plus multi-pass rows are more than 30% of the wrong_type rows on val d
 
 ## 8. Sequencing (3-17 Dec)
 
-The R43 rerun ends about 03:00 on Thu 3 Dec, and Task 20 runs 13-17 Dec. Most of the analysis tooling is not built yet (section 9), so coding takes days, not a night. Scope before the cutoff: **X0 -> X3 -> val-only X1/X2 -> X6 (with M2) -> X9 (with the sampler) -> at most one binary lever**. Stage 3 and X11 are dropped before the cutoff; X15 does not fit before the freeze.
+The R43 rerun ends about 03:00 on Thu 3 Dec, and Task 20 runs 13-17 Dec. Most of the analysis tooling is not built yet (section 9), so coding takes days, not a night. Scope before the cutoff: **X0 -> X3 -> val-only X1/X2 -> X6 (with M2) -> X9 (with the sampler) and its control X9c -> at most one binary lever**. Stage 3 and X11 are dropped before the cutoff; X15 does not fit before the freeze.
 
 | day | research | gate or deliverable |
 |---|---|---|
