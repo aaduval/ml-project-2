@@ -118,7 +118,7 @@ def holm(p: list[float]) -> list[float]:
     return out.tolist()
 
 
-def _fa_readout(f: FoldSplit, th: float, cfg: Config) -> dict[str, float]:
+def fa_readout(f: FoldSplit, th: float, cfg: Config) -> dict[str, float]:
     m = match_events(events_at(f.segs, th, cfg), f.truth, f.segs, cfg)
     fa = m["outcome"].isin(FA_OUTCOMES)
     fin = [(np.isfinite(s.scores), is_daytime(s.ts, cfg)) for s in f.segs]
@@ -170,7 +170,7 @@ def paired_stats(a: list[FoldSplit], b: list[FoldSplit], cfg: Config,
             per_fold.append({"fold": str(k), "arm": arm, "threshold": th,
                              "n_core": int(keep.sum()), "n_audible": int(aud.sum()),
                              **{n_hit: int(h[m][obs[arm]].sum()) for m, n_hit, _ in RECALLS},
-                             **_fa_readout(f, th, cfg)})
+                             **fa_readout(f, th, cfg)})
         folds.append({"sw": sw, "hits": hits, "obs": obs, "pweek": pweek, "aud": aud,
                       "flight": flight_ids(tk), "n_weeks": len(weeks),
                       "val_weeks": len(sw["a"]["weeks"]), "on_val": fa_.on_val})
