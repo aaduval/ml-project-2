@@ -10,11 +10,16 @@ truth `as_target` gives, so its hits are passes of its class, its wrong_type row
 and its threshold FA-only. Writes results/research/{name}.csv (one row per head and fold, then
 each head's mean, std and pooled rows; n_match_* split each head's matched rows by the class of
 the pass they matched) and, per fold, the per-second val and test scores of every head and
-their truth under results/research/{name}/fold{k}/. Eval and robustness days are never scored.
+their truth under results/research/{name}/fold{k}/. A head with no training positives gets
+NaN rows. Every row and each fold's provenance.json carry the code's git SHA, the data
+fingerprint and the model's pre-registered settings; a table never merges rows that differ in
+them, and a fold fails if the data changes while it runs. Eval and robustness days are never
+scored.
 """
 
 import argparse
 import dataclasses
+import json
 import logging
 import math
 from collections.abc import Callable, Iterable
@@ -42,6 +47,7 @@ from acras.labels import DAY_S, TRACK_LEAD_S, day_start, load_day_inputs
 from acras.models import cv
 from acras.models.baseline import BaselineModel
 from acras.research.models import TypedBaselineModel, TypedCnnModel
+from acras.research.provenance import data_fingerprint, git_sha
 from acras.research.targets import as_target
 
 log = logging.getLogger(__name__)
@@ -50,6 +56,7 @@ _PROP = AircraftClass.PROP
 _TYPED = (AircraftClass.PROP, AircraftClass.JET, AircraftClass.HELI)
 _UNMATCHED = ("false_alarm", "untracked")
 _SEG_COLS = ("seg", "station", "ts", "sweep")
+_PROV_COLS = ("git_sha", "data_fp", "settings")
 
 
 def _cnn(cfg: Config) -> Any:
@@ -71,7 +78,7 @@ EXPERIMENTS: dict[str, Callable[[Config], Any]] = {
 class _Heads:
     """A model as `score_sound` sees it: predict_proba = P(PROP), every head's scores kept.
 
-    `seen` holds the [n, heads] scores of each predict_proba call, in call order.
+    `seen` holds the [n, classes] scores of each predict_proba call, in call order.
     """
 
     def __init__(self, model: Any) -> None:
@@ -114,6 +121,10 @@ def score_heads(
         if len(p) != scored.sum():
             raise RuntimeError(f"{s.station} slot {s.start_ts}: {len(p)} head scores for "
                                f"{int(scored.sum())} scored seconds (a NaN model output?)")
+        if not np.array_equal(p[:, heads.classes.index(_PROP)].astype(np.float32),
+                              seg.scores[scored]):
+            raise RuntimeError(f"{s.station} slot {s.start_ts}: the PROP column is not what "
+                               "the headline path scored")
         for h in heads.heads:
             scores = np.full(len(seg.ts), np.nan, dtype=np.float32)
             scores[scored] = p[:, heads.classes.index(h)]
@@ -185,6 +196,7 @@ def _fold(
 ) -> list[dict[str, Any]]:
     """One fold, as cv._run_folds with _fit_bundle (all stations, both seasons): its rows."""
     cfg = study.cfg
+    prov = {"git_sha": git_sha(), "data_fp": data_fingerprint(cfg)}
     every = cv._all_stations(cfg)
     train_groups, val, test_group = fold_split(k, cfg.n_groups)
     maps = cv._fold_maps(study, train_groups, (every,))
@@ -196,13 +208,24 @@ def _fold(
     slots = {"val": cv.val_day_slots([val], cfg), "test": cv._test_slots(study, test_group, every)}
     segs = {split: score_heads(b, s, cfg) for split, s in slots.items()}
     truth = {split: truth_views(study, s, model.heads) for split, s in slots.items()}
+    if data_fingerprint(cfg) != prov["data_fp"]:
+        raise RuntimeError(f"fold {k}: labels, windows, inaudible.parquet or calibration.json "
+                           "changed while it ran; rerun it on stable data")
+    settings = getattr(model.model, "settings", {})
+    prov["settings"] = json.dumps(settings, sort_keys=True)
     cache.mkdir(parents=True, exist_ok=True)
+    (cache / "provenance.json").write_text(
+        json.dumps({"fold": k, **prov, "settings": settings}, indent=1, sort_keys=True))
     for split in slots:
         _save_scores(cache / f"{split}_scores.parquet", segs[split])
         for h, t in truth[split].items():
             t.to_parquet(cache / f"{split}_truth_{h}.parquet", index=False)
-    rows = []
+    n_pos = getattr(model.model, "n_train_pos", {})
+    rows: dict[str, dict[str, Any]] = {}
     for h in model.heads:
+        if n_pos.get(h, 1) == 0:
+            log.warning("%s head fold %d: no training positives, so no metrics", h, k)
+            continue
         th = threshold_for_far(segs["val"][h], truth["val"][h], cfg.max_fa_per_hour, cfg)
         test, t = segs["test"][h], truth["test"][h]
         matched = match_events([e for s in test for e in events_from_scores(s, th, cfg)], t,
@@ -210,26 +233,34 @@ def _fold(
         row = summarize(matched, t, test, cfg, bands=True)
         log.info("%s head fold %d: recall_core %.3f, %.2f FA/h over %.1f h", h, k,
                  row["recall_core"], row["fa_per_hour"], row["scored_hours"])
-        rows.append({"head": h, "fold": str(k), "threshold": th, **row,
-                     **match_confusion(matched, t, h)})
-    return rows
+        rows[h] = {"threshold": th, **row, **match_confusion(matched, t, h)}
+    blank = dict.fromkeys(rows[_PROP], math.nan)  # PROP always trains: fit raises otherwise
+    return [{"head": h, "fold": str(k), **rows.get(h, blank), **prov} for h in model.heads]
 
 
 def _table(path: Path, new: list[dict[str, Any]]) -> pd.DataFrame:
     """Fold rows of the table at `path` (if any) with `new` replacing the same (head, fold), then
-    per head cv.cv_table's mean, std and pooled rows; written to `path`."""
+    per head cv.cv_table's mean, std and pooled rows (all NaN for a head never trained);
+    written to `path`. Raises ValueError rather than merge rows of different provenance."""
     old: list[dict[str, Any]] = []
     if path.exists():
-        df = pd.read_csv(path, dtype={"fold": str})
+        df = pd.read_csv(path, dtype=dict.fromkeys(("fold", *_PROV_COLS), str))
         old = df[df["fold"].str.isdigit()].to_dict("records")
     by_key = {(r["head"], r["fold"]): r for r in [*old, *new]}
+    provs = {tuple(r.get(c) for c in _PROV_COLS) for r in by_key.values()}
+    if len(provs) > 1:
+        raise ValueError(f"{path}: refusing to merge fold rows of different code, data or "
+                         f"settings {sorted(map(str, provs))}; move it away or rerun every fold")
     heads = sorted({h for h, _ in by_key}, key=lambda h: _TYPED.index(h))
-    parts = [
-        cv.cv_table([{c: v for c, v in by_key[(h, f)].items() if c != "head"}
-                     for f in sorted((f for g, f in by_key if g == h), key=int)]).assign(head=h)
-        for h in heads
-    ]
-    table = pd.concat(parts, ignore_index=True)
+    parts = []
+    for h in heads:
+        rows = [{c: v for c, v in by_key[(h, f)].items() if c not in ("head", *_PROV_COLS)}
+                for f in sorted((f for g, f in by_key if g == h), key=int)]
+        trained = any(not math.isnan(r["threshold"]) for r in rows)
+        parts.append((cv.cv_table(rows) if trained else pd.DataFrame(
+            [*rows, *({"fold": s} for s in ("mean", "std", "pooled"))])).assign(head=h))
+    table = pd.concat(parts, ignore_index=True).assign(**dict(zip(_PROV_COLS, provs.pop(),
+                                                                   strict=True)))
     return cv._save_csv(table[["head", *table.columns.drop("head")]], path)
 
 
