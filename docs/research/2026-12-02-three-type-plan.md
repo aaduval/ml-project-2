@@ -551,7 +551,7 @@ The R43 rerun ends about 03:00 on Thu 3 Dec, and Task 20 runs 13-17 Dec. Most of
 ### To build, in order (section 8)
 
 1. **X1 tools:** `match_tagged` (calls `evaluate._match_event` once per event, tags each row with its event), the local-shift null, `oracle_ceilings` (U over arrival intervals, U_core, C, E), `fa_rate_ratio`. Val caches only.
-2. **Causal-hit and audible-only truth:** a research-side `cpa_sound_ts` column (sound time of minimum slant, from the same apparent geometry) and the event peak second; the inaudible.parquet filter.
+2. **Causal-hit and audible-only truth:** a research-side `cpa_sound_ts` column (sound time of minimum slant, from the same apparent geometry) and an event-overlap test against [CPA_sound − 15 s, CPA_sound + window_s + 15 s] (overlap, not the peak second); the inaudible.parquet filter.
 3. **`paired_stats`:** two-level week/flight bootstrap with threshold re-choice from resampled val-day weeks, percentile CI, bootstrap p, Holm; McNemar (descriptive) via `scipy.stats.binomtest`; reuses `wilson_interval` and `poisson_interval`.
 4. **`strata_recall`** (X2), **`transform_scores`** (X4), **`average_scores`** (X5).
 5. **M2 features:** `typed_features(x)` = `window_features(x)` plus the 8 tonal/VLF columns, with every VLF column NaN when the window's VLF block is all exactly 0. `window_features` and `FEATURE_NAMES` stay untouched.
