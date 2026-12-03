@@ -7,9 +7,10 @@ import pandas as pd
 import pytest
 from conftest import tiny_cfg
 
+from acras.evaluate import threshold_for_far
 from acras.research import run, stage0
 from acras.research.provenance import data_fingerprint
-from acras.research.run import EXPERIMENTS, run_experiment
+from acras.research.run import EXPERIMENTS, load_scores, run_experiment
 
 CLEAN = "c" * 40
 SMALL = ["--n-null", "4", "--n-draws", "2", "--n-chance", "2", "--n-boot", "20"]
@@ -47,11 +48,10 @@ def test_x1_writes_val_tables_with_provenance(study):
     for t in ("attribution", "ceilings", "fa_rate", "causal_tol", "peaks"):
         assert f"x1_{t}_x0_hgb_val.csv" in names
     ceil = pd.read_csv(out / "x1_ceilings_x0_hgb_val.csv", dtype={"fold": str})
-    assert set(ceil["grid"]) == {"coarse", "refined"}  # the protocol's grid beside G1's
-    for grid in ("coarse", "refined"):
-        pooled = ceil[(ceil["fold"] == "pooled") & (ceil["grid"] == grid)].set_index("ceiling")
-        assert list(pooled.index) == ["base", "U", "U_core", "C", "E"]
-        assert pooled.loc["base", "n_core"] > 0 and (pooled["delta_recall_core"] >= 0).all()
+    assert "grid" not in ceil.columns  # one rule: production's refined threshold
+    pooled = ceil[ceil["fold"] == "pooled"].set_index("ceiling")
+    assert list(pooled.index) == ["base", "U", "U_core", "C", "E"]
+    assert pooled.loc["base", "n_core"] > 0 and (pooled["delta_recall_core"] >= 0).all()
     assert {"chance_recall_core", "chance_recall_causal"} <= set(ceil.columns)
     assert (ceil["code_version"] == CLEAN).all()
     assert (ceil["data_fp"] == data_fingerprint(study)).all()
@@ -60,6 +60,15 @@ def test_x1_writes_val_tables_with_provenance(study):
             "hour_null_wrong_type_share", "excess_share_E", "excess_null_band_lo",
             "excess_null_band_hi"} <= set(att.columns)
     assert not {"excess_lo", "excess_hi"} & set(att.columns)
+    # attribution, null and E's excess share are read at the ceilings' base threshold, which is
+    # production's
+    segs = load_scores(study.results_dir() / "research" / "x0_hgb" / "fold0"
+                       / "val_scores.parquet")["PROP"]
+    truth = pd.read_parquet(study.results_dir() / "research" / "x0_hgb" / "fold0"
+                            / "val_truth_PROP.parquet")
+    want = threshold_for_far(segs, truth, study.max_fa_per_hour, study)
+    base = ceil[(ceil["fold"] == "0") & (ceil["ceiling"] == "base")]["threshold"].iloc[0]
+    assert att.loc[att["fold"] == "0", "threshold"].iloc[0] == base == want
     meta = json.loads((out / "x1_x0_hgb_val.provenance.json").read_text())
     assert meta["tool"] == "x1" and meta["caches"]["x0_hgb"]["0"]["git_sha"] == CLEAN
 
@@ -84,6 +93,10 @@ def test_x4_transforms_and_paired_choice(study):
     assert paired["comparison"].str.startswith("none vs ").all()
     assert not paired["comparison"].str.contains("cmean").any()  # latency ablation only
     assert t.loc[t["selected"], "transform"].nunique() == 1
+    folds = pd.read_csv(_out(study) / "x4_paired_folds_x0_hgb_val.csv", dtype={"fold": str})
+    none = t[(t["transform"] == "none") & (t["match_tol_s"] == 10) & (t["fold"] == "0")]
+    assert folds.loc[(folds["fold"] == "0") & (folds["arm"] == "a"), "threshold"].iloc[0] \
+        == none["threshold"].iloc[0]  # the bootstrap compares the arms the table reads
 
 
 def test_x4_test_readout_reads_only_the_val_pick(study, tmp_path, monkeypatch):

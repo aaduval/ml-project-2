@@ -8,16 +8,16 @@ import pytest
 from stage0_data import T8, row, seg
 
 from acras.config import CFG
-from acras.evaluate import threshold_for_far
+from acras.evaluate import events_from_scores, match_events, threshold_for_far
 from acras.labels import DAY_S, HOUR_S
 from acras.research.paired import (
     FoldSplit,
-    choose_index,
     holm,
     paired_stats,
     pass_weights,
     percentile_ci,
     week_draws,
+    week_search,
 )
 
 CFG1 = dataclasses.replace(CFG, max_fa_per_hour=1.0)
@@ -50,18 +50,33 @@ def _fold(prop_level: float, **kw) -> FoldSplit:
     return FoldSplit(segs, truth, segs, truth)
 
 
-def test_choose_index_is_threshold_for_fars_scan():
-    fa = np.array([[0, 0], [1, 0], [2, 2], [5, 5]])
-    w = np.array([[1, 1], [2, 0], [0, 2]])
-    idx, truncated = choose_index(fa, np.array([1.0, 1.0]), w, cap=1.0, complete=False)
-    assert idx.tolist() == [1, 1, 1] and truncated.tolist() == [False] * 3
-    never = np.array([[0, 0], [0, 0]])
-    idx, truncated = choose_index(never, np.array([1.0, 1.0]), np.array([[1, 1]]), 1.0, False)
-    assert idx.tolist() == [1] and truncated.tolist() == [True]
-    _, truncated = choose_index(never, np.array([1.0, 1.0]), np.array([[1, 1]]), 1.0, True)
-    assert truncated.tolist() == [False]
-    first = np.array([[9, 9], [9, 9]])
-    assert choose_index(first, np.array([1.0, 1.0]), np.array([[1, 1]]), 1.0, False)[0][0] == 0
+def _noisy_weeks(seed: int):
+    """Three val weeks of 1 h each whose scores have a continuum of false-alarm levels."""
+    rng = np.random.default_rng(seed)
+    segs = [seg((rng.uniform(0, 1, HOUR_S) ** (2 + w)).astype(np.float32), T8 + 7 * DAY_S * w)
+            for w in range(3)]
+    truth = pd.DataFrame([row(f"p{w}", "PROP", T8 + 7 * DAY_S * w + 1800, 60) for w in range(3)])
+    return segs, truth
+
+
+def test_replicate_thresholds_follow_threshold_for_far():
+    """Unit weeks give threshold_for_far itself; a replicate that draws each week as often as
+    it repeats it gives threshold_for_far's choice on those weeks' FA/h (same grids)."""
+    refined = 0
+    for seed in range(6):
+        segs, truth = _noisy_weeks(seed)
+        cfg = dataclasses.replace(CFG, max_fa_per_hour=6.0, n_thresholds=12)
+        search = week_search(segs, truth, cfg)
+        assert search.weeks == sorted(search.weeks) and len(search.weeks) == 3
+        ths = search.thresholds(np.array([[1, 1, 1], [2, 2, 2], [3, 0, 0]]))
+        assert ths[0] == threshold_for_far(segs, truth, 6.0, cfg)
+        assert ths[1] == ths[0]  # only the FA/h counts, not the number of weeks
+        off = dataclasses.replace(cfg, threshold_refine_steps=0)
+        refined += ths[0] < threshold_for_far(segs, truth, 6.0, off)
+        m = match_events(events_from_scores(segs[0], float(ths[2]), cfg), truth, segs, cfg)
+        n_fa = m["outcome"].isin(["false_alarm", "wrong_type"]).sum()
+        assert n_fa <= 6  # 1 h per week: the cap holds on the week drawn
+    assert refined > 3
 
 
 def test_pass_weights_resample_weeks_then_flights():
@@ -99,7 +114,7 @@ def test_threshold_rechoice_carries_the_threshold_noise():
     assert s["ci_lo"] == 0.0 and s["ci_hi"] == 1.0
     assert 0.3 < s["p_boot"] < 0.8
     assert (s["mcnemar_b"], s["mcnemar_c"]) == (0, 48) and s["p_mcnemar"] < 1e-10
-    assert s["n_passes"] == 48 and s["n_truncated"] == 0
+    assert s["n_passes"] == 48
 
 
 def test_seeded_and_readout_on_other_days():
@@ -168,3 +183,14 @@ def test_paired_stats_couples_threshold_and_pass_weeks_on_val():
     s = paired_stats([a], [b], CFG1, n_boot=600, seed=2)[0].set_index("metric")
     assert s.loc["recall_causal", "delta"] == 1.0
     assert 0.40 < s.loc["recall_causal", "p_boot"] < 0.60
+
+
+def test_observed_thresholds_are_the_refined_ones():
+    segs, truth = _noisy_weeks(1)
+    cfg = dataclasses.replace(CFG, max_fa_per_hour=6.0, n_thresholds=12)
+    f = FoldSplit(segs, truth, segs, truth)
+    per_fold = paired_stats([f], [f], cfg, n_boot=10)[1]
+    want = threshold_for_far(segs, truth, 6.0, cfg)
+    assert want < threshold_for_far(segs, truth, 6.0,
+                                    dataclasses.replace(cfg, threshold_refine_steps=0))
+    assert (per_fold.loc[per_fold["fold"] == "0", "threshold"] == want).all()

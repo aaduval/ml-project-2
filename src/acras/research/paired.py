@@ -3,12 +3,13 @@ slots and scorable core passes.
 
 Two-level cluster bootstrap: per fold, resample study weeks with replacement, then flights
 (`truth.flight_ids`: both stations' passes of one passage stay together) within each drawn week.
-Every replicate re-chooses each arm's threshold with threshold_for_far's scan on its resampled
-val-day weeks, then reads recall at that threshold. Events per threshold candidate are computed
-once (`sweep`). Percentile 95% CI, two-sided bootstrap p (for Holm across a short list),
+Every replicate re-chooses each arm's threshold by threshold_for_far's rule, refinement included,
+on the FA/h of its resampled val-day weeks (`week_search`; the candidate and refinement grids are
+quantiles of the full val scores), then reads recall at that threshold. Percentile 95% CI, two-sided bootstrap p (for Holm across a short list),
 McNemar (exact binomial on discordant passes; descriptive only: passes are clustered).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -24,7 +25,12 @@ from acras.evaluate import (
     wilson_interval,
 )
 from acras.labels import HOUR_S
-from acras.research.attribution import FA_OUTCOMES, candidates, events_at
+from acras.research.attribution import (
+    FA_OUTCOMES,
+    capped_search,
+    events_at,
+    fa_totals,
+)
 from acras.research.truth import (
     RECALLS,
     event_hits,
@@ -34,7 +40,6 @@ from acras.research.truth import (
     week_of,
 )
 
-STOP_FACTOR = 4.0  # sweep candidates until full-data daytime FA/h passes this x the cap
 _METRICS = [name for name, _, _ in RECALLS]
 
 
@@ -59,40 +64,33 @@ def _day_seconds_by_week(segs: list[ScoredSegment], cfg: Config) -> pd.Series:
     return pd.Series(week_of(t)).value_counts().sort_index()
 
 
-def sweep(f: FoldSplit, cfg: Config, stop_factor: float = STOP_FACTOR) -> dict:
-    """Per threshold candidate of the val segments, highest first, until full-data daytime FA/h
-    exceeds stop_factor x max_fa_per_hour: daytime FA rows per val week (`fa` [n_c, n_weeks])
-    and the core and causal hit of every row of f.truth (`core`, `causal` [n_c, n_truth])."""
-    secs = _day_seconds_by_week(f.val_segs, cfg)
+@dataclass(frozen=True)
+class WeekSearch:
+    """threshold_for_far's choice on val weeks drawn with given counts."""
+
+    weeks: list[str]
+    secs: np.ndarray  # daytime scored seconds per week
+    fa: Callable[[float], np.ndarray]  # th -> daytime FA rows per week
+    search: Callable[[Callable[[float], float]], float]
+
+    def thresholds(self, w: np.ndarray) -> np.ndarray:
+        """The threshold of each replicate (row of week counts `w`); a fold has few weeks, so
+        the distinct draws are few and each is searched once."""
+        draws, inv = np.unique(w, axis=0, return_inverse=True)
+        out = [self.search(lambda th, d=d: (self.fa(th) @ d) / ((self.secs @ d) / HOUR_S))
+               for d in draws]
+        return np.array(out)[inv.ravel()]
+
+
+def week_search(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Config) -> WeekSearch:
+    """The `WeekSearch` of one arm's val-day segments and truth."""
+    secs = _day_seconds_by_week(segs, cfg)
     weeks = list(secs.index)
-    hours = secs.to_numpy(float) / HOUR_S
-    fa, core, causal, ths = [], [], [], []
-    cands = candidates(f.val_segs, cfg)
-    for th in cands:
-        ev = events_at(f.val_segs, th, cfg)
-        m = match_events(ev, f.val_truth, f.val_segs, cfg)
-        m = m[m["outcome"].isin(FA_OUTCOMES) & is_daytime(m["start_ts"], cfg)]
-        idx = pd.Index(weeks).get_indexer(week_of(m["start_ts"].to_numpy()))
-        fa.append(np.bincount(idx, minlength=len(weeks)))
-        c, k = event_hits(ev if f.on_val else events_at(f.segs, th, cfg), f.truth, cfg)
-        core.append(c)
-        causal.append(k)
-        ths.append(float(th))
-        if fa[-1].sum() / hours.sum() > stop_factor * cfg.max_fa_per_hour:
-            break
-    return {"thresholds": np.array(ths), "weeks": weeks, "hours": hours, "fa": np.array(fa),
-            "core": np.array(core), "causal": np.array(causal), "complete": len(ths) == len(cands)}
 
-
-def choose_index(fa: np.ndarray, hours: np.ndarray, w: np.ndarray, cap: float,
-                 complete: bool) -> tuple[np.ndarray, np.ndarray]:
-    """threshold_for_far's choice per replicate (rows of week weights `w`) over the swept
-    candidates: the last before FA/h first exceeds `cap` (the first if it already does).
-    `truncated`: never exceeded within an incomplete sweep, so the true choice may lie lower."""
-    rate = (w @ fa.T) / (w @ hours)[:, None]
-    over = rate > cap
-    first = np.where(over.any(axis=1), over.argmax(axis=1), fa.shape[0])
-    return np.maximum(first - 1, 0), ~over.any(axis=1) & (not complete)
+    def by_week(rows: pd.DataFrame) -> np.ndarray:
+        return week_of(rows["start_ts"].to_numpy())[:, None] == np.array(weeks, dtype=object)
+    return WeekSearch(weeks, secs.to_numpy(np.int64),
+                      fa_totals(segs, truth, cfg, len(weeks), by_week), capped_search(segs, cfg))
 
 
 def pass_weights(week: np.ndarray, flight: np.ndarray, week_counts: np.ndarray,
@@ -145,76 +143,84 @@ def fa_readout(f: FoldSplit, th: float, cfg: Config) -> dict[str, float]:
             "hours_day": sum(int((a & d).sum()) for a, d in fin) / HOUR_S}
 
 
+def _fold_hits(f: FoldSplit, keep: np.ndarray, aud: np.ndarray,
+               cfg: Config) -> Callable[[float], dict[str, np.ndarray]]:
+    """th -> per recall metric, which kept readout passes the arm hits at th (cached)."""
+    cache: dict[float, dict[str, np.ndarray]] = {}
+
+    def at(th: float) -> dict[str, np.ndarray]:
+        if th not in cache:
+            core, causal = (h[keep] for h in event_hits(events_at(f.segs, th, cfg), f.truth, cfg))
+            cache[th] = {"recall_core": core, "recall_causal": causal,
+                         "recall_audible_core": core & aud, "recall_audible_causal": causal & aud}
+        return cache[th]
+    return at
+
+
 def paired_stats(a: list[FoldSplit], b: list[FoldSplit], cfg: Config,
-                 inaudible: pd.DataFrame | None = None, n_boot: int = 2000, seed: int = 0,
-                 stop_factor: float = STOP_FACTOR) -> tuple[pd.DataFrame, pd.DataFrame]:
+                 inaudible: pd.DataFrame | None = None, n_boot: int = 2000,
+                 seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Arm b against reference a, fold by fold (lists aligned by fold). Returns (summary, per
     fold): summary has one row per recall metric (core, causal, audible-only of both) with each
     arm's pooled recall (Wilson), the pooled change b - a, its percentile 95% CI and two-sided
     p over `n_boot` replicates, McNemar's discordant counts (b: a hit, b missed; c: the reverse)
-    and exact p, the change per fold and the replicates whose threshold scan was truncated.
-    The per-fold frame has each arm's observed threshold (threshold_for_far's), recall counts
-    and FA counts (all hours and daytime) on the readout segments; pooled rows add Poisson
-    intervals."""
+    and exact p, and the change per fold. The per-fold frame has each arm's observed threshold
+    (threshold_for_far's), recall counts and FA counts (all hours and daytime) on the readout
+    segments; pooled rows add Poisson intervals."""
     rng = np.random.default_rng(seed)
-    cap = cfg.max_fa_per_hour
     folds, per_fold = [], []
-    for k, (fa_, fb_) in enumerate(zip(a, b, strict=True)):
+    for k, pair in enumerate(zip(a, b, strict=True)):
+        arms = dict(zip("ab", pair, strict=True))
+        fa_, fb_ = pair
         if not (fa_.truth["pass_id"].equals(fb_.truth["pass_id"])
                 and fa_.val_truth["pass_id"].equals(fb_.val_truth["pass_id"])):
             raise ValueError(f"fold {k}: the arms must be read on the same truth passes")
-        sw = {"a": sweep(fa_, cfg, stop_factor), "b": sweep(fb_, cfg, stop_factor)}
+        ws = {arm: week_search(f.val_segs, f.val_truth, cfg) for arm, f in arms.items()}
         t = fa_.truth
         keep = (t["core"].to_numpy(bool) & scorable(t, fa_.segs, cfg)
                 & scorable(t, fb_.segs, cfg))
         tk = t[keep]
-        weeks = sw["a"]["weeks"] if fa_.on_val else sorted(set(week_of(tk["cpa_sound_ts"])))
-        if sw["a"]["weeks"] != sw["b"]["weeks"]:
+        val_weeks = ws["a"].weeks
+        if val_weeks != ws["b"].weeks:
             raise ValueError(f"fold {k}: the arms' val days differ")
+        weeks = val_weeks if fa_.on_val else sorted(set(week_of(tk["cpa_sound_ts"])))
         pweek = pd.Index(weeks).get_indexer(week_of(tk["cpa_sound_ts"].to_numpy()))
         if (pweek < 0).any():
             raise ValueError(f"fold {k}: a readout pass lies outside the val weeks")
         aud = is_audible(tk, inaudible)
-        hits = {arm: {"recall_core": s["core"][:, keep], "recall_causal": s["causal"][:, keep],
-                      "recall_audible_core": s["core"][:, keep] & aud,
-                      "recall_audible_causal": s["causal"][:, keep] & aud}
-                for arm, s in sw.items()}
-        ones = np.ones((1, len(sw["a"]["weeks"])))
-        obs = {arm: int(choose_index(s["fa"], s["hours"], ones, cap, s["complete"])[0][0])
-               for arm, s in sw.items()}
-        for arm, f in (("a", fa_), ("b", fb_)):
-            th = sw[arm]["thresholds"][obs[arm]]
-            h = hits[arm]
+        hits = {arm: _fold_hits(f, keep, aud, cfg) for arm, f in arms.items()}
+        obs = {}
+        for arm, f in arms.items():
+            th = float(ws[arm].thresholds(np.ones((1, len(val_weeks)), dtype=np.int64))[0])
+            obs[arm] = hits[arm](th)
             per_fold.append({"fold": str(k), "arm": arm, "threshold": th,
                              "n_core": int(keep.sum()), "n_audible": int(aud.sum()),
-                             **{n_hit: int(h[m][obs[arm]].sum()) for m, n_hit, _ in RECALLS},
+                             **{n_hit: int(obs[arm][m].sum()) for m, n_hit, _ in RECALLS},
                              **fa_readout(f, th, cfg)})
-        folds.append({"sw": sw, "hits": hits, "obs": obs, "pweek": pweek, "aud": aud,
+        folds.append({"search": ws, "hits": hits, "obs": obs, "pweek": pweek, "aud": aud,
                       "flight": flight_ids(tk, cfg.pass_gap_s), "n_weeks": len(weeks),
-                      "val_weeks": len(sw["a"]["weeks"]), "on_val": fa_.on_val})
+                      "val_weeks": len(val_weeks), "on_val": fa_.on_val})
     num = {arm: {m: np.zeros(n_boot) for m in _METRICS} for arm in "ab"}
     den = {m: np.zeros(n_boot) for m in _METRICS}
-    truncated = np.zeros(n_boot, dtype=bool)
     for fd in folds:
         wv, we = week_draws(fd["val_weeks"], fd["n_weeks"], fd["on_val"], n_boot, rng)
         pw = np.array([pass_weights(fd["pweek"], fd["flight"], we[r], rng) for r in range(n_boot)])
-        for arm, s in fd["sw"].items():
-            idx, tr = choose_index(s["fa"], s["hours"], wv, cap, s["complete"])
-            truncated |= tr
+        for arm, search in fd["search"].items():
+            ths, inv = np.unique(search.thresholds(wv), return_inverse=True)
+            at = [fd["hits"][arm](float(th)) for th in ths]
             for m in _METRICS:
-                num[arm][m] += (pw * fd["hits"][arm][m][idx]).sum(axis=1)
+                num[arm][m] += (pw * np.array([h[m] for h in at])[inv]).sum(axis=1)
         for m in _METRICS:
             den[m] += (pw * (fd["aud"] if "audible" in m else 1)).sum(axis=1)
-    return _summary(folds, num, den, truncated, n_boot), _pool_fa(pd.DataFrame(per_fold))
+    return _summary(folds, num, den, n_boot), _pool_fa(pd.DataFrame(per_fold))
 
 
-def _summary(folds: list[dict], num: dict, den: dict, truncated: np.ndarray,
-             n_boot: int) -> pd.DataFrame:
+def _summary(folds: list[dict], num: dict, den: dict, n_boot: int) -> pd.DataFrame:
     rows = []
     for m in _METRICS:
-        hit = {arm: np.concatenate([fd["hits"][arm][m][fd["obs"][arm]] for fd in folds])
-               for arm in "ab"}
-        n = int(sum((fd["aud"].sum() if "audible" in m else len(fd["aud"])) for fd in folds))
+        hit = {arm: np.concatenate([fd["obs"][arm][m] for fd in folds]) for arm in "ab"}
+        n_fold = [int(fd["aud"].sum() if "audible" in m else len(fd["aud"])) for fd in folds]
+        n = sum(n_fold)
         rec = {arm: hit[arm].sum() / n if n else np.nan for arm in "ab"}
         with np.errstate(invalid="ignore", divide="ignore"):
             delta = num["b"][m] / den[m] - num["a"][m] / den[m]
@@ -223,11 +229,9 @@ def _summary(folds: list[dict], num: dict, den: dict, truncated: np.ndarray,
         nc = int((~hit["a"] & hit["b"]).sum())
         p_boot = min(1.0, 2 * min((delta <= 0).mean(), (delta >= 0).mean())) if delta.size \
             else np.nan
-        per_fold = {}
-        for k, fd in enumerate(folds):
-            h = {arm: fd["hits"][arm][m][fd["obs"][arm]] for arm in "ab"}
-            nk = fd["aud"].sum() if "audible" in m else len(fd["aud"])
-            per_fold[f"delta_fold{k}"] = (h["b"].sum() - h["a"].sum()) / nk if nk else np.nan
+        per_fold = {f"delta_fold{k}": ((fd["obs"]["b"][m].sum() - fd["obs"]["a"][m].sum()) / nk
+                                       if nk else np.nan)
+                    for k, (fd, nk) in enumerate(zip(folds, n_fold, strict=True))}
         rows.append({
             "metric": m, "n_passes": n,
             **{f"recall_{arm}": rec[arm] for arm in "ab"},
@@ -238,7 +242,7 @@ def _summary(folds: list[dict], num: dict, den: dict, truncated: np.ndarray,
             **dict(zip(("ci_lo", "ci_hi"), percentile_ci(delta), strict=True)),
             "p_boot": p_boot, "mcnemar_b": nb, "mcnemar_c": nc,
             "p_mcnemar": binomtest(nc, nb + nc, 0.5).pvalue if nb + nc else 1.0,
-            **per_fold, "n_boot": n_boot, "n_truncated": int(truncated.sum())})
+            **per_fold, "n_boot": n_boot})
     return pd.DataFrame(rows)
 
 

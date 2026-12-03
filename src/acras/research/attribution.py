@@ -1,8 +1,8 @@
 """X1 tools (plan sections 4 and 6, gate G1), for val caches: false-alarm attribution, the
 local-shift null, oracle ceilings U / U_core / C / E, and false-alarm rates by sky state.
 
-Every threshold here is re-chosen with `threshold_for_far`'s scan (`choose_thresholds`), the
-false alarms an oracle removes not counted.
+Every threshold here is re-chosen by `threshold_for_far`'s rule, refinement included
+(`capped_search`), the false alarms an oracle removes not counted.
 """
 
 from collections import Counter
@@ -86,77 +86,92 @@ def events_at(segs: list[ScoredSegment], th: float, cfg: Config) -> list[Event]:
     return [e for s in segs for e in events_from_scores(s, th, cfg)]
 
 
-def candidates(segs: list[ScoredSegment], cfg: Config) -> np.ndarray:
-    """threshold_for_far's candidates, highest first."""
-    return np.unique(threshold_candidates(np.concatenate([s.scores for s in segs]), cfg))[::-1]
-
-
 def day_hours(segs: list[ScoredSegment], cfg: Config) -> float:
     return sum(int((np.isfinite(s.scores) & is_daytime(s.ts, cfg)).sum()) for s in segs) / HOUR_S
 
 
-REFINE_K = 16  # refinement: at most this many thresholds per round and interval
+def capped_search(segs: list[ScoredSegment],
+                  cfg: Config) -> Callable[[Callable[[float], float]], float]:
+    """evaluate.threshold_for_far's search (R45) over the scores of `segs`, for any false-alarm
+    count: search(fa_per_hour) with fa_per_hour(th) the FA/h at a Python float th. It cannot be
+    called itself with rows left out or weeks resampled, so this is its loop, line for line
+    (candidates, refine steps and rounds, float32 snapping, first-exceed rule); a test holds the
+    two equal. Grids are computed once per bracket."""
+    scores = np.concatenate([s.scores for s in segs])
+    candidates = np.unique(threshold_candidates(scores, cfg))[::-1]
+    finite = scores[np.isfinite(scores)]
+    grids: dict[tuple[float, float], np.ndarray] = {}
+
+    def grid_between(fail: float, chosen: float) -> np.ndarray:
+        key = (float(fail), float(chosen))
+        if key not in grids:
+            inside = finite[(finite > fail) & (finite < chosen)]
+            n = cfg.threshold_refine_steps
+            if np.unique(inside).size >= n:
+                grid = np.unique(np.quantile(inside, np.linspace(0, 1, n + 2)[1:-1]))
+            else:
+                grid = np.linspace(fail, chosen, n + 2)[1:-1]
+            grid = grid.astype(np.float32).astype(np.float64)
+            grids[key] = np.unique(grid[(grid > fail) & (grid < chosen)])[::-1]
+        return grids[key]
+
+    def search(fa_per_hour: Callable[[float], float]) -> float:
+        def scan(grid: np.ndarray, chosen: float) -> tuple[float, float | None]:
+            for th in grid:
+                if fa_per_hour(float(th)) > cfg.max_fa_per_hour:
+                    return chosen, th
+                chosen = th
+            return chosen, None
+
+        chosen, fail = scan(candidates, candidates[0])
+        if fail is not None and fail != candidates[0]:
+            for _ in range(cfg.threshold_refine_rounds if cfg.threshold_refine_steps > 0 else 0):
+                grid = grid_between(fail, chosen)
+                if grid.size == 0:
+                    break
+                chosen, new_fail = scan(grid, chosen)
+                fail = fail if new_fail is None else new_fail
+        return float(chosen)
+    return search
 
 
-def _refine_grid(u: np.ndarray, lo: float, hi: float, k: int) -> np.ndarray:
-    """Scores of `u` (sorted unique) strictly between lo and hi, on the coarsest power-of-k
-    stride of positions in `u` that holds at most k of them; highest first. Strides are global,
-    so removers with overlapping intervals share thresholds (one match each)."""
-    i0, i1 = int(np.searchsorted(u, lo, "right")), int(np.searchsorted(u, hi, "left"))
-    if i1 <= i0:
-        return u[:0]
-    step = 1
-    while (i1 - i0) / step > k:
-        step *= k
-    return u[np.arange(-(-i0 // step) * step, i1, step)][::-1]
+def fa_totals(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Config, n: int,
+              split: Callable[[pd.DataFrame], np.ndarray]) -> Callable[[float], np.ndarray]:
+    """th -> int [n]: the daytime FA rows (false_alarm + wrong_type) of the events at th, each
+    row counted in the groups `split(rows)` marks ([rows, n] bool; `rows` are `match_tagged`
+    rows). An event's rows depend on its station, start and end only, so each event is matched
+    once however many thresholds it appears at."""
+    of_event: dict[tuple[str, int, int], np.ndarray] = {}
+    totals: dict[float, np.ndarray] = {}
+
+    def at(th: float) -> np.ndarray:
+        if th not in totals:
+            events = events_at(segs, th, cfg)
+            keys = [(e.station, e.start_ts, e.end_ts) for e in events]
+            new = {k: e for k, e in zip(keys, events, strict=True) if k not in of_event}
+            rows = match_tagged(list(new.values()), truth, segs, cfg)
+            rows = rows[rows["outcome"].isin(FA_OUTCOMES) & is_daytime(rows["start_ts"], cfg)]
+            add = np.zeros((len(new), n), dtype=np.int64)
+            if len(rows):
+                np.add.at(add, rows["event"].to_numpy(dtype=np.int64), split(rows).astype(np.int64))
+            of_event.update(zip(new, add, strict=True))
+            totals[th] = sum((of_event[k] for k in keys), np.zeros(n, dtype=np.int64))
+        return totals[th]
+    return at
 
 
 def choose_thresholds(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Config,
-                      removers: dict[str, Remover],
-                      refine_k: int = REFINE_K) -> tuple[dict[str, float], dict[str, float]]:
-    """(coarse, refined) thresholds per remover, daytime FA rows the remover marks (a bool per
-    `match_tagged` row) not counted; one match per threshold, shared by the removers.
-
-    coarse: threshold_for_far's scan of its candidates (the protocol; a no-op remover gives
-    threshold_for_far's own): the last candidate before daytime FA/h first exceeds
-    max_fa_per_hour. refined: the same first-exceed rule, repeated on the scores between the
-    last passing and the first failing threshold (`_refine_grid`, refine_k per round) until no
-    score lies between them; refine_k=0 skips it. A remover that never fails, or fails at the
-    first candidate, keeps its coarse threshold. FA/h is not strictly monotone (events merge),
-    so an exceedance between two grid points can be stepped over: refined is where a pass meets
-    a fail, which an exhaustive scan of every score may meet higher up."""
+                      removers: dict[str, Remover]) -> dict[str, float]:
+    """threshold_for_far's threshold (daytime, cfg.max_fa_per_hour) per remover, the FA rows it
+    marks (a bool per `match_tagged` row) not counted: `capped_search`, so a no-op remover gives
+    threshold_for_far's own."""
     hours = day_hours(segs, cfg)
     if hours == 0:
         raise ValueError("no daytime scored seconds to select a threshold on")
-    cache: dict[float, pd.DataFrame] = {}
-
-    def passes(name: str, th: float) -> bool:
-        if th not in cache:
-            cache[th] = match_tagged(events_at(segs, th, cfg), truth, segs, cfg)
-        rows = cache[th]
-        fa = (rows["outcome"].isin(FA_OUTCOMES) & is_daytime(rows["start_ts"], cfg)).to_numpy()
-        return (fa & ~removers[name](rows)).sum() / hours <= cfg.max_fa_per_hour
-
-    def scan(ths: np.ndarray, name: str, chosen: float) -> tuple[float, float | None]:
-        for th in map(float, ths):
-            if not passes(name, th):
-                return chosen, th
-            chosen = th
-        return chosen, None
-
-    cands = candidates(segs, cfg)
-    coarse, failed = {}, {}
-    for name in removers:
-        coarse[name], failed[name] = scan(cands, name, float(cands[0]))
-    refined = dict(coarse)
-    if refine_k:
-        u = np.unique(np.concatenate([s.scores[np.isfinite(s.scores)] for s in segs]))
-        for name in removers:
-            while failed[name] is not None and (grid := _refine_grid(
-                    u, failed[name], refined[name], refine_k)).size:
-                refined[name], fail = scan(grid, name, refined[name])
-                failed[name] = fail if fail is not None else failed[name]
-    return coarse, refined
+    search, names = capped_search(segs, cfg), list(removers)
+    fa = fa_totals(segs, truth, cfg, len(names),
+                   lambda rows: np.column_stack([~removers[name](rows) for name in names]))
+    return {name: search(lambda th, i=i: fa(th)[i] / hours) for i, name in enumerate(names)}
 
 
 def _per_station_overlap(rows: pd.DataFrame, st: np.ndarray, lo: np.ndarray,
@@ -210,15 +225,14 @@ def ceiling_removers(truth: pd.DataFrame, cfg: Config, excess_share: float, n_dr
 
 def oracle_ceilings(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Config,
                     excess_share: float, n_draws: int = 50, seed: int = 0,
-                    audible: np.ndarray | None = None,
-                    refine_k: int = REFINE_K) -> pd.DataFrame:
-    """One row per grid (coarse: threshold_for_far's candidates, the protocol; refined: see
-    `choose_thresholds`, which G1 reads) and ceiling (base, U, U_core, C, E): the re-chosen
-    threshold and the recall counts (`recall_counts`) on these segments at it; E's are the means
-    over `n_draws` draws. `truth` needs the research extras (`enrich_truth`). A ceiling is a
-    row's recall minus its grid's base (pooled over folds by the caller)."""
-    grids = choose_thresholds(segs, truth, cfg, ceiling_removers(truth, cfg, excess_share,
-                                                                 n_draws, seed), refine_k)
+                    audible: np.ndarray | None = None) -> pd.DataFrame:
+    """One row per ceiling (base, U, U_core, C, E): the threshold re-chosen by production's rule
+    (`choose_thresholds`; base's is threshold_for_far's) and the recall counts (`recall_counts`)
+    on these segments at it; E's are the means over `n_draws` draws. `truth` needs the research
+    extras (`enrich_truth`). A ceiling is a row's recall minus base's (pooled over folds by the
+    caller)."""
+    th = choose_thresholds(segs, truth, cfg, ceiling_removers(truth, cfg, excess_share, n_draws,
+                                                              seed))
     sc = scorable(truth, segs, cfg)
     cache: dict[float, dict[str, int]] = {}
 
@@ -228,14 +242,11 @@ def oracle_ceilings(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Config,
                                                 sc))
         return cache[t]
 
-    rows = []
-    for grid, th in zip(("coarse", "refined"), grids, strict=True):
-        rows += [{"grid": grid, "ceiling": c, "threshold": th[c], **counts(th[c])}
-                 for c in ("base", "U", "U_core", "C")]
-        draws = pd.DataFrame([{"threshold": th[f"E{k}"], **counts(th[f"E{k}"])}
-                              for k in range(n_draws)])
-        rows.append({"grid": grid, "ceiling": "E", **draws.mean().to_dict()})
-    return pd.DataFrame(rows)
+    rows = [{"ceiling": c, "threshold": th[c], **counts(th[c])}
+            for c in ("base", "U", "U_core", "C")]
+    draws = pd.DataFrame([{"threshold": th[f"E{k}"], **counts(th[f"E{k}"])}
+                          for k in range(n_draws)])
+    return pd.DataFrame([*rows, {"ceiling": "E", **draws.mean().to_dict()}])
 
 
 def _place(events: list[Event], segs: list[ScoredSegment], cfg: Config,

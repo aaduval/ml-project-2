@@ -211,12 +211,14 @@ def _ratio(a: float, b: float) -> float:
 
 
 def _attribution_row(fold: str, every: dict, fa: dict, null: pd.DataFrame, hour: pd.DataFrame,
-                     prior: dict) -> dict:
-    """every: fa_counts of all daytime rows at the val threshold (G1b, the prior); fa: of the
-    false-alarm events alone, the ones the null shifts (the excess is read on those)."""
+                     prior: dict, threshold: float = np.nan) -> dict:
+    """every: fa_counts of all daytime rows at `threshold`, production's on the fold's val days
+    (G1b, the prior); fa: of the false-alarm events alone, the ones the null shifts (the excess
+    is read on those)."""
     share = _ratio(fa["n_wrong_type"], fa["n_fa_rows"])
     n, h = _null_shares(null), _null_shares(hour)
-    return {"fold": fold, **every, **{f"fa_{k}": v for k, v in fa.items()}, **prior,
+    return {"fold": fold, "threshold": threshold, **every,
+            **{f"fa_{k}": v for k, v in fa.items()}, **prior,
             "wrong_type_share": _ratio(every["n_wrong_type"], every["n_fa_rows"]),
             "g1b_share": _ratio(every["n_co_hit"] + every["n_multi_pass"], every["n_wrong_type"]),
             "fa_wrong_type_share": share, "null_wrong_type_share": n["mean"],
@@ -233,7 +235,7 @@ def _attribution_row(fold: str, every: dict, fa: dict, null: pd.DataFrame, hour:
 
 
 def pooled_excess_share(att: pd.DataFrame) -> float:
-    """`excess_share` of the attribution table's pooled row (read at the protocol threshold)."""
+    """`excess_share` of the attribution table's pooled row."""
     r = att[att["fold"] == "pooled"].iloc[0]
     return excess_share(r["pure_per_event"], r["null_pure_per_event"])
 
@@ -243,7 +245,8 @@ def _sum(dicts: list[dict]) -> dict:
 
 
 def _x1_fold(f: Fold, cfg: Config, a: argparse.Namespace) -> dict[str, Any]:
-    """One fold's attribution parts at its val threshold."""
+    """One fold's attribution parts at production's threshold (threshold_for_far, refined) on
+    its val days."""
     segs, truth = f.val_segs, f.val_truth
     th = threshold_for_far(segs, truth, cfg.max_fa_per_hour, cfg)
     events = events_at(segs, th, cfg)
@@ -253,7 +256,7 @@ def _x1_fold(f: Fold, cfg: Config, a: argparse.Namespace) -> dict[str, Any]:
     tols = [{"fold": str(f.k), "tol_s": tol, "n_core": int(base.sum()),
              "n_causal_hit": int(event_hits(events, truth, cfg, tol)[1][base].sum())}
             for tol in TOLS]
-    return {"every": fa_counts(tagged[is_daytime(tagged["start_ts"], cfg)]),
+    return {"threshold": th, "every": fa_counts(tagged[is_daytime(tagged["start_ts"], cfg)]),
             "fa": fa_counts(match_tagged(fev, truth, segs, cfg)),
             "null": shift_null(fev, truth, segs, cfg, a.n_null, a.seed),
             "hour": shift_null(fev, truth, segs, cfg, a.n_null, a.seed, how="hour"),
@@ -267,7 +270,7 @@ def _x1_fold(f: Fold, cfg: Config, a: argparse.Namespace) -> dict[str, Any]:
 def x1(folds: list[Fold], cfg: Config, inaudible: pd.DataFrame | None,
        a: argparse.Namespace) -> dict[str, pd.DataFrame]:
     parts = [_x1_fold(f, cfg, a) for f in folds]
-    keys = ("every", "fa", "null", "hour", "prior")
+    keys = ("every", "fa", "null", "hour", "prior", "threshold")
     att = pd.DataFrame([*(_attribution_row(str(f.k), *(p[k] for k in keys))
                           for f, p in zip(folds, parts, strict=True)),
                         _attribution_row("pooled", _sum([p["every"] for p in parts]),
@@ -277,16 +280,17 @@ def x1(folds: list[Fold], cfg: Config, inaudible: pd.DataFrame | None,
                                          _sum([p["prior"] for p in parts]))])
     excess = pooled_excess_share(att)
     ceilings = []
-    for f in folds:
+    for f, p in zip(folds, parts, strict=True):
         aud = is_audible(f.val_truth, inaudible)
         c = oracle_ceilings(f.val_segs, f.val_truth, cfg, excess, a.n_draws, a.seed, aud)
-        for i in np.flatnonzero(c["ceiling"] == "base"):  # each grid's base threshold
-            chance = chance_hits(events_at(f.val_segs, c["threshold"].iat[i], cfg), f.val_truth,
-                                 f.val_segs, cfg, a.n_chance, a.seed, aud)
-            for k in _HIT_COLS:
-                c.loc[c.index[i], f"chance_{k}"] = chance[k]
+        base = c["ceiling"] == "base"
+        if c.loc[base, "threshold"].iloc[0] != p["threshold"]:
+            raise RuntimeError(f"fold {f.k}: the ceilings' base threshold is not production's")
+        chance = chance_hits(events_at(f.val_segs, p["threshold"], cfg), f.val_truth, f.val_segs,
+                             cfg, a.n_chance, a.seed, aud)
+        c.loc[base, [f"chance_{k}" for k in _HIT_COLS]] = [chance[k] for k in _HIT_COLS]
         ceilings.append(c.assign(fold=str(f.k)))
-    ceil = _deltas(_pool(pd.concat(ceilings, ignore_index=True), ["grid", "ceiling"]), ["grid"],
+    ceil = _deltas(_pool(pd.concat(ceilings, ignore_index=True), ["ceiling"]), [],
                    {"ceiling": "base"})
     tol = pd.DataFrame([t for p in parts for t in p["tols"]])
     tol = pd.concat([tol, tol.groupby("tol_s", as_index=False)[["n_core", "n_causal_hit"]].sum()

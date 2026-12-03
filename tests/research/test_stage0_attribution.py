@@ -75,31 +75,59 @@ def _none(r):
     return np.zeros(len(r), bool)
 
 
-def test_choose_thresholds_reproduces_threshold_for_far():
-    truth, s = _ceiling_day()
-    coarse, refined = choose_thresholds(s, truth, CFG4, {"base": _none}, refine_k=0)
-    assert coarse["base"] == threshold_for_far(s, truth, CFG4.max_fa_per_hour, CFG4)
-    assert refined == coarse
+def _random_day(seed: int, levels: bool):
+    """1 h of daytime scores: a skewed continuum, or 5 s false alarms every 20 s on adjacent
+    float32 levels near 0.99 (where a float64 comparison would differ from a float32 one)."""
+    rng = np.random.default_rng(seed)
+    scores = (rng.uniform(0, 1, HOUR_S) ** 3).astype(np.float32)
+    if levels:
+        scores = np.full(HOUR_S, 0.1, dtype=np.float32)
+        for k in range(180):
+            scores[20 * k: 20 * k + 5] = (np.float32(0.99)
+                                          + rng.integers(0, 12) * np.float32(6e-8))
+    truth = pd.DataFrame([row("p", "PROP", T8 + 900, 60), row("j", "JET", T8 + 2000, 200,
+                                                                slant=4.0)])
+    return truth, [seg(scores)]
+
+
+def test_base_is_exactly_threshold_for_far():
+    """The removers' search is production's (R45): same candidates, refine steps and rounds,
+    float32 snapping and first-exceed rule, so the base threshold is threshold_for_far's own."""
+    refined = 0
+    for seed in range(12):
+        for levels, cap in ((False, 2.0), (False, 6.0), (True, 40.0 + seed), (True, 1e9),
+                            (False, 0.0)):
+            truth, s = _random_day(seed, levels)
+            cfg = dataclasses.replace(CFG, max_fa_per_hour=cap, n_thresholds=5 + 7 * (seed % 5))
+            off = dataclasses.replace(cfg, threshold_refine_steps=0)
+            for c in (cfg, off, dataclasses.replace(cfg, threshold_refine_rounds=1),
+                      dataclasses.replace(cfg, threshold_refine_steps=7,
+                                          threshold_refine_rounds=3)):
+                got = choose_thresholds(s, truth, c, {"base": _none})["base"]
+                assert got == threshold_for_far(s, truth, cap, c), (seed, levels, cap)
+            refined += threshold_for_far(s, truth, cap, cfg) < threshold_for_far(s, truth, cap, off)
+    assert refined > 20  # the cases do reach the refinement
 
 
 def _graded_day():
     """4 daytime hours of noise < 0.1 and ten 5 s false alarms at 0.50, 0.54, ..., 0.86: at
-    1 FA/h (4 allowed) the exact threshold is the level of the 4th highest, 0.74."""
+    1 FA/h (4 allowed) the threshold lies above the 5th highest, 0.70, and at most at 0.74."""
     scores = np.random.default_rng(0).uniform(0, 0.1, 4 * HOUR_S)
     for i in range(10):
         scores[600 + 1000 * i: 605 + 1000 * i] = 0.5 + 0.04 * i
     return pd.DataFrame([row("far", "JET", T8 - 10 * HOUR_S)]), [seg(scores)]
 
 
-def test_refinement_finds_the_exact_threshold_for_every_remover():
+def test_every_remover_is_refined_by_the_same_rule():
     truth, s = _graded_day()
-    coarse_cfg = dataclasses.replace(CFG4, n_thresholds=20)
+    cfg = dataclasses.replace(CFG4, n_thresholds=20)
     top2 = {T8 + 600 + 1000 * i for i in (8, 9)}  # drops the two highest false alarms
     removers = {"base": _none, "drop2": lambda r: r["start_ts"].isin(top2).to_numpy()}
-    coarse, refined = choose_thresholds(s, truth, coarse_cfg, removers, refine_k=4)
-    assert refined["base"] == float(np.float32(0.74)) < coarse["base"]
-    assert refined["drop2"] == float(np.float32(0.66)) < coarse["drop2"]
-    assert coarse["base"] == threshold_for_far(s, truth, 1.0, coarse_cfg)
+    got = choose_thresholds(s, truth, cfg, removers)
+    assert got["base"] == threshold_for_far(s, truth, 1.0, cfg)
+    assert 0.70 < got["base"] <= np.float32(0.74) and 0.62 < got["drop2"] <= np.float32(0.66)
+    off = choose_thresholds(s, truth, dataclasses.replace(cfg, threshold_refine_steps=0), removers)
+    assert off["base"] > got["base"] and off["drop2"] > got["drop2"]  # both were refined
 
 
 def test_night_false_alarms_never_count():
@@ -110,23 +138,20 @@ def test_night_false_alarms_never_count():
         night[300 + 600 * i: 305 + 600 * i] = 0.95
     truth = pd.DataFrame([row("far", "JET", T8 - 10 * HOUR_S)])
     segs = [seg(day), seg(night, DAY0)]
-    coarse, _ = choose_thresholds(segs, truth, CFG4, {"base": _none}, refine_k=0)
-    assert coarse["base"] < 0.6
+    got = choose_thresholds(segs, truth, CFG4, {"base": _none})
+    assert got["base"] < 0.6
 
 
 def test_oracle_ceilings_reopen_the_prop_passes():
     truth, s = _ceiling_day()
-    both = oracle_ceilings(s, truth, CFG4, excess_share=1.0, n_draws=5)
-    assert both[["grid", "ceiling"]].values.tolist() == [
-        [g, c] for g in ("coarse", "refined") for c in ("base", "U", "U_core", "C", "E")]
-    for grid in ("coarse", "refined"):
-        out = both[both["grid"] == grid].set_index("ceiling")
-        assert out.loc["base", "n_core"] == 3 and out.loc["base", "n_core_hit"] == 0
-        for c in ("U", "U_core", "C", "E"):
-            assert out.loc[c, "threshold"] < out.loc["base", "threshold"]
-            assert out.loc[c, "n_core_hit"] == 3 and out.loc[c, "n_causal_hit"] == 3
-    none = oracle_ceilings(s, truth, CFG4, excess_share=0.0, n_draws=3)
-    none = none[none["grid"] == "refined"].set_index("ceiling")
+    out = oracle_ceilings(s, truth, CFG4, excess_share=1.0, n_draws=5).set_index("ceiling")
+    assert list(out.index) == ["base", "U", "U_core", "C", "E"]
+    assert out.loc["base", "threshold"] == threshold_for_far(s, truth, 1.0, CFG4)
+    assert out.loc["base", "n_core"] == 3 and out.loc["base", "n_core_hit"] == 0
+    for c in ("U", "U_core", "C", "E"):
+        assert out.loc[c, "threshold"] < out.loc["base", "threshold"]
+        assert out.loc[c, "n_core_hit"] == 3 and out.loc[c, "n_causal_hit"] == 3
+    none = oracle_ceilings(s, truth, CFG4, excess_share=0.0, n_draws=3).set_index("ceiling")
     assert none.loc["E", "threshold"] == none.loc["base", "threshold"]
     assert none.loc["E", "n_core_hit"] == 0
 
@@ -140,8 +165,7 @@ def test_u_core_and_c_keep_false_alarms_away_from_the_jet_core():
         level = scores[cpa - T8]
         scores[cpa - T8: cpa - T8 + 10] = 0.05
         scores[cpa - T8 + 200: cpa - T8 + 210] = level
-    out = oracle_ceilings([seg(scores)], truth, CFG4, 0.0, n_draws=1)
-    out = out[out["grid"] == "refined"].set_index("ceiling")
+    out = oracle_ceilings([seg(scores)], truth, CFG4, 0.0, n_draws=1).set_index("ceiling")
     assert out.loc["U", "n_core_hit"] == 3
     assert out.loc["U_core", "n_core_hit"] == 0 and out.loc["C", "n_core_hit"] == 0
 
