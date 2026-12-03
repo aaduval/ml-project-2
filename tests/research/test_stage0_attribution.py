@@ -10,6 +10,7 @@ from stage0_data import DAY0, ST, T8, row, seg
 from acras.config import CFG
 from acras.evaluate import (
     Event,
+    _n_false,
     events_from_scores,
     match_events,
     threshold_for_far,
@@ -17,6 +18,7 @@ from acras.evaluate import (
 )
 from acras.labels import DAY_S, HOUR_S
 from acras.research.attribution import (
+    capped_search,
     ceiling_removers,
     chance_hits,
     choose_thresholds,
@@ -24,6 +26,7 @@ from acras.research.attribution import (
     fa_counts,
     fa_events,
     fa_rate_counts,
+    fa_totals,
     hour_shift_events,
     match_tagged,
     oracle_ceilings,
@@ -107,6 +110,36 @@ def test_base_is_exactly_threshold_for_far():
                 assert got == threshold_for_far(s, truth, cap, c), (seed, levels, cap)
             refined += threshold_for_far(s, truth, cap, cfg) < threshold_for_far(s, truth, cap, off)
     assert refined > 20  # the cases do reach the refinement
+
+
+def test_fa_totals_are_productions_count_at_every_threshold():
+    """Events are matched once and reused: at any threshold, in any order, the total is
+    evaluate's own count. Slow scores make events that grow as the threshold falls, so many
+    share a start and not an end, and spill into other passes and leftover pieces."""
+    rng = np.random.default_rng(4)
+    x = np.convolve(rng.normal(size=2 * HOUR_S), np.ones(60) / 60, "same")
+    s = [seg((x - x.min()) / (x.max() - x.min()))]
+    truth = pd.DataFrame([row(f"x{i}", "PROP" if i % 3 == 0 else "JET", T8 + 400 * i + 200, 60,
+                              slant=1.0 if i % 3 == 0 else 4.0) for i in range(17)])
+    at = fa_totals(s, truth, CFG, 2, lambda r: np.column_stack(
+        [np.ones(len(r), bool), (r["outcome"] == "wrong_type").to_numpy()]))
+    ths = rng.permutation(np.quantile(s[0].scores, np.linspace(0.3, 0.999, 60)))
+    got = [at(float(t)) for t in ths]
+    assert [g[0] for g in got] == [_n_false(s, truth, float(t), CFG, True) for t in ths]
+    for t, g in zip(ths, got, strict=True):
+        m = match_events(events_from_scores(s[0], float(t), CFG), truth, s, CFG)
+        assert g[1] == (m["outcome"] == "wrong_type").sum()
+    assert len({int(g[0]) for g in got}) > 10
+
+
+def test_search_compares_at_python_floats_as_every_consumer_does():
+    """R45: NumPy compares a Python float with float32 scores in float32, a np.float64 in
+    float64; production counts FA/h at float(th)."""
+    _, s = _random_day(0, True)
+    seen = set()
+    capped_search(s, dataclasses.replace(CFG, max_fa_per_hour=1.0))(
+        lambda th: seen.add(type(th)) or float(th < 0.99))
+    assert seen == {float}
 
 
 def _graded_day():
