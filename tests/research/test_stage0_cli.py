@@ -164,3 +164,9 @@ def test_truth_days_come_from_the_runners_slots_not_the_scored_sound(_tiny_study
     run_experiment("x0_hgb", EXPERIMENTS["x0_hgb"], cfg, folds=[0], seal=False)
     stage0.main(["--x4", "--runs", "x0_hgb", "--split", "test", "--unseal", *SMALL], cfg)
     assert (_out(cfg) / "sealed" / "x4_transforms_x0_hgb_test.csv").exists()
+
+
+def test_excess_share_reads_observed_against_null_on_the_pooled_row():
+    att = pd.DataFrame({"fold": ["0", "pooled"], "pure_per_event": [0.9, 0.4],
+                        "null_pure_per_event": [0.1, 0.3]})
+    assert stage0.pooled_excess_share(att) == pytest.approx(0.25)

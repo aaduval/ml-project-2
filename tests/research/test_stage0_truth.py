@@ -184,9 +184,11 @@ def test_flight_is_one_aircraft_whose_cpas_chain_within_pass_gap_s():
     assert g[0] != g[1]
 
 
-@pytest.mark.parametrize(("end", "hit"), [(NOON - 10, True), (NOON - 11, False)])
-def test_core_hit_reaches_match_tol_s_before_the_arrival(end, hit):
-    core, _ = event_hits([Event(ST, end - 5, end, 1.0)], _truth(NOON + 300), CFG)
+@pytest.mark.parametrize(("start", "end", "hit"), [
+    (NOON - 15, NOON - 10, True), (NOON - 16, NOON - 11, False),
+    (NOON + 610, NOON + 615, True), (NOON + 611, NOON + 616, False)])
+def test_core_hit_reaches_match_tol_s_around_the_arrival(start, end, hit):
+    core, _ = event_hits([Event(ST, start, end, 1.0)], _truth(NOON + 300), CFG)
     assert core.tolist() == [hit]
 
 

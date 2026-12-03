@@ -122,7 +122,9 @@ def choose_thresholds(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Confi
     max_fa_per_hour. refined: the same first-exceed rule, repeated on the scores between the
     last passing and the first failing threshold (`_refine_grid`, refine_k per round) until no
     score lies between them; refine_k=0 skips it. A remover that never fails, or fails at the
-    first candidate, keeps its coarse threshold."""
+    first candidate, keeps its coarse threshold. FA/h is not strictly monotone (events merge),
+    so an exceedance between two grid points can be stepped over: refined is where a pass meets
+    a fail, which an exhaustive scan of every score may meet higher up."""
     hours = day_hours(segs, cfg)
     if hours == 0:
         raise ValueError("no daytime scored seconds to select a threshold on")

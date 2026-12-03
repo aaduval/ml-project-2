@@ -138,3 +138,33 @@ def test_on_val_one_week_draw_sets_both_the_threshold_and_the_passes():
 def test_percentile_ci_is_95_percent():
     assert percentile_ci(np.arange(1001) / 1000) == pytest.approx((0.025, 0.975))
     assert np.isnan(percentile_ci(np.zeros(0))).all()
+
+
+def _split_weeks(level_week1: float, level_week2: float) -> FoldSplit:
+    """Two weeks, one station, 4 h each, 6 PROP passes per week. Week 1 also has 12 jets at 0.5
+    (over the cap whenever it is drawn); week 2 has no false alarm above the noise."""
+    rng, rows, segs = np.random.default_rng(5), [], []
+    for d, level in enumerate((level_week1, level_week2)):
+        t0 = T8 + 7 * DAY_S * d
+        scores = rng.uniform(0, 0.02, 4 * HOUR_S)
+        for i in range(6):
+            cpa = t0 + 600 + 2000 * i
+            rows.append(row(f"p{d}{i}", "PROP", cpa))
+            scores[cpa - t0: cpa - t0 + 10] = level
+            for j in range(2 if d == 0 else 0):
+                jet = cpa + 500 + 600 * j
+                rows.append(row(f"j{d}{i}{j}", "JET", jet, 200, slant=4.0))
+                scores[jet - t0: jet - t0 + 10] = 0.5
+        segs.append(seg(scores, t0))
+    truth = pd.DataFrame(rows)
+    return FoldSplit(segs, truth, segs, truth)
+
+
+def test_paired_stats_couples_threshold_and_pass_weeks_on_val():
+    # A can hit week 2's passes (0.3) only when week 1 (its false alarms) is not drawn. Coupled,
+    # that replicate (P = 1/4) holds week 2's passes alone: delta 0, so p_boot = 2 x 1/4. Drawn
+    # apart, week 1's undetectable passes mix in and delta 0 is much rarer.
+    a, b = _split_weeks(0.0, 0.3), _split_weeks(0.95, 0.95)
+    s = paired_stats([a], [b], CFG1, n_boot=600, seed=2)[0].set_index("metric")
+    assert s.loc["recall_causal", "delta"] == 1.0
+    assert 0.40 < s.loc["recall_causal", "p_boot"] < 0.60

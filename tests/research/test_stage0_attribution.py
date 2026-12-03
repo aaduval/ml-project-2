@@ -290,11 +290,13 @@ def test_c_removes_false_alarms_only_near_a_jet_within_5_km():
     assert c(r).tolist() == [True, False]
 
 
-@pytest.mark.parametrize(("end", "removed"), [(-10, True), (-11, False)])
-def test_u_core_tolerance_is_match_tol_s(end, removed):
+@pytest.mark.parametrize(("start", "end", "removed"), [
+    (-75, -40, True), (-75, -41, False),  # class core = CPA - 30 .. CPA + 30, +- 10 s
+    (40, 75, True), (41, 75, False)])
+def test_u_core_tolerance_is_match_tol_s(start, end, removed):
     u = ceiling_removers(_removers_truth(), CFG, 0.0, 0, 0)["U_core"]
-    cs = T8 + 1000 - 30  # the class core starts 30 s before CPA
-    r = _rows((ST, cs + end - 5, cs + end, "wrong_type", _id("near", T8 + 1000), "pure"))
+    cpa = T8 + 1000
+    r = _rows((ST, cpa + start, cpa + end, "wrong_type", _id("near", cpa), "pure"))
     assert u(r).tolist() == [removed]
 
 

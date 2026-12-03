@@ -232,6 +232,12 @@ def _attribution_row(fold: str, every: dict, fa: dict, null: pd.DataFrame, hour:
             "prior_jet_heli_cover_tol": _ratio(prior["jet_heli_arr_tol_s"], prior["day_s"])}
 
 
+def pooled_excess_share(att: pd.DataFrame) -> float:
+    """`excess_share` of the attribution table's pooled row (read at the protocol threshold)."""
+    r = att[att["fold"] == "pooled"].iloc[0]
+    return excess_share(r["pure_per_event"], r["null_pure_per_event"])
+
+
 def _sum(dicts: list[dict]) -> dict:
     return {k: sum(d[k] for d in dicts) for k in dicts[0]}
 
@@ -269,8 +275,7 @@ def x1(folds: list[Fold], cfg: Config, inaudible: pd.DataFrame | None,
                                          sum(p["null"] for p in parts),
                                          sum(p["hour"] for p in parts),
                                          _sum([p["prior"] for p in parts]))])
-    p_obs, p_null = att["pure_per_event"].iloc[-1], att["null_pure_per_event"].iloc[-1]
-    excess = excess_share(p_obs, p_null)
+    excess = pooled_excess_share(att)
     ceilings = []
     for f in folds:
         aud = is_audible(f.val_truth, inaudible)
