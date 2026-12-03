@@ -174,7 +174,9 @@ def event_hits(events: list[Event], truth: pd.DataFrame, cfg: Config,
 
 def peak_offsets(truth: pd.DataFrame, segs: list[ScoredSegment]) -> np.ndarray:
     """Per truth row: the second of its station's highest finite score inside its arrival
-    interval minus cpa_sound_ts (the first on ties); NaN for non-core rows or no finite score.
+    interval minus cpa_sound_ts; NaN for non-core rows or no finite score. Ties take the first
+    second: on a saturated plateau that is the plateau's start, which biases the offsets early
+    (the causal hit is an overlap and does not depend on it).
     The check behind the causal window's tolerance (plan section 5)."""
     out = np.full(len(truth), np.nan)
     by_station = {}

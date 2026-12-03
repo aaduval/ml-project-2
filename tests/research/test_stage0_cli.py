@@ -86,17 +86,24 @@ def test_x4_transforms_and_paired_choice(study):
     assert t.loc[t["selected"], "transform"].nunique() == 1
 
 
-def test_x4_test_readout_reads_only_the_val_pick(study, tmp_path):
+def test_x4_test_readout_reads_only_the_val_pick(study, tmp_path, monkeypatch):
+    seen = []  # every table the pick is made from
+    real = stage0.pick_transform
+    monkeypatch.setattr(stage0, "pick_transform", lambda t, tol: seen.append(t) or real(t, tol))
     out = ["--out", str(tmp_path)]
     stage0.main(["--x4", "--runs", "x0_hgb", *SMALL, *out], study)
-    val = pd.read_csv(tmp_path / "x4_transforms_x0_hgb_val.csv")
+    val = pd.read_csv(tmp_path / "x4_transforms_x0_hgb_val.csv", dtype={"fold": str})
     pick = val.loc[val["selected"], "transform"].iloc[0]
     stage0.main(["--x4", "--runs", "x0_hgb", "--split", "test", "--unseal", *SMALL, *out], study)
     sealed = tmp_path / "sealed"
     sel = pd.read_csv(sealed / "x4_selection_x0_hgb_test.csv")  # chosen on val days only
     assert sel.loc[sel["selected"], "transform"].iloc[0] == pick
-    test = pd.read_csv(sealed / "x4_transforms_x0_hgb_test.csv")
+    test = pd.read_csv(sealed / "x4_transforms_x0_hgb_test.csv", dtype={"fold": str})
     assert set(test["transform"]) == {"none", pick}
+    n_val, n_test = ({int(n) for n in t.loc[t["fold"] == "pooled", "n_core"]} for t in (val, test))
+    assert n_val != n_test  # the fixture tells the splits apart: so does the check below
+    assert len(seen) == 2 and all(
+        {int(n) for n in t.loc[t["fold"] == "pooled", "n_core"]} == n_val for t in seen)
     paired = pd.read_csv(sealed / "x4_paired_x0_hgb_test.csv")
     assert set(paired["comparison"]) == {f"none vs {pick}"}
 
