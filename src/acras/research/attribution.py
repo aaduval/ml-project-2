@@ -95,28 +95,66 @@ def day_hours(segs: list[ScoredSegment], cfg: Config) -> float:
     return sum(int((np.isfinite(s.scores) & is_daytime(s.ts, cfg)).sum()) for s in segs) / HOUR_S
 
 
+REFINE_K = 16  # refinement: at most this many thresholds per round and interval
+
+
+def _refine_grid(u: np.ndarray, lo: float, hi: float, k: int) -> np.ndarray:
+    """Scores of `u` (sorted unique) strictly between lo and hi, on the coarsest power-of-k
+    stride of positions in `u` that holds at most k of them; highest first. Strides are global,
+    so removers with overlapping intervals share thresholds (one match each)."""
+    i0, i1 = int(np.searchsorted(u, lo, "right")), int(np.searchsorted(u, hi, "left"))
+    if i1 <= i0:
+        return u[:0]
+    step = 1
+    while (i1 - i0) / step > k:
+        step *= k
+    return u[np.arange(-(-i0 // step) * step, i1, step)][::-1]
+
+
 def choose_thresholds(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Config,
-                      removers: dict[str, Remover]) -> dict[str, float]:
-    """threshold_for_far (daytime) once per remover, sharing one match per candidate: the lowest
-    candidate before daytime FA/h first exceeds max_fa_per_hour, rows the remover marks
-    (a bool per `match_tagged` row) not counted. A no-op remover gives threshold_for_far's."""
+                      removers: dict[str, Remover],
+                      refine_k: int = REFINE_K) -> tuple[dict[str, float], dict[str, float]]:
+    """(coarse, refined) thresholds per remover, daytime FA rows the remover marks (a bool per
+    `match_tagged` row) not counted; one match per threshold, shared by the removers.
+
+    coarse: threshold_for_far's scan of its candidates (the protocol; a no-op remover gives
+    threshold_for_far's own): the last candidate before daytime FA/h first exceeds
+    max_fa_per_hour. refined: the same first-exceed rule, repeated on the scores between the
+    last passing and the first failing threshold (`_refine_grid`, refine_k per round) until no
+    score lies between them; refine_k=0 skips it. A remover that never fails, or fails at the
+    first candidate, keeps its coarse threshold."""
     hours = day_hours(segs, cfg)
     if hours == 0:
         raise ValueError("no daytime scored seconds to select a threshold on")
-    cands = candidates(segs, cfg)
-    chosen = dict.fromkeys(removers, float(cands[0]))
-    live = set(removers)
-    for th in cands:
-        rows = match_tagged(events_at(segs, th, cfg), truth, segs, cfg)
+    cache: dict[float, pd.DataFrame] = {}
+
+    def passes(name: str, th: float) -> bool:
+        if th not in cache:
+            cache[th] = match_tagged(events_at(segs, th, cfg), truth, segs, cfg)
+        rows = cache[th]
         fa = (rows["outcome"].isin(FA_OUTCOMES) & is_daytime(rows["start_ts"], cfg)).to_numpy()
-        for name in sorted(live):
-            if (fa & ~removers[name](rows)).sum() / hours > cfg.max_fa_per_hour:
-                live.discard(name)
-            else:
-                chosen[name] = float(th)
-        if not live:
-            break
-    return chosen
+        return (fa & ~removers[name](rows)).sum() / hours <= cfg.max_fa_per_hour
+
+    def scan(ths: np.ndarray, name: str, chosen: float) -> tuple[float, float | None]:
+        for th in map(float, ths):
+            if not passes(name, th):
+                return chosen, th
+            chosen = th
+        return chosen, None
+
+    cands = candidates(segs, cfg)
+    coarse, failed = {}, {}
+    for name in removers:
+        coarse[name], failed[name] = scan(cands, name, float(cands[0]))
+    refined = dict(coarse)
+    if refine_k:
+        u = np.unique(np.concatenate([s.scores[np.isfinite(s.scores)] for s in segs]))
+        for name in removers:
+            while failed[name] is not None and (grid := _refine_grid(
+                    u, failed[name], refined[name], refine_k)).size:
+                refined[name], fail = scan(grid, name, refined[name])
+                failed[name] = fail if fail is not None else failed[name]
+    return coarse, refined
 
 
 def _per_station_overlap(rows: pd.DataFrame, st: np.ndarray, lo: np.ndarray,
@@ -136,8 +174,9 @@ def ceiling_removers(truth: pd.DataFrame, cfg: Config, excess_share: float, n_dr
     """base (nothing), U (every wrong_type row: each overlaps a JET 10 km / HELI 5 km arrival
     interval +- match_tol_s), U_core (wrong_type rows overlapping their pass's class core, JET
     5 km / HELI 3 km, +- match_tol_s), C (false alarms overlapping the causal window of a
-    JET/HELI pass at <= NEAR_KM) and E0..E{n-1} (each pure wrong_type row with probability
-    `excess_share`, a fresh draw per candidate and draw)."""
+    JET/HELI pass at <= NEAR_KM) and E0..E{n-1} (pure wrong_type rows thinned with probability
+    `excess_share`; each draw fixes one uniform per pass, so a pass's rows go together and the
+    removal is nested across thresholds)."""
     core_of = dict(zip(truth["pass_id"], zip(truth["cls_core_start"], truth["cls_core_end"],
                                              strict=True), strict=True))
     near = truth[truth["cls"].isin(_TYPED_OTHER) & (truth["min_slant_km"] <= NEAR_KM)]
@@ -158,8 +197,10 @@ def ceiling_removers(truth: pd.DataFrame, cfg: Config, excess_share: float, n_dr
         return r["outcome"].isin(FA_OUTCOMES).to_numpy() & _per_station_overlap(r, c_st, c_lo, c_hi)
 
     def thinning(k: int) -> Remover:
-        rng = np.random.default_rng([seed, k])
-        return lambda r: (r["kind"] == "pure").to_numpy() & (rng.random(len(r)) < excess_share)
+        drop = {p for p, x in zip(truth["pass_id"],
+                                  np.random.default_rng([seed, k]).random(len(truth)),
+                                  strict=True) if x < excess_share}
+        return lambda r: (r["kind"] == "pure").to_numpy() & r["pass_id"].isin(drop).to_numpy()
 
     return {"base": lambda r: np.zeros(len(r), dtype=bool), "U": wrong_type, "U_core": u_core,
             "C": causal, **{f"E{k}": thinning(k) for k in range(n_draws)}}
@@ -167,13 +208,15 @@ def ceiling_removers(truth: pd.DataFrame, cfg: Config, excess_share: float, n_dr
 
 def oracle_ceilings(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Config,
                     excess_share: float, n_draws: int = 50, seed: int = 0,
-                    audible: np.ndarray | None = None) -> pd.DataFrame:
-    """One row per ceiling (base, U, U_core, C, E): the re-chosen threshold and the recall
-    counts (`recall_counts`) on these segments at it; E's are the means over `n_draws` draws.
-    `truth` needs the research extras (`enrich_truth`). The ceiling is a row's recall minus
-    base's (pooled over folds by the caller)."""
-    th = choose_thresholds(segs, truth, cfg, ceiling_removers(truth, cfg, excess_share, n_draws,
-                                                              seed))
+                    audible: np.ndarray | None = None,
+                    refine_k: int = REFINE_K) -> pd.DataFrame:
+    """One row per grid (coarse: threshold_for_far's candidates, the protocol; refined: see
+    `choose_thresholds`, which G1 reads) and ceiling (base, U, U_core, C, E): the re-chosen
+    threshold and the recall counts (`recall_counts`) on these segments at it; E's are the means
+    over `n_draws` draws. `truth` needs the research extras (`enrich_truth`). A ceiling is a
+    row's recall minus its grid's base (pooled over folds by the caller)."""
+    grids = choose_thresholds(segs, truth, cfg, ceiling_removers(truth, cfg, excess_share,
+                                                                 n_draws, seed), refine_k)
     sc = scorable(truth, segs, cfg)
     cache: dict[float, dict[str, int]] = {}
 
@@ -183,11 +226,14 @@ def oracle_ceilings(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Config,
                                                 sc))
         return cache[t]
 
-    rows = [{"ceiling": c, "threshold": th[c], **counts(th[c])} for c in ("base", "U", "U_core",
-                                                                          "C")]
-    draws = pd.DataFrame([{"threshold": th[f"E{k}"], **counts(th[f"E{k}"])}
-                          for k in range(n_draws)])
-    return pd.DataFrame([*rows, {"ceiling": "E", **draws.mean().to_dict()}])
+    rows = []
+    for grid, th in zip(("coarse", "refined"), grids, strict=True):
+        rows += [{"grid": grid, "ceiling": c, "threshold": th[c], **counts(th[c])}
+                 for c in ("base", "U", "U_core", "C")]
+        draws = pd.DataFrame([{"threshold": th[f"E{k}"], **counts(th[f"E{k}"])}
+                              for k in range(n_draws)])
+        rows.append({"grid": grid, "ceiling": "E", **draws.mean().to_dict()})
+    return pd.DataFrame(rows)
 
 
 def _place(events: list[Event], segs: list[ScoredSegment], cfg: Config,
@@ -263,14 +309,25 @@ def shift_null(events: list[Event], truth: pd.DataFrame, segs: list[ScoredSegmen
                n_rep: int = 200, seed: int = 0, how: str = "local") -> pd.DataFrame:
     """`fa_counts` of the matched `events` (the false-alarm events, `fa_events`) after each of
     `n_rep` seeded shifts: how="local" (`shift_events`, the G1 null) or "hour"
-    (`hour_shift_events`, the cross-check)."""
+    (`hour_shift_events`, the cross-check). As `fa_events` on the observed side, a shifted event
+    that hits a PROP pass is left out of the counts."""
     move = {"local": shift_events, "hour": hour_shift_events}.get(how)
     if move is None:
         raise ValueError(f"how must be 'local' or 'hour', not {how!r}")
-    return pd.DataFrame([
-        fa_counts(match_tagged(move(events, segs, cfg, np.random.default_rng([seed, r])), truth,
-                               segs, cfg))
-        for r in range(n_rep)])
+    out = []
+    for r in range(n_rep):
+        t = match_tagged(move(events, segs, cfg, np.random.default_rng([seed, r])), truth, segs,
+                         cfg)
+        out.append(fa_counts(t[~t["event"].isin(t.loc[t["outcome"].isin(_DETECTED), "event"])]))
+    return pd.DataFrame(out)
+
+
+def excess_share(obs_pure_per_event: float, null_pure_per_event: float) -> float:
+    """E's share of pure wrong_type rows in excess of the null: 1 - null / observed (pure rows
+    per false-alarm event), floored at 0."""
+    if not obs_pure_per_event > 0:
+        return 0.0
+    return float(max(0.0, 1 - null_pure_per_event / obs_pure_per_event))
 
 
 def chance_hits(events: list[Event], truth: pd.DataFrame, segs: list[ScoredSegment], cfg: Config,
@@ -297,32 +354,41 @@ def _in_any(sec: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
 STRATA = ("jet_core", "heli_core", "empty")
 
 
-def fa_rate_counts(tagged: pd.DataFrame, truth: pd.DataFrame, segs: list[ScoredSegment],
-                   busy: dict[str, np.ndarray], cfg: Config) -> dict[str, int]:
-    """Daytime false alarms (false_alarm + wrong_type rows, placed at their middle second) and
-    daytime scored seconds in JET class-core seconds (5 km), HELI class-core seconds (3 km) and
-    empty sky (no aircraft within 10 km: not in `busy`, the per-station sorted seconds
-    `sky_busy` gives). Keys {stratum}_n and {stratum}_s."""
+def fa_rate_counts(tagged: pd.DataFrame, events: list[Event], truth: pd.DataFrame,
+                   segs: list[ScoredSegment], busy: dict[str, np.ndarray],
+                   cfg: Config) -> dict[str, int]:
+    """Per sky state, daytime false alarms and daytime scored seconds: JET class-core seconds
+    (5 km), HELI class-core seconds (3 km), empty sky (no aircraft within 10 km: not in `busy`,
+    the per-station sorted seconds `sky_busy` gives). {stratum}_n counts false-alarm events
+    (`fa_events` of `tagged`, the `match_tagged` rows of `events`), one each at its middle second;
+    {stratum}_rows counts the false_alarm + wrong_type rows at theirs (secondary: an event over
+    k jets is k rows); {stratum}_s the seconds."""
     fa = tagged[tagged["outcome"].isin(FA_OUTCOMES) & is_daytime(tagged["start_ts"], cfg)]
-    mid = ((fa["start_ts"] + fa["end_ts"]) // 2).to_numpy(dtype=np.int64)
-    out = dict.fromkeys([f"{s}_{x}" for s in STRATA for x in "ns"], 0)
+    fev = fa_events(tagged, events, cfg)
+    mids = {"n": ([(e.start_ts + e.end_ts) // 2 for e in fev], [e.station for e in fev]),
+            "rows": (((fa["start_ts"] + fa["end_ts"]) // 2).tolist(), fa["station"].tolist())}
+    out = dict.fromkeys([f"{s}_{x}" for s in STRATA for x in ("n", "rows", "s")], 0)
     for st, sec in _day_seconds(segs, cfg).items():
         t = truth[(truth["station"] == st) & (truth["cls_core_start"] >= 0)]
-        m = mid[fa["station"].to_numpy(dtype=object) == st]
         b = busy.get(st, np.zeros(0, dtype=np.int64))
+        at = {x: np.array([m for m, s in zip(*mids[x], strict=True) if s == st], dtype=np.int64)
+              for x in mids}
         for name, cls in (("jet_core", AircraftClass.JET), ("heli_core", AircraftClass.HELI)):
             c = t[t["cls"] == cls]
             lo, hi = c["cls_core_start"].to_numpy(), c["cls_core_end"].to_numpy()
             out[f"{name}_s"] += int(_in_any(sec, lo, hi).sum())
-            out[f"{name}_n"] += int(_in_any(m, lo, hi).sum())
+            for x, m in at.items():
+                out[f"{name}_{x}"] += int(_in_any(m, lo, hi).sum())
         out["empty_s"] += int((~np.isin(sec, b)).sum())
-        out["empty_n"] += int((~np.isin(m, b)).sum())
+        for x, m in at.items():
+            out[f"empty_{x}"] += int((~np.isin(m, b)).sum())
     return out
 
 
 def rate_table(counts: pd.DataFrame) -> pd.DataFrame:
-    """Per stratum (`fa_rate_counts` rows summed): FA per hour with its Poisson 95% interval and
-    the rate ratio to empty sky, its 95% interval from the conditional binomial (Wilson)."""
+    """Per stratum (`fa_rate_counts` rows summed): false-alarm events per hour with their
+    Poisson 95% interval, the rate ratio to empty sky with its 95% interval from the
+    conditional binomial (Wilson), and FA rows per hour beside (secondary)."""
     c = counts.sum()
     n_e, h_e = int(c["empty_n"]), c["empty_s"] / HOUR_S
     rows = []
@@ -337,7 +403,8 @@ def rate_table(counts: pd.DataFrame) -> pd.DataFrame:
         rows.append({"stratum": s, "n_fa": n, "hours": h, "rate_per_hour": n / h if h else np.nan,
                      "rate_lo": lo, "rate_hi": hi,
                      "ratio_to_empty": ratio if s != "empty" else np.nan,
-                     "ratio_lo": r_lo, "ratio_hi": r_hi})
+                     "ratio_lo": r_lo, "ratio_hi": r_hi, "n_fa_rows": int(c[f"{s}_rows"]),
+                     "rows_per_hour": c[f"{s}_rows"] / h if h else np.nan})
     return pd.DataFrame(rows)
 
 

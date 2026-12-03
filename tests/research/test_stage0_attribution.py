@@ -13,11 +13,14 @@ from acras.evaluate import (
     events_from_scores,
     match_events,
     threshold_for_far,
+    wilson_interval,
 )
 from acras.labels import DAY_S, HOUR_S
 from acras.research.attribution import (
+    ceiling_removers,
     chance_hits,
     choose_thresholds,
+    excess_share,
     fa_counts,
     fa_events,
     fa_rate_counts,
@@ -68,21 +71,62 @@ def _ceiling_day(seed: int = 0):
     return pd.DataFrame(rows), [seg(scores)]
 
 
+def _none(r):
+    return np.zeros(len(r), bool)
+
+
 def test_choose_thresholds_reproduces_threshold_for_far():
     truth, s = _ceiling_day()
-    got = choose_thresholds(s, truth, CFG4, {"base": lambda r: np.zeros(len(r), bool)})
-    assert got["base"] == threshold_for_far(s, truth, CFG4.max_fa_per_hour, CFG4)
+    coarse, refined = choose_thresholds(s, truth, CFG4, {"base": _none}, refine_k=0)
+    assert coarse["base"] == threshold_for_far(s, truth, CFG4.max_fa_per_hour, CFG4)
+    assert refined == coarse
+
+
+def _graded_day():
+    """4 daytime hours of noise < 0.1 and ten 5 s false alarms at 0.50, 0.54, ..., 0.86: at
+    1 FA/h (4 allowed) the exact threshold is the level of the 4th highest, 0.74."""
+    scores = np.random.default_rng(0).uniform(0, 0.1, 4 * HOUR_S)
+    for i in range(10):
+        scores[600 + 1000 * i: 605 + 1000 * i] = 0.5 + 0.04 * i
+    return pd.DataFrame([row("far", "JET", T8 - 10 * HOUR_S)]), [seg(scores)]
+
+
+def test_refinement_finds_the_exact_threshold_for_every_remover():
+    truth, s = _graded_day()
+    coarse_cfg = dataclasses.replace(CFG4, n_thresholds=20)
+    top2 = {T8 + 600 + 1000 * i for i in (8, 9)}  # drops the two highest false alarms
+    removers = {"base": _none, "drop2": lambda r: r["start_ts"].isin(top2).to_numpy()}
+    coarse, refined = choose_thresholds(s, truth, coarse_cfg, removers, refine_k=4)
+    assert refined["base"] == float(np.float32(0.74)) < coarse["base"]
+    assert refined["drop2"] == float(np.float32(0.66)) < coarse["drop2"]
+    assert coarse["base"] == threshold_for_far(s, truth, 1.0, coarse_cfg)
+
+
+def test_night_false_alarms_never_count():
+    rng = np.random.default_rng(1)
+    day, night = rng.uniform(0, 0.1, 4 * HOUR_S), rng.uniform(0, 0.1, 4 * HOUR_S)
+    day[[600, 601, 602, 3000, 3001, 3002]] = 0.6  # 2 day false alarms: within the cap
+    for i in range(20):  # 20 night false alarms (00:00-04:00) above every day level
+        night[300 + 600 * i: 305 + 600 * i] = 0.95
+    truth = pd.DataFrame([row("far", "JET", T8 - 10 * HOUR_S)])
+    segs = [seg(day), seg(night, DAY0)]
+    coarse, _ = choose_thresholds(segs, truth, CFG4, {"base": _none}, refine_k=0)
+    assert coarse["base"] < 0.6
 
 
 def test_oracle_ceilings_reopen_the_prop_passes():
     truth, s = _ceiling_day()
-    out = oracle_ceilings(s, truth, CFG4, excess_share=1.0, n_draws=5).set_index("ceiling")
-    assert list(out.index) == ["base", "U", "U_core", "C", "E"]
-    assert out.loc["base", "n_core"] == 3 and out.loc["base", "n_core_hit"] == 0
-    for c in ("U", "U_core", "C", "E"):
-        assert out.loc[c, "threshold"] < out.loc["base", "threshold"]
-        assert out.loc[c, "n_core_hit"] == 3 and out.loc[c, "n_causal_hit"] == 3
-    none = oracle_ceilings(s, truth, CFG4, excess_share=0.0, n_draws=3).set_index("ceiling")
+    both = oracle_ceilings(s, truth, CFG4, excess_share=1.0, n_draws=5)
+    assert both[["grid", "ceiling"]].values.tolist() == [
+        [g, c] for g in ("coarse", "refined") for c in ("base", "U", "U_core", "C", "E")]
+    for grid in ("coarse", "refined"):
+        out = both[both["grid"] == grid].set_index("ceiling")
+        assert out.loc["base", "n_core"] == 3 and out.loc["base", "n_core_hit"] == 0
+        for c in ("U", "U_core", "C", "E"):
+            assert out.loc[c, "threshold"] < out.loc["base", "threshold"]
+            assert out.loc[c, "n_core_hit"] == 3 and out.loc[c, "n_causal_hit"] == 3
+    none = oracle_ceilings(s, truth, CFG4, excess_share=0.0, n_draws=3)
+    none = none[none["grid"] == "refined"].set_index("ceiling")
     assert none.loc["E", "threshold"] == none.loc["base", "threshold"]
     assert none.loc["E", "n_core_hit"] == 0
 
@@ -96,7 +140,8 @@ def test_u_core_and_c_keep_false_alarms_away_from_the_jet_core():
         level = scores[cpa - T8]
         scores[cpa - T8: cpa - T8 + 10] = 0.05
         scores[cpa - T8 + 200: cpa - T8 + 210] = level
-    out = oracle_ceilings([seg(scores)], truth, CFG4, 0.0, n_draws=1).set_index("ceiling")
+    out = oracle_ceilings([seg(scores)], truth, CFG4, 0.0, n_draws=1)
+    out = out[out["grid"] == "refined"].set_index("ceiling")
     assert out.loc["U", "n_core_hit"] == 3
     assert out.loc["U_core", "n_core_hit"] == 0 and out.loc["C", "n_core_hit"] == 0
 
@@ -120,6 +165,21 @@ def test_shift_events_stays_local_daytime_and_scored():
     moved = shift_events([Event(ST, DAY0 + 3 * HOUR_S, DAY0 + 3 * HOUR_S + 4, 1.0)], night, CFG,
                          np.random.default_rng(0))[0]
     assert DAY0 + 2 * HOUR_S <= moved.start_ts < DAY0 + 5 * HOUR_S
+
+
+@pytest.mark.parametrize(("seg_h", "ev_s", "bound"), [
+    (5, 6 * HOUR_S + 300, "start"),  # scored 05:00-07:00: 06:00 binds
+    (21, 21 * HOUR_S + 3000, "end"),  # scored 21:00-23:00: 22:00 binds
+])
+def test_shift_events_never_leave_daytime(seg_h, ev_s, bound):
+    s = [seg(np.zeros(2 * HOUR_S), DAY0 + seg_h * HOUR_S)]
+    ev = Event(ST, DAY0 + ev_s, DAY0 + ev_s + 4, 1.0)
+    got = [e for i in range(60) for e in shift_events([ev], s, CFG, np.random.default_rng(i))]
+    assert len(got) == 60
+    if bound == "start":
+        assert all(e.start_ts >= DAY0 + 6 * HOUR_S for e in got)
+    else:
+        assert all(e.end_ts < DAY0 + 22 * HOUR_S for e in got)
 
 
 def test_hour_shift_keeps_hour_of_day_across_days():
@@ -148,6 +208,18 @@ def test_local_shift_null_finds_the_time_coincidence_share():
         shift_null(events, truth, s, CFG, n_rep=1, how="circular")
 
 
+def test_null_counts_only_shifted_events_that_hit_no_prop():
+    # PROP and JET arrival intervals alternate with no gap: about half the shifted events land
+    # on a PROP pass; like fa_events on the observed side, they leave the null's counts
+    truth = pd.DataFrame([row(f"x{i}", "PROP" if i % 2 else "JET", T8 + 620 * i + 300, 300,
+                              slant=1.0 if i % 2 else 4.0) for i in range(24)])
+    s = [seg(np.zeros(4 * HOUR_S))]
+    events = [Event(ST, T8 + 1240 * i + 100, T8 + 1240 * i + 104, 1.0) for i in range(12)]
+    null = shift_null(events, truth, s, CFG, n_rep=20, seed=0)
+    assert (null["n_co_hit"] == 0).all()
+    assert null["n_events"].mean() < 9  # 12 shifted events per repeat, about half hit a PROP
+
+
 def test_chance_hits_are_seeded_shares():
     truth, s = _ceiling_day()
     events = events_from_scores(s[0], 0.4, CFG)
@@ -156,24 +228,33 @@ def test_chance_hits_are_seeded_shares():
     assert a["n_core"] == 3 and 0 <= a["n_core_hit"] <= 3 and 0 <= a["n_causal_hit"] <= 3
 
 
-def test_fa_rate_counts_and_ratio():
-    truth = pd.DataFrame([row("j", "JET", T8 + 1000, slant=4.0), row("h", "HELI", T8 + 3000)])
+def test_fa_rate_counts_events_at_their_midpoint_and_rows_beside():
+    truth = pd.DataFrame([row("j", "JET", T8 + 1000, slant=4.0),
+                          row("j2", "JET", T8 + 1010, slant=4.0), row("h", "HELI", T8 + 3000),
+                          row("p", "PROP", T8 + 6000, 100)])
     s = [seg(np.zeros(2 * HOUR_S))]
     busy = {ST: np.arange(T8 + 500, T8 + 3500)}
-    tagged = pd.DataFrame({
-        "station": ST, "start_ts": [T8 + 990, T8 + 1000, T8 + 2990, T8 + 4000, T8 + 6000],
-        "end_ts": [T8 + 995, T8 + 1010, T8 + 3000, T8 + 4004, T8 + 6004],
-        "outcome": ["wrong_type", "wrong_type", "wrong_type", "false_alarm", "hit"],
-        "pass_id": ["j", "j", "h", None, None]})
-    c = fa_rate_counts(tagged, truth, s, busy, CFG)
-    assert c == {"jet_core_n": 2, "jet_core_s": 61, "heli_core_n": 1, "heli_core_s": 61,
-                 "empty_n": 1, "empty_s": 2 * HOUR_S - 3000}
-    t = rate_table(pd.DataFrame([c])).set_index("stratum")
-    assert t.loc["jet_core", "rate_per_hour"] == pytest.approx(2 / (61 / HOUR_S))
-    assert t.loc["jet_core", "ratio_to_empty"] == pytest.approx(
-        (2 / 61) / (1 / (2 * HOUR_S - 3000)))
-    assert t.loc["jet_core", "ratio_lo"] < t.loc["jet_core", "ratio_to_empty"] \
-        < t.loc["jet_core", "ratio_hi"]
+    events = [Event(ST, T8 + 995, T8 + 1005, 1.0),  # two jets: 1 event, 2 wrong_type rows
+              Event(ST, T8 + 2990, T8 + 3000, 1.0),  # HELI core
+              Event(ST, T8 + 4000, T8 + 4004, 1.0),  # empty sky
+              Event(ST, T8 + 6000, T8 + 6004, 1.0)]  # a PROP hit: no false alarm
+    tagged = match_tagged(events, truth, s, CFG)
+    c = fa_rate_counts(tagged, events, truth, s, busy, CFG)
+    assert c == {"jet_core_n": 1, "jet_core_rows": 2, "jet_core_s": 71,
+                 "heli_core_n": 1, "heli_core_rows": 1, "heli_core_s": 61,
+                 "empty_n": 1, "empty_rows": 1, "empty_s": 2 * HOUR_S - 3000}
+
+
+def test_rate_table_ratio_and_its_interval():
+    t = rate_table(pd.DataFrame([{"jet_core_n": 10, "jet_core_rows": 12, "jet_core_s": HOUR_S,
+                                  "heli_core_n": 0, "heli_core_rows": 0, "heli_core_s": 0,
+                                  "empty_n": 20, "empty_rows": 20, "empty_s": 10 * HOUR_S}]))
+    j = t.set_index("stratum").loc["jet_core"]
+    assert j["rate_per_hour"] == 10 and j["ratio_to_empty"] == pytest.approx(5.0)
+    p_lo, p_hi = wilson_interval(10, 30)  # conditional binomial: 10 of the 30 FA, 1 h vs 10 h
+    assert j["ratio_lo"] == pytest.approx(p_lo / (1 - p_lo) * 10)
+    assert j["ratio_hi"] == pytest.approx(p_hi / (1 - p_hi) * 10)
+    assert j["rows_per_hour"] == 12
 
 
 def test_prior_counts():
@@ -185,3 +266,58 @@ def test_prior_counts():
     assert prior_counts(tagged, truth, s, CFG) == {
         "n_fa_day": 2, "n_wrong_type_day": 1, "day_s": HOUR_S, "jet_heli_arr_s": 201,
         "jet_heli_arr_tol_s": 221}
+
+
+def _rows(*rows):
+    return pd.DataFrame(rows, columns=["station", "start_ts", "end_ts", "outcome", "pass_id",
+                                       "kind"])
+
+
+def _removers_truth():
+    return pd.DataFrame([row("near", "JET", T8 + 1000, slant=4.0),
+                         row("far", "JET", T8 + 3000, slant=6.0),
+                         row("other", "JET", T8 + 5000, slant=4.0)])
+
+
+def _id(name: str, cpa: int) -> str:
+    return f"{ST}|{name}|{cpa}"
+
+
+def test_c_removes_false_alarms_only_near_a_jet_within_5_km():
+    c = ceiling_removers(_removers_truth(), CFG, 0.0, 0, 0)["C"]
+    r = _rows((ST, T8 + 1000, T8 + 1005, "wrong_type", _id("near", T8 + 1000), "pure"),
+              (ST, T8 + 3000, T8 + 3005, "wrong_type", _id("far", T8 + 3000), "pure"))
+    assert c(r).tolist() == [True, False]
+
+
+@pytest.mark.parametrize(("end", "removed"), [(-10, True), (-11, False)])
+def test_u_core_tolerance_is_match_tol_s(end, removed):
+    u = ceiling_removers(_removers_truth(), CFG, 0.0, 0, 0)["U_core"]
+    cs = T8 + 1000 - 30  # the class core starts 30 s before CPA
+    r = _rows((ST, cs + end - 5, cs + end, "wrong_type", _id("near", T8 + 1000), "pure"))
+    assert u(r).tolist() == [removed]
+
+
+def test_e_thins_pure_wrong_type_rows_only_and_nested_by_pass():
+    t = _removers_truth()
+    ids = [_id("near", T8 + 1000), _id("far", T8 + 3000), _id("other", T8 + 5000)]
+    r = _rows((ST, 1, 2, "wrong_type", ids[0], "pure"),
+              (ST, 1, 2, "wrong_type", ids[1], "multi_pass"),
+              (ST, 1, 2, "wrong_type", ids[2], "co_hit"), (ST, 1, 2, "false_alarm", None, None))
+    assert ceiling_removers(t, CFG, 1.0, 1, 0)["E0"](r).tolist() == [True, False, False, False]
+    assert not ceiling_removers(t, CFG, 0.0, 1, 0)["E0"](r).any()
+    half = ceiling_removers(t, CFG, 0.5, 8, 0)
+    pure = _rows(*[(ST, k, k, "wrong_type", ids[k % 3], "pure") for k in range(30)])
+    decided = set()
+    for k in range(8):  # a pass's rows are removed (or kept) together, at every threshold
+        got = half[f"E{k}"](pure)
+        assert all(len(set(got[(pure["pass_id"] == i).to_numpy()])) == 1 for i in ids)
+        assert np.array_equal(got, half[f"E{k}"](pure.iloc[::-1])[::-1])
+        decided |= {tuple(got[:3])}
+    assert len(decided) > 1  # the draws differ
+
+
+def test_excess_share_is_one_minus_null_over_observed():
+    assert excess_share(0.4, 0.3) == pytest.approx(0.25)
+    assert excess_share(0.3, 0.4) == 0.0
+    assert excess_share(0.0, 0.1) == 0.0

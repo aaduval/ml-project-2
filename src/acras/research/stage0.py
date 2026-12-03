@@ -12,12 +12,13 @@ row carrying the code version and data fingerprint, with a provenance.json per c
         rates, FA rates by sky state, the causal window's tolerance check (gate G1, G1b).
   --x2  val days only: recall of core PROP passes by stratum, with miss shares.
   --x4  each score transform at match_tol_s 10 and 5, threshold re-chosen on val per
-        transform; the val-selected one against none with paired_stats.
+        transform; the one picked on val against none with paired_stats.
   --x5  two runs (reference first): mean probability, mean logit and rank averages
         (optionally after --transform), each against the reference with paired_stats + Holm.
 
-Seal: everything reads val days by default. --split test reads the test folds (X4/X5 only),
-for X0 runs or with --unseal; a sealed readout is written under <out>/sealed/.
+Seal: everything reads val days by default. --split test reads the test folds (X4/X5 only), and
+only with --unseal (X0 runs too); it is written under <out>/sealed/. X4 picks its transform on
+val days even then, and reads only none and that pick on the test folds.
 """
 
 import argparse
@@ -44,6 +45,7 @@ from acras.models import cv
 from acras.research.attribution import (
     chance_hits,
     events_at,
+    excess_share,
     fa_counts,
     fa_events,
     fa_rate_counts,
@@ -56,6 +58,7 @@ from acras.research.attribution import (
 from acras.research.paired import FoldSplit, fa_readout, holm, paired_stats
 from acras.research.postproc import (
     AVERAGES,
+    LATENCY_ONLY,
     TRANSFORMS,
     average_scores,
     transform_scores,
@@ -79,7 +82,6 @@ from acras.research.truth import (
 log = logging.getLogger(__name__)
 
 TOLS = (0, 5, 10, 15, 20, 30, 60)  # causal-window tolerances checked (plan section 5)
-LATENCY_ONLY = ("cmean5", "cmean11")  # X4 latency ablation: never selected
 _HIT_COLS = [k for _, k, _ in RECALLS]
 
 
@@ -219,7 +221,9 @@ def _attribution_row(fold: str, every: dict, fa: dict, null: pd.DataFrame, hour:
             "g1b_share": _ratio(every["n_co_hit"] + every["n_multi_pass"], every["n_wrong_type"]),
             "fa_wrong_type_share": share, "null_wrong_type_share": n["mean"],
             "null_lo": n["lo"], "null_hi": n["hi"], "excess_points": share - n["mean"],
-            "excess_lo": share - n["hi"], "excess_hi": share - n["lo"],
+            # the null's 2.5-97.5% band carried to the excess: null spread only, not a CI of
+            # the observed share
+            "excess_null_band_lo": share - n["hi"], "excess_null_band_hi": share - n["lo"],
             "hour_null_wrong_type_share": h["mean"], "hour_null_lo": h["lo"],
             "hour_null_hi": h["hi"], "pure_per_event": _ratio(fa["n_pure"], fa["n_events"]),
             "null_pure_per_event": n["pure_per_event"],
@@ -243,14 +247,13 @@ def _x1_fold(f: Fold, cfg: Config, a: argparse.Namespace) -> dict[str, Any]:
     tols = [{"fold": str(f.k), "tol_s": tol, "n_core": int(base.sum()),
              "n_causal_hit": int(event_hits(events, truth, cfg, tol)[1][base].sum())}
             for tol in TOLS]
-    return {"events": events,
-            "every": fa_counts(tagged[is_daytime(tagged["start_ts"], cfg)]),
+    return {"every": fa_counts(tagged[is_daytime(tagged["start_ts"], cfg)]),
             "fa": fa_counts(match_tagged(fev, truth, segs, cfg)),
             "null": shift_null(fev, truth, segs, cfg, a.n_null, a.seed),
             "hour": shift_null(fev, truth, segs, cfg, a.n_null, a.seed, how="hour"),
             "prior": prior_counts(tagged, truth, segs, cfg),
             "rates": {"fold": str(f.k), **fa_rate_counts(
-                tagged, truth, segs, sky_busy(cfg, segs, load_delta(cfg)), cfg)},
+                tagged, events, truth, segs, sky_busy(cfg, segs, load_delta(cfg)), cfg)},
             "tols": tols,
             "peaks": peak_offsets(truth, segs)[base & event_hits(events, truth, cfg)[0]]}
 
@@ -267,16 +270,18 @@ def x1(folds: list[Fold], cfg: Config, inaudible: pd.DataFrame | None,
                                          sum(p["hour"] for p in parts),
                                          _sum([p["prior"] for p in parts]))])
     p_obs, p_null = att["pure_per_event"].iloc[-1], att["null_pure_per_event"].iloc[-1]
-    excess = float(max(0.0, 1 - p_null / p_obs)) if p_obs > 0 else 0.0
+    excess = excess_share(p_obs, p_null)
     ceilings = []
-    for f, p in zip(folds, parts, strict=True):
+    for f in folds:
         aud = is_audible(f.val_truth, inaudible)
         c = oracle_ceilings(f.val_segs, f.val_truth, cfg, excess, a.n_draws, a.seed, aud)
-        chance = chance_hits(p["events"], f.val_truth, f.val_segs, cfg, a.n_chance, a.seed, aud)
-        c.loc[c["ceiling"] == "base", [f"chance_{k}" for k in _HIT_COLS]] = [
-            chance[k] for k in _HIT_COLS]
+        for i in np.flatnonzero(c["ceiling"] == "base"):  # each grid's base threshold
+            chance = chance_hits(events_at(f.val_segs, c["threshold"].iat[i], cfg), f.val_truth,
+                                 f.val_segs, cfg, a.n_chance, a.seed, aud)
+            for k in _HIT_COLS:
+                c.loc[c.index[i], f"chance_{k}"] = chance[k]
         ceilings.append(c.assign(fold=str(f.k)))
-    ceil = _deltas(_pool(pd.concat(ceilings, ignore_index=True), ["ceiling"]), [],
+    ceil = _deltas(_pool(pd.concat(ceilings, ignore_index=True), ["grid", "ceiling"]), ["grid"],
                    {"ceiling": "base"})
     tol = pd.DataFrame([t for p in parts for t in p["tols"]])
     tol = pd.concat([tol, tol.groupby("tol_s", as_index=False)[["n_core", "n_causal_hit"]].sum()
@@ -323,28 +328,49 @@ def readout(fs: FoldSplit, cfg: Config, inaudible: pd.DataFrame | None, n_chance
             **fa_readout(fs, th, cfg), **{f"chance_{k}": chance.get(k, np.nan) for k in _HIT_COLS}}
 
 
+def pick_transform(t: pd.DataFrame, tol: int) -> str:
+    """The transform with the largest min(change in recall_core, change in causal recall) on the
+    pooled rows at match_tol_s = tol; never none or a LATENCY_ONLY one."""
+    pick = t[(t["fold"] == "pooled") & (t["match_tol_s"] == tol)
+             & ~t["transform"].isin(("none", *LATENCY_ONLY))]
+    return str(pick.loc[np.minimum(pick["delta_recall_core"], pick["delta_recall_causal"])
+                        .idxmax(), "transform"])
+
+
+def _x4_table(splits: dict[str, list[FoldSplit]], folds: list[Fold], cfg: Config,
+              inaudible: pd.DataFrame | None, a: argparse.Namespace) -> pd.DataFrame:
+    """readout() of every transform's splits at match_tol_s cfg's and 5, pooled, with each
+    recall's change against none."""
+    rows = [{"transform": name, "match_tol_s": tol, "fold": str(f.k),
+             **readout(fs, dataclasses.replace(cfg, match_tol_s=tol), inaudible, a.n_chance,
+                       a.seed)}
+            for name, fss in splits.items() for tol in dict.fromkeys((cfg.match_tol_s, 5))
+            for f, fs in zip(folds, fss, strict=True)]
+    return _deltas(_pool(pd.DataFrame(rows), ["transform", "match_tol_s"]), ["match_tol_s"],
+                   {"transform": "none"})
+
+
 def x4(folds: list[Fold], cfg: Config, inaudible: pd.DataFrame | None,
        a: argparse.Namespace) -> dict[str, pd.DataFrame]:
-    rows, splits = [], {}
-    for name in TRANSFORMS:
-        splits[name] = [f.split(transform_scores(f.val_segs, name),
-                                transform_scores(f.segs, name)) for f in folds]
-        for tol in dict.fromkeys((cfg.match_tol_s, 5)):
-            c = dataclasses.replace(cfg, match_tol_s=tol)
-            rows += [{"transform": name, "match_tol_s": tol, "fold": str(f.k),
-                      **readout(fs, c, inaudible, a.n_chance, a.seed)}
-                     for f, fs in zip(folds, splits[name], strict=True)]
-    t = _deltas(_pool(pd.DataFrame(rows), ["transform", "match_tol_s"]), ["match_tol_s"],
-                {"transform": "none"})
-    pick = t[(t["fold"] == "pooled") & (t["match_tol_s"] == cfg.match_tol_s)
-             & ~t["transform"].isin(("none", *LATENCY_ONLY))]
-    best = pick.loc[np.minimum(pick["delta_recall_core"], pick["delta_recall_causal"]).idxmax(),
-                    "transform"]
+    """Every transform read on val days and the pick made there (`pick_transform`); a test
+    readout then reads only none and the pick (selection table beside it)."""
+    val = {name: [FoldSplit(v, f.val_truth, v, f.val_truth)
+                  for f in folds for v in [transform_scores(f.val_segs, name)]]
+           for name in TRANSFORMS}
+    sel = _x4_table(val, folds, cfg, inaudible, a)
+    best = pick_transform(sel, cfg.match_tol_s)
     log.info("X4: the val-selected transform is %s", best)
-    summary, per_fold = paired_stats(splits["none"], splits[best], cfg, inaudible, a.n_boot,
-                                     a.seed)
-    t["selected"] = t["transform"] == best
-    return {"transforms": t, "paired": summary.assign(comparison=f"none vs {best}"),
+    sel = sel.assign(selected=sel["transform"] == best)
+    on_val = all(f.segs is f.val_segs for f in folds)
+    read = {n: val[n] if on_val else [f.split(fs.val_segs, transform_scores(f.segs, n))
+                                      for f, fs in zip(folds, val[n], strict=True)]
+            for n in ("none", best)}
+    summary, per_fold = paired_stats(read["none"], read[best], cfg, inaudible, a.n_boot, a.seed)
+    out = {"transforms": sel} if on_val else {
+        "selection": sel,
+        "transforms": _x4_table(read, folds, cfg, inaudible, a).assign(selected=lambda d: d[
+            "transform"] == best)}
+    return {**out, "paired": summary.assign(comparison=f"none vs {best}"),
             "paired_folds": per_fold.assign(comparison=f"none vs {best}")}
 
 
@@ -387,7 +413,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--folds", type=lambda s: [int(f) for f in s.split(",")], default=None)
     p.add_argument("--split", choices=("val", "test"), default="val")
     p.add_argument("--unseal", action="store_true",
-                   help="allow test-fold readouts of non-X0 runs (after the short list)")
+                   help="allow a test-fold readout (any run; after the short list), written "
+                        "under <out>/sealed/")
     p.add_argument("--transform", default="none", choices=sorted(TRANSFORMS),
                    help="X5: transform applied after averaging and to the single arms")
     p.add_argument("--n-null", type=int, default=200)
@@ -422,10 +449,10 @@ def main(argv: list[str] | None = None, cfg: Config = CFG) -> int:
         p.error(f"--{a.tool} reads val days only")
     if a.tool == "x5" and len(a.runs) != 2:
         p.error("--x5 needs exactly two runs, the reference first")
-    sealed = a.split == "test" and not all(r.startswith("x0_") for r in a.runs)
+    sealed = a.split == "test"
     if sealed and not a.unseal:
-        raise PermissionError(f"{a.runs}: test folds are sealed; pass --unseal once the short "
-                              "list is registered (plan, selection hygiene)")
+        raise PermissionError(f"{a.runs}: test folds are sealed (X0 too); pass --unseal once "
+                              "the short list is registered (plan, selection hygiene)")
     sha = code_version(allow_dirty=a.allow_dirty_src)
     root = a.cache_root or cfg.results_dir() / "research"
     folds = load_folds(root, a.runs, a.folds, a.split, _Truths(cfg))

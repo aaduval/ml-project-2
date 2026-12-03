@@ -47,15 +47,19 @@ def test_x1_writes_val_tables_with_provenance(study):
     for t in ("attribution", "ceilings", "fa_rate", "causal_tol", "peaks"):
         assert f"x1_{t}_x0_hgb_val.csv" in names
     ceil = pd.read_csv(out / "x1_ceilings_x0_hgb_val.csv", dtype={"fold": str})
-    pooled = ceil[ceil["fold"] == "pooled"].set_index("ceiling")
-    assert list(pooled.index) == ["base", "U", "U_core", "C", "E"]
-    assert pooled.loc["base", "n_core"] > 0 and (pooled["delta_recall_core"] >= 0).all()
+    assert set(ceil["grid"]) == {"coarse", "refined"}  # the protocol's grid beside G1's
+    for grid in ("coarse", "refined"):
+        pooled = ceil[(ceil["fold"] == "pooled") & (ceil["grid"] == grid)].set_index("ceiling")
+        assert list(pooled.index) == ["base", "U", "U_core", "C", "E"]
+        assert pooled.loc["base", "n_core"] > 0 and (pooled["delta_recall_core"] >= 0).all()
     assert {"chance_recall_core", "chance_recall_causal"} <= set(ceil.columns)
     assert (ceil["code_version"] == CLEAN).all()
     assert (ceil["data_fp"] == data_fingerprint(study)).all()
     att = pd.read_csv(out / "x1_attribution_x0_hgb_val.csv", dtype={"fold": str})
     assert {"wrong_type_share", "null_wrong_type_share", "excess_points", "g1b_share",
-            "hour_null_wrong_type_share", "excess_share_E"} <= set(att.columns)
+            "hour_null_wrong_type_share", "excess_share_E", "excess_null_band_lo",
+            "excess_null_band_hi"} <= set(att.columns)
+    assert not {"excess_lo", "excess_hi"} & set(att.columns)
     meta = json.loads((out / "x1_x0_hgb_val.provenance.json").read_text())
     assert meta["tool"] == "x1" and meta["caches"]["x0_hgb"]["0"]["git_sha"] == CLEAN
 
@@ -79,6 +83,30 @@ def test_x4_transforms_and_paired_choice(study):
     paired = pd.read_csv(_out(study) / "x4_paired_x0_hgb_val.csv")
     assert paired["comparison"].str.startswith("none vs ").all()
     assert not paired["comparison"].str.contains("cmean").any()  # latency ablation only
+    assert t.loc[t["selected"], "transform"].nunique() == 1
+
+
+def test_x4_test_readout_reads_only_the_val_pick(study, tmp_path):
+    out = ["--out", str(tmp_path)]
+    stage0.main(["--x4", "--runs", "x0_hgb", *SMALL, *out], study)
+    val = pd.read_csv(tmp_path / "x4_transforms_x0_hgb_val.csv")
+    pick = val.loc[val["selected"], "transform"].iloc[0]
+    stage0.main(["--x4", "--runs", "x0_hgb", "--split", "test", "--unseal", *SMALL, *out], study)
+    sealed = tmp_path / "sealed"
+    sel = pd.read_csv(sealed / "x4_selection_x0_hgb_test.csv")  # chosen on val days only
+    assert sel.loc[sel["selected"], "transform"].iloc[0] == pick
+    test = pd.read_csv(sealed / "x4_transforms_x0_hgb_test.csv")
+    assert set(test["transform"]) == {"none", pick}
+    paired = pd.read_csv(sealed / "x4_paired_x0_hgb_test.csv")
+    assert set(paired["comparison"]) == {f"none vs {pick}"}
+
+
+def test_pick_skips_latency_only_transforms():
+    t = pd.DataFrame({"fold": "pooled", "match_tol_s": 10,
+                      "transform": ["none", "mean3", "cmean11", "hyst1"],
+                      "delta_recall_core": [0.0, 0.01, 0.10, 0.03],
+                      "delta_recall_causal": [0.0, 0.02, 0.10, -0.01]})
+    assert stage0.pick_transform(t, 10) == "mean3"  # min of the two changes; cmean11 never
 
 
 def test_x5_averages_of_identical_arms_change_nothing(study):
@@ -95,16 +123,19 @@ def test_x5_averages_of_identical_arms_change_nothing(study):
 
 def test_seal_rule(study, tmp_path):
     out = ["--out", str(tmp_path)]
+    for runs in ("x9_sealed", "x0_hgb"):  # every test-fold readout is sealed, X0 too
+        with pytest.raises(PermissionError, match="sealed"):
+            stage0.main(["--x4", "--runs", runs, "--split", "test", *SMALL, *out], study)
     with pytest.raises(PermissionError, match="sealed"):
-        stage0.main(["--x4", "--runs", "x9_sealed", "--split", "test", *SMALL, *out], study)
+        stage0.main(["--x5", "--runs", "x0_hgb,x0_twin", "--split", "test", *SMALL, *out],
+                    study)
     with pytest.raises(SystemExit):
-        stage0.main(["--x1", "--runs", "x0_hgb", "--split", "test", *out], study)
-    stage0.main(["--x4", "--runs", "x0_hgb", "--split", "test", *SMALL, *out], study)
-    assert (tmp_path / "x4_transforms_x0_hgb_test.csv").exists()  # X0 is never sealed
-    stage0.main(["--x4", "--runs", "x9_sealed", "--split", "test", "--unseal", *SMALL, *out],
-                study)
-    assert (tmp_path / "sealed" / "x4_transforms_x9_sealed_test.csv").exists()
-    assert not (tmp_path / "x4_transforms_x9_sealed_test.csv").exists()
+        stage0.main(["--x1", "--runs", "x0_hgb", "--split", "test", "--unseal", *out], study)
+    for runs in ("x0_hgb", "x9_sealed"):
+        stage0.main(["--x4", "--runs", runs, "--split", "test", "--unseal", *SMALL, *out],
+                    study)
+        assert (tmp_path / "sealed" / f"x4_transforms_{runs}_test.csv").exists()
+    assert not list(tmp_path.glob("*_test.*"))  # nothing of the test folds outside sealed/
 
 
 def test_refuses_caches_of_other_data(study, monkeypatch, tmp_path):
@@ -124,5 +155,5 @@ def test_truth_days_come_from_the_runners_slots_not_the_scored_sound(_tiny_study
     for f in gone:
         f.unlink()
     run_experiment("x0_hgb", EXPERIMENTS["x0_hgb"], cfg, folds=[0], seal=False)
-    stage0.main(["--x4", "--runs", "x0_hgb", "--split", "test", *SMALL], cfg)
-    assert (_out(cfg) / "x4_transforms_x0_hgb_test.csv").exists()
+    stage0.main(["--x4", "--runs", "x0_hgb", "--split", "test", "--unseal", *SMALL], cfg)
+    assert (_out(cfg) / "sealed" / "x4_transforms_x0_hgb_test.csv").exists()
