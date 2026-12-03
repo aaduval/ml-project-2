@@ -378,3 +378,59 @@ def test_refinement_leaves_the_no_failure_and_first_failure_paths_alone():
     off = replace(CFG, threshold_refine_steps=0)
     assert threshold_for_far(segs, truth, 1e9, CFG) == threshold_for_far(segs, truth, 1e9, off)  # never fails
     assert threshold_for_far(segs, truth, 0.0, CFG) == threshold_for_far(segs, truth, 0.0, off)  # first fails
+
+
+def _old_threshold_for_far(segs, truth, cap, cfg):
+    """Frozen copy of the pre-refinement scan (candidates compared as Python floats)."""
+    from acras.evaluate import HOUR_S, _n_false, _scored_seconds
+    hours = _scored_seconds(segs, cfg, True) / HOUR_S
+    candidates = np.unique(threshold_candidates(np.concatenate([s.scores for s in segs]), cfg))[::-1]
+    chosen = candidates[0]
+    for th in candidates:
+        if _n_false(segs, truth, float(th), cfg, True) / hours > cap:
+            break
+        chosen = th
+    return float(chosen)
+
+
+def _random_case(seed: int, levels: int | None = None):
+    rng = np.random.default_rng(seed)
+    scores = (rng.uniform(0, 1, 3600) ** 3).astype(np.float32)
+    if levels:  # 5-s false spikes every 20 s on adjacent float32 levels near 0.99
+        scores = np.full(3600, 0.1, dtype=np.float32)
+        for k in range(180):
+            scores[20 * k : 20 * k + 5] = np.float32(0.99) + rng.integers(0, levels) * np.float32(6e-8)
+    return [segment_from(scores)], truth_frame([])
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_refinement_off_equals_the_frozen_old_loop(seed):
+    segs, truth = _random_case(seed)
+    for cap in (0.0, 2.0, 6.0):
+        off = replace(CFG, n_thresholds=int(20 + 30 * seed), threshold_refine_steps=0)
+        assert threshold_for_far(segs, truth, cap, off) == _old_threshold_for_far(segs, truth, cap, off)
+
+
+def test_refined_threshold_is_strictly_between_the_failing_and_the_coarse_choice():
+    segs, truth = _coarse_gap_case()
+    coarse = replace(CFG, n_thresholds=5, threshold_refine_steps=0)
+    cands = np.unique(threshold_candidates(np.concatenate([s.scores for s in segs]), coarse))
+    th0 = threshold_for_far(segs, truth, 2.0, coarse)
+    fail = cands[cands < th0][-1]
+    for steps in (50, 3000):  # 50: even split (few unique scores in the gap); 3000: more steps than scores
+        th1 = threshold_for_far(segs, truth, 2.0, replace(coarse, threshold_refine_steps=steps))
+        assert fail < th1 < th0
+    segs2, truth2 = _random_case(1)  # many unique scores in the gap: quantile branch
+    off = replace(CFG, n_thresholds=8, threshold_refine_steps=0)
+    assert threshold_for_far(segs2, truth2, 3.0, replace(off, threshold_refine_steps=10)) < threshold_for_far(
+        segs2, truth2, 3.0, off)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_refined_threshold_holds_the_cap_as_consumers_compare_it(seed):
+    segs, truth = _random_case(seed, levels=12)
+    cap = 40.0 + seed
+    cfg = replace(CFG, n_thresholds=int(5 + seed % 7))
+    th = threshold_for_far(segs, truth, cap, cfg)
+    assert float(np.float32(th)) == th or th == threshold_for_far(segs, truth, cap, replace(cfg, threshold_refine_steps=0))
+    assert _recall_and_fa(segs, truth, float(th))[1] <= cap  # float(th) against float32 scores

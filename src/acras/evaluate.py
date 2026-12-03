@@ -367,7 +367,7 @@ def threshold_for_far(
     def scan(grid: np.ndarray, chosen: float) -> tuple[float, float | None, float]:
         """(last passing value, first failing value or None, its FA/h) scanning grid high to low."""
         for th in grid:
-            fa = _n_false(segs, truth, th, cfg, daytime_only) / hours
+            fa = _n_false(segs, truth, float(th), cfg, daytime_only) / hours
             if fa > max_fa_per_hour:
                 return chosen, th, fa
             chosen = th
@@ -386,7 +386,8 @@ def threshold_for_far(
                 grid = np.unique(np.quantile(inside, np.linspace(0, 1, n + 2)[1:-1]))
             else:  # too few scores in the gap: split it evenly
                 grid = np.linspace(fail, chosen, n + 2)[1:-1]
-            grid = grid[(grid > fail) & (grid < chosen)][::-1]
+            grid = grid.astype(np.float32).astype(np.float64)  # a Python float is compared as float32
+            grid = np.unique(grid[(grid > fail) & (grid < chosen)])[::-1]
             if grid.size == 0:
                 break
             chosen, new_fail, _ = scan(grid, chosen)
