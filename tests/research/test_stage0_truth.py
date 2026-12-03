@@ -1,5 +1,7 @@
 """Research truth: CPA sound time, causal hits, the audible filter and flights (synthetic data)."""
 
+from datetime import timedelta
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -28,6 +30,7 @@ from acras.research.truth import (
     pass_table,
     peak_offsets,
     recall_counts,
+    segment_days,
     sky_busy,
     truth_extras,
 )
@@ -75,16 +78,23 @@ def test_enrich_truth_joins_extras_per_station_day_and_checks_the_geometry(tmp_c
     write_tracks(tmp_cfg, trk)
     delta = load_delta(tmp_cfg)
     truth = truth_for_day(tmp_cfg, DAY, [ST], passes, delta)
-    seg = ScoredSegment(ST, NOON - 3600 + np.arange(7200), np.zeros(7200, np.float32),
-                        np.zeros(7200, bool))
-    out = enrich_truth(truth, [seg], tmp_cfg, passes, delta)
+    days = {DAY: {ST}}  # the runner's station-days (its slots'), with or without scored sound
+    out = enrich_truth(truth, days, tmp_cfg, passes, delta)
     pd.testing.assert_frame_equal(out[truth.columns], truth)
     assert out["cpa_sound_ts"].dtype == np.int64 and (out["cpa_sound_ts"] > NOON).all()
     with pytest.raises(ValueError, match="min_slant_km"):
-        enrich_truth(truth.assign(min_slant_km=truth["min_slant_km"] + 0.5), [seg], tmp_cfg,
+        enrich_truth(truth.assign(min_slant_km=truth["min_slant_km"] + 0.5), days, tmp_cfg,
                      passes, delta)
     with pytest.raises(ValueError, match="no extras"):
-        enrich_truth(truth.assign(pass_id="nowhere"), [seg], tmp_cfg, passes, delta)
+        enrich_truth(truth.assign(pass_id="nowhere"), days, tmp_cfg, passes, delta)
+    with pytest.raises(ValueError, match="no extras"):  # its day not listed
+        enrich_truth(truth, {DAY + timedelta(days=1): {ST}}, tmp_cfg, passes, delta)
+
+
+def test_segment_days():
+    seg = ScoredSegment(ST, NOON + 11 * 3600 + np.arange(7200), np.zeros(7200, np.float32),
+                        np.zeros(7200, bool))
+    assert segment_days([seg]) == {DAY: {ST}, DAY + timedelta(days=1): {ST}}
 
 
 def test_overlap_any():

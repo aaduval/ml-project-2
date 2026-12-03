@@ -111,3 +111,18 @@ def test_refuses_caches_of_other_data(study, monkeypatch, tmp_path):
     monkeypatch.setattr(stage0, "data_fingerprint", lambda cfg: "0" * 16)
     with pytest.raises(ValueError, match="data"):
         stage0.main(["--x2", "--runs", "x0_hgb", "--out", str(tmp_path)], study)
+
+
+def test_truth_days_come_from_the_runners_slots_not_the_scored_sound(_tiny_study_root,
+                                                                     tmp_path):
+    """A test slot with no sound scores nothing but its station-day is still in the cached
+    truth: the extras must be recomputed for it."""
+    shutil.copytree(_tiny_study_root, tmp_path, dirs_exist_ok=True)
+    cfg = tiny_cfg(tmp_path)
+    gone = sorted((cfg.data_dir() / "raw" / "sound" / "ACRAS2-8" / "2025-07-08").glob("*_prop.npz"))
+    assert gone  # fold 0's test group holds the week of 2025-07-07
+    for f in gone:
+        f.unlink()
+    run_experiment("x0_hgb", EXPERIMENTS["x0_hgb"], cfg, folds=[0], seal=False)
+    stage0.main(["--x4", "--runs", "x0_hgb", "--split", "test", *SMALL], cfg)
+    assert (_out(cfg) / "x4_transforms_x0_hgb_test.csv").exists()

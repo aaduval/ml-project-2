@@ -78,7 +78,8 @@ def truth_extras(passes: pd.DataFrame, tracks_1s: pd.DataFrame, station: Station
 
 
 def segment_days(segs: Iterable[ScoredSegment]) -> dict[date, set[str]]:
-    """The stations each UTC day of the segments' seconds touches (as slot_days of the slots)."""
+    """The stations each UTC day of the segments' seconds touches. A slot without sound has no
+    segment, so for the truth's own station-days use the runner's slots (`stage0.runner_days`)."""
     out: dict[date, set[str]] = {}
     for s in segs:
         if len(s.ts):
@@ -88,14 +89,15 @@ def segment_days(segs: Iterable[ScoredSegment]) -> dict[date, set[str]]:
     return out
 
 
-def enrich_truth(truth: pd.DataFrame, segs: list[ScoredSegment], cfg: Config,
+def enrich_truth(truth: pd.DataFrame, days: dict[date, set[str]], cfg: Config,
                  passes: pd.DataFrame, delta: dict[str, float]) -> pd.DataFrame:
-    """`truth` (a cached truth view) with EXTRA_COLS, recomputed per station-day the segments
-    touch from that day's tracks, as `run.truth_views` built it (a pass over midnight keeps its
-    later copy). Raises ValueError if a pass gets no extras or its min_slant_km differs from the
-    cached one: the cache and the tracks or passes then come from different builds."""
+    """`truth` (a cached truth view) with EXTRA_COLS, recomputed from each day's tracks for the
+    stations of `days` (the station-days its slots touch), as `run.truth_views` built it (a pass
+    over midnight keeps its later copy). Raises ValueError if a pass gets no extras or its
+    min_slant_km differs from the cached one: the cache and the tracks, passes or station-days
+    then differ."""
     parts = []
-    for day, stations in sorted(segment_days(segs).items()):
+    for day, stations in sorted(days.items()):
         lo, hi = day_start(day) - TRACK_LEAD_S, day_start(day) + DAY_S
         near = passes[(passes["end_ts"] >= lo) & (passes["start_ts"] < hi)]
         tracks, env = load_day_inputs(cfg, day, sorted(stations), delta)

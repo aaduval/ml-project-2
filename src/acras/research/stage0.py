@@ -24,6 +24,7 @@ import argparse
 import dataclasses
 import json
 import logging
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -31,14 +32,15 @@ import numpy as np
 import pandas as pd
 
 from acras.config import CFG, Config
+from acras.dataset import fold_split, slot_days
 from acras.evaluate import (
     ScoredSegment,
     is_daytime,
     poisson_interval,
     threshold_for_far,
 )
-from acras.flights import passes_path
 from acras.labels import inaudible_path, load_delta
+from acras.models import cv
 from acras.research.attribution import (
     chance_hits,
     events_at,
@@ -101,18 +103,32 @@ class Fold:
                          self.truth)
 
 
+def runner_days(study: cv._Study, k: int, split: str) -> dict[date, set[str]]:
+    """The station-days of fold k's `split` slots, as `run._fold` picks them and
+    `run.truth_views` builds their truth (a slot without sound included)."""
+    _, val, test = fold_split(k, study.cfg.n_groups)
+    slots = (cv.val_day_slots([val], study.cfg) if split == "val"
+             else cv._test_slots(study, test, cv._all_stations(study.cfg)))
+    out: dict[date, set[str]] = {}
+    for s in slots:
+        for d in slot_days(s):
+            out.setdefault(d, set()).add(s.station)
+    return out
+
+
 class _Truths:
     """Enriched truth views, computed once per (fold, split) and shared by the runs."""
 
     def __init__(self, cfg: Config) -> None:
-        self.cfg, self.passes, self.delta = cfg, pd.read_parquet(passes_path(cfg)), load_delta(cfg)
+        self.study = cv._Study.load(cfg)
         self.done: dict[tuple[int, str], tuple[pd.DataFrame, pd.DataFrame]] = {}
 
-    def get(self, k: int, split: str, truth: pd.DataFrame,
-            segs: list[ScoredSegment]) -> pd.DataFrame:
+    def get(self, k: int, split: str, truth: pd.DataFrame) -> pd.DataFrame:
         key = (k, split)
         if key not in self.done:
-            self.done[key] = (truth, enrich_truth(truth, segs, self.cfg, self.passes, self.delta))
+            st = self.study
+            self.done[key] = (truth, enrich_truth(truth, runner_days(st, k, split), st.cfg,
+                                                  st.passes, st.delta))
         cached, enriched = self.done[key]
         if not cached.equals(truth):
             raise ValueError(f"fold {k} {split}: the runs' cached truth differs")
@@ -133,12 +149,12 @@ def load_folds(cache_root: Path, runs: list[str], folds: list[int] | None, split
                 raise FileNotFoundError(f"no cache {d}")
             prov = json.loads((d / "provenance.json").read_text())
             val = load_scores(d / "val_scores.parquet")["PROP"]
-            vt = truths.get(k, "val", pd.read_parquet(d / "val_truth_PROP.parquet"), val)
+            vt = truths.get(k, "val", pd.read_parquet(d / "val_truth_PROP.parquet"))
             if split == "val":
                 out[r].append(Fold(k, prov, val, vt, val, vt))
                 continue
             seg = load_scores(d / f"{split}_scores.parquet")["PROP"]
-            t = truths.get(k, split, pd.read_parquet(d / f"{split}_truth_PROP.parquet"), seg)
+            t = truths.get(k, split, pd.read_parquet(d / f"{split}_truth_PROP.parquet"))
             out[r].append(Fold(k, prov, val, vt, seg, t))
     return out
 
