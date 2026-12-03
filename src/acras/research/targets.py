@@ -65,7 +65,7 @@ def as_target(
     if target == AircraftClass.PROP:
         return passes, cfg
     swap = {AircraftClass.PROP: target, target: AircraftClass.PROP}
-    view = passes.assign(cls=[swap.get(c, c) for c in passes["cls"]])
+    view = passes.assign(cls=[str(swap.get(c, c)) for c in passes["cls"]])
     return view, dataclasses.replace(
         cfg,
         core_km={**cfg.core_km, AircraftClass.PROP: cfg.core_km[target]},
