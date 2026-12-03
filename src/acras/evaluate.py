@@ -361,15 +361,35 @@ def threshold_for_far(
     hours = _scored_seconds(segs, cfg, daytime_only) / HOUR_S
     if hours == 0:
         raise ValueError(f"no scored seconds (daytime_only={daytime_only}) to select a threshold on")
-    candidates = np.unique(threshold_candidates(np.concatenate([s.scores for s in segs]), cfg))[::-1]
-    chosen = candidates[0]
-    for i, th in enumerate(candidates):
-        fa = _n_false(segs, truth, th, cfg, daytime_only) / hours
-        if fa > max_fa_per_hour:
-            if i == 0:
-                log.warning("cannot meet %.2f FA/h: even the highest threshold %.4f reaches %.2f",
-                            max_fa_per_hour, th, fa)
-            break
-        chosen = th
+    scores = np.concatenate([s.scores for s in segs])
+    candidates = np.unique(threshold_candidates(scores, cfg))[::-1]
+
+    def scan(grid: np.ndarray, chosen: float) -> tuple[float, float | None, float]:
+        """(last passing value, first failing value or None, its FA/h) scanning grid high to low."""
+        for th in grid:
+            fa = _n_false(segs, truth, th, cfg, daytime_only) / hours
+            if fa > max_fa_per_hour:
+                return chosen, th, fa
+            chosen = th
+        return chosen, None, 0.0
+
+    chosen, fail, fa = scan(candidates, candidates[0])
+    if fail is not None and fail == candidates[0]:
+        log.warning("cannot meet %.2f FA/h: even the highest threshold %.4f reaches %.2f",
+                    max_fa_per_hour, fail, fa)
+    elif fail is not None:
+        finite = scores[np.isfinite(scores)]
+        for _ in range(cfg.threshold_refine_rounds if cfg.threshold_refine_steps > 0 else 0):
+            inside = finite[(finite > fail) & (finite < chosen)]
+            n = cfg.threshold_refine_steps
+            if np.unique(inside).size >= n:
+                grid = np.unique(np.quantile(inside, np.linspace(0, 1, n + 2)[1:-1]))
+            else:  # too few scores in the gap: split it evenly
+                grid = np.linspace(fail, chosen, n + 2)[1:-1]
+            grid = grid[(grid > fail) & (grid < chosen)][::-1]
+            if grid.size == 0:
+                break
+            chosen, new_fail, _ = scan(grid, chosen)
+            fail = fail if new_fail is None else new_fail
     log.info("threshold %.4f for <= %.2f FA/h over %.1f scored h", chosen, max_fa_per_hour, hours)
     return float(chosen)

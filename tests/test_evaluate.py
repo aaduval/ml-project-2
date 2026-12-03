@@ -322,3 +322,59 @@ def test_threshold_for_far_ignores_night_false_alarms():
 def test_band_edges_match_the_truth_radii():
     edges = [edge for _, edge in BANDS]
     assert CFG.core_km["PROP"] in edges and edges[-1] == CFG.truth_prop_outer_km
+
+
+# --- threshold refinement ---------------------------------------------------------------------
+
+def _coarse_gap_case():
+    """One hour, spikes 0.6 / 0.7 / 0.8 and a hit PROP pass scoring 0.65; a 5-point grid is coarse."""
+    segs, _ = one_hour_noise_with_spikes(heights=[0.6, 0.7, 0.8])
+    segs[0].scores[3000:3060] = np.float32(0.65)
+    truth = truth_frame([truth_row("p1", "PROP", (NOON + 3000, NOON + 3059), core=(NOON + 3010, NOON + 3049))])
+    return segs, truth
+
+
+def _recall_and_fa(segs, truth, th):
+    m = match_events(events_from_scores(segs[0], th, CFG), truth, segs, CFG)
+    s = summarize(m, truth, segs, CFG)
+    return s["recall_core"], s["fa_per_hour"]
+
+
+def test_refinement_uses_the_budget_the_coarse_grid_left_unused():
+    segs, truth = _coarse_gap_case()
+    coarse = replace(CFG, n_thresholds=5, threshold_refine_steps=0)
+    fine = replace(coarse, threshold_refine_steps=50)
+    th0, th1 = threshold_for_far(segs, truth, 2.0, coarse), threshold_for_far(segs, truth, 2.0, fine)
+    (r0, fa0), (r1, fa1) = _recall_and_fa(segs, truth, th0), _recall_and_fa(segs, truth, th1)
+    assert th1 < th0 and fa1 <= 2.0 and fa0 <= 2.0 and r1 >= r0 and (r0, r1) == (0.0, 1.0)
+
+
+def test_refinement_off_is_the_coarse_scan_and_never_above_it_when_on():
+    segs, truth = _coarse_gap_case()
+    off = replace(CFG, n_thresholds=5, threshold_refine_steps=0)
+    cands = np.unique(threshold_candidates(np.concatenate([s.scores for s in segs]), off))
+    assert threshold_for_far(segs, truth, 2.0, off) in cands
+    assert threshold_for_far(segs, truth, 2.0, replace(off, threshold_refine_steps=50)) <= threshold_for_far(
+        segs, truth, 2.0, off)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_refined_threshold_holds_the_cap_and_never_exceeds_the_coarse_one(seed):
+    rng = np.random.default_rng(seed)
+    scores = rng.uniform(0, 1, 3600).astype(np.float32) ** 3
+    segs, truth = [segment_from(scores)], truth_frame([])
+    for cap in (0.0, 1.0, 3.0, 8.0):
+        off = replace(CFG, n_thresholds=int(rng.integers(5, 60)), threshold_refine_steps=0)
+        th0 = threshold_for_far(segs, truth, cap, off)
+        th1 = threshold_for_far(segs, truth, cap, replace(off, threshold_refine_steps=30))
+        assert th1 <= th0
+        fa = _recall_and_fa(segs, truth, th1)[1]
+        coarse_fa = _recall_and_fa(segs, truth, th0)[1]
+        assert fa <= cap or coarse_fa > cap  # only the unreachable-cap case may breach
+
+
+def test_refinement_leaves_the_no_failure_and_first_failure_paths_alone():
+    segs, truth = one_hour_noise_with_spikes(heights=[0.6, 0.7, 0.8])
+    off = replace(CFG, threshold_refine_steps=0)
+    assert threshold_for_far(segs, truth, 1e9, CFG) == threshold_for_far(segs, truth, 1e9, off)  # never fails
+    assert threshold_for_far(segs, truth, 0.0, CFG) == threshold_for_far(segs, truth, 0.0, off)  # first fails

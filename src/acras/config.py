@@ -83,6 +83,8 @@ class Config:
     day_hours_utc: tuple[int, int] = (6, 22)  # daytime = [06:00, 22:00) UTC (spec 6.8)
     n_thresholds: int = 200
     threshold_q: tuple[float, float] = (0.5, 0.9999)  # score quantiles spanned by the candidates
+    threshold_refine_steps: int = 50  # local grid values between the last passing and first failing candidate; 0 = off
+    threshold_refine_rounds: int = 2
     audible_az_tol_deg: float = 10.0
     audible_el_tol_deg: float = 15.0
     overhead_elev_deg: float = 60.0
