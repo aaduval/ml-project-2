@@ -5,6 +5,12 @@ Data run of 2026-12-01 on one laptop, following `docs/runbook.md` §1 to §5 wit
 only; no data files are committed. The rulings cited are in
 `docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md` on that branch.
 
+**Updated 2026-12-03 for ruling R43 (5 km training radius).** Calibration, labels, noise maps and
+training windows were regenerated on 2026-12-02/03 with core radii of 5 km for PROP and JET and 3 km
+for HELI (PROP outer radius 7 km), following the runbook §5 order R43 adds (calibrate, label,
+noise-maps, calibrate, label, build-dataset). Download, passes and quality-gate sections are
+unchanged: R43 needed no new sound.
+
 ## Download (runbook §3, §4)
 
 | Item | Value |
@@ -78,30 +84,38 @@ and all 14 days of the 2026-08 weeks). Labelled station-days: 168 at ACRAS1-8, 1
 | ACRAS1-8 | -1.0 s | 2,650 | false |
 | ACRAS2-8 | -1.0 s | 21,449 | false |
 
-ACRAS1-8 moved from its configured prior of -2.0 s.
+ACRAS1-8 moved from its configured prior of -2.0 s. Under R43 the delay fit still uses passes
+within 3 km (`calib_km`) and gave exactly the same values. The audibility check now covers every
+PROP pass reaching the 5 km core, on a fixed 90 s window around closest approach with noise-map
+background seconds ignored: 1,533 passes are flagged inaudible (ACRAS1-8 1,272, ACRAS2-8 261),
+against 246 under the old 3 km check.
 
 ## Labels (seconds, after the second `label` pass)
 
 | Station | 0 none | 1 propeller | 2 jet/heli | 3 unsure |
 |---|---|---|---|---|
-| ACRAS1-8 | 6,853,541 (47.2 %) | 3,396 | 31,682 (0.2 %) | 7,626,581 (52.5 %) |
-| ACRAS2-8 | 6,003,087 (46.9 %) | 16,674 | 1,161,418 (9.1 %) | 5,606,021 (43.8 %) |
+| ACRAS1-8 | 6,776,364 (46.7 %) | 12,232 (0.1 %) | 1,806,604 (12.4 %) | 5,920,000 (40.8 %) |
+| ACRAS2-8 | 5,956,692 (46.6 %) | 35,957 (0.3 %) | 2,911,681 (22.8 %) | 3,882,870 (30.4 %) |
+
+Under the 3 km core (before R43) the propeller seconds were 3,396 and 16,674 and the jet/heli
+seconds 31,682 and 1,161,418: the 5 km core turns most of the former 3 to 5 km "unsure" seconds
+into propeller or jet/heli seconds.
 
 ## Noise maps
 
-Four maps (2 stations x summer/winter), from 743,158 to 1,191,409 background seconds each.
+Four maps (2 stations x summer/winter), from 718,610 to 1,154,580 background seconds each.
 
 ## Training windows (`data/processed/windows`)
 
 | Station | 0 none | 1 propeller | 2 jet/heli | Total |
 |---|---|---|---|---|
-| ACRAS1-8 | 3,175 | 635 | 1,259 | 5,069 |
-| ACRAS2-8 | 16,485 | 3,297 | 6,594 | 26,376 |
-| Both | 19,660 | 3,932 | 7,853 | 31,445 |
+| ACRAS1-8 | 11,155 | 2,231 | 4,462 | 17,848 |
+| ACRAS2-8 | 35,550 | 7,110 | 14,220 | 56,880 |
+| Both | 46,705 | 9,341 | 18,682 | 74,728 |
 
-3,932 propeller windows meet the 3,000 target. None is 5.0 x propeller at both stations; jet/heli is
-1.98 x and 2.0 x propeller. 48 week files (the four station-weeks with every day faulty have none)
-take 466 MB. No window has a non-finite feature, a duplicate timestamp, or a time on an eval or
+9,341 propeller windows (3,932 under the 3 km core) meet the 3,000 target. None is 5.0 x propeller
+and jet/heli 2.0 x propeller at both stations. 48 week files (the four station-weeks with every day
+faulty have none) take 1.1 GB. No window has a non-finite feature, a duplicate timestamp, or a time on an eval or
 robustness day.
 
 Propeller windows per cross-validation group (`n_groups` = 5, spec 6.7; within each season the
@@ -109,23 +123,23 @@ study weeks go round-robin by date to the groups, ruling R38):
 
 | Group | Weeks | ACRAS1-8 | ACRAS2-8 | Both |
 |---|---|---|---|---|
-| 0 | 2025-06-16, 2025-08-04, 2025-10-13, 2025-12-29, 2026-02-02, 2026-07-20 | 187 | 990 | 1,177 |
-| 1 | 2025-06-23, 2025-08-11, 2025-11-10, 2026-01-05, 2026-02-09, 2026-08-03 | 143 | 661 | 804 |
-| 2 | 2025-07-07, 2025-08-18, 2025-11-24, 2026-01-12, 2026-03-16, 2026-08-10 | 193 | 851 | 1,044 |
-| 3 | 2025-07-21, 2025-08-25, 2025-12-08, 2026-01-19 | 50 | 302 | 352 |
-| 4 | 2025-07-28, 2025-12-22, 2026-01-26, 2026-07-13 | 62 | 493 | 555 |
+| 0 | 2025-06-16, 2025-08-04, 2025-10-13, 2025-12-29, 2026-02-02, 2026-07-20 | 674 | 2,184 | 2,858 |
+| 1 | 2025-06-23, 2025-08-11, 2025-11-10, 2026-01-05, 2026-02-09, 2026-08-03 | 375 | 1,403 | 1,778 |
+| 2 | 2025-07-07, 2025-08-18, 2025-11-24, 2026-01-12, 2026-03-16, 2026-08-10 | 690 | 1,882 | 2,572 |
+| 3 | 2025-07-21, 2025-08-25, 2025-12-08, 2026-01-19 | 203 | 593 | 796 |
+| 4 | 2025-07-28, 2025-12-22, 2026-01-26, 2026-07-13 | 289 | 1,048 | 1,337 |
 
 ## Deviations from the runbook's expected values
 
-1. **Unsure share higher at ACRAS1-8 (52.5 %) than at ACRAS2-8 (43.8 %)**, the reverse of the
-   expectation. Both stations have an aircraft inside its class's outer radius about half the
-   time. At ACRAS2-8 jets pass within 3 km and become jet/heli; at ACRAS1-8 they stay 3 to 10 km
-   away and become unsure. This is station geometry, not a labelling fault.
-2. **Uneven cross-validation groups**: 352 to 1,177 propeller windows per group. Group 3 is the
+1. **Unsure share higher at ACRAS1-8 (40.8 %) than at ACRAS2-8 (30.4 %)**, the reverse of the
+   expectation (52.5 % and 43.8 % under the 3 km core). Both stations have an aircraft inside its
+   class's outer radius about half the time. At ACRAS1-8 jets more often stay 5 to 10 km away and
+   become unsure. This is station geometry, not a labelling fault.
+2. **Uneven cross-validation groups**: 796 to 2,858 propeller windows per group. Group 3 is the
    thinnest because ACRAS2-8 lost fault days in 2025-08-25 and ACRAS1-8 was largely silent in
-   late July 2025; ACRAS1-8 contributes 50 to 193 per group, so per-station fold metrics will have
+   late July 2025; ACRAS1-8 contributes 203 to 690 per group, so per-station fold metrics will have
    wide intervals. Each threshold (validation) group still holds 6 to 10 usable val station-days.
-3. **Window files 466 MB instead of about 1 to 2 GB.**
+3. **Window files 1.1 GB** (466 MB under the 3 km core), inside the expected 1 to 2 GB.
 4. **ACRAS2-8 2026-07-13 sound came back empty**, the day after the listed outage 2026-07-08 to
    2026-07-12, which suggests the outage ran through 2026-07-13 (`outage_days` in
    `src/acras/config.py`).
