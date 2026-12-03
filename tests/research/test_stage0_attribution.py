@@ -5,12 +5,11 @@ import dataclasses
 import numpy as np
 import pandas as pd
 import pytest
-from helpers import NOON
+from stage0_data import DAY0, ST, T8, row, seg
 
 from acras.config import CFG
 from acras.evaluate import (
     Event,
-    ScoredSegment,
     events_from_scores,
     match_events,
     threshold_for_far,
@@ -31,27 +30,7 @@ from acras.research.attribution import (
     shift_null,
 )
 
-ST = "ACRAS1-8"
-DAY0 = NOON - 12 * HOUR_S
-T8 = DAY0 + 8 * HOUR_S  # segments start at 08:00 UTC
 CFG4 = dataclasses.replace(CFG, max_fa_per_hour=1.0)
-
-
-def row(pid: str, cls: str, cpa: int, half: int = 300, slant: float = 1.0) -> dict:
-    """A truth row with the research extras: arrival cpa +- half, core (and class core) cpa +- 30,
-    within 5 km cpa +- 60; a PROP at 1 km is core."""
-    core = cls == "PROP" and slant <= 5
-    return {"pass_id": f"{ST}|{pid}|{cpa}", "station": ST, "cls": cls, "engine": "unknown",
-            "arr_start": cpa - half, "arr_end": cpa + half,
-            "core_start": cpa - 30 if core else -1, "core_end": cpa + 30 if core else -1,
-            "min_slant_km": slant, "elev_at_min_deg": 45.0, "band": "0-3", "core": core,
-            "icao24": pid, "type_code": "C172", "cpa_sound_ts": cpa, "cls_core_start": cpa - 30,
-            "cls_core_end": cpa + 30, "in5_start": cpa - 60, "in5_end": cpa + 60}
-
-
-def seg(scores: np.ndarray, start: int = T8) -> ScoredSegment:
-    s = np.asarray(scores, dtype=np.float32)
-    return ScoredSegment(ST, start + np.arange(s.size, dtype=np.int64), s, np.zeros(s.size, bool))
 
 
 def test_match_tagged_is_match_events_with_event_and_kind():

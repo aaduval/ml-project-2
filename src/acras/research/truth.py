@@ -113,6 +113,21 @@ def enrich_truth(truth: pd.DataFrame, segs: list[ScoredSegment], cfg: Config,
     return out.drop(columns="min_slant_km_x").astype(dict.fromkeys(ints, np.int64))
 
 
+def sky_busy(cfg: Config, segs: list[ScoredSegment], delta: dict[str, float],
+             km: float = 10.0) -> dict[str, np.ndarray]:
+    """Per station, the sorted sound seconds of the segments' days at which any aircraft of the
+    day's 1-s tracks (any class, on the ground too) is within `km`: the complement is the
+    empty sky of `attribution.fa_rate_counts`."""
+    parts: dict[str, list[np.ndarray]] = {}
+    for day, stations in sorted(segment_days(segs).items()):
+        tracks, env = load_day_inputs(cfg, day, sorted(stations), delta)
+        for st, (temp_c, delta_s) in env.items():
+            app = apparent_geometry(tracks, cfg.stations[st], temp_c, delta_s)
+            t = app["ts_sound"].to_numpy(dtype=np.int64)[app["slant_km"].to_numpy() <= km]
+            parts.setdefault(st, []).append(t[(t >= day_start(day)) & (t < day_start(day) + DAY_S)])
+    return {st: np.unique(np.concatenate(p)) for st, p in parts.items()}
+
+
 def overlap_any(starts: np.ndarray, ends: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
     """bool per query [lo_i, hi_i]: some interval [starts_j, ends_j] (inclusive) overlaps it."""
     lo, hi = np.asarray(lo, dtype=np.int64), np.asarray(hi, dtype=np.int64)

@@ -28,6 +28,7 @@ from acras.research.truth import (
     pass_table,
     peak_offsets,
     recall_counts,
+    sky_busy,
     truth_extras,
 )
 
@@ -179,3 +180,14 @@ def test_peak_offsets_are_the_score_peak_minus_the_cpa():
     seg = ScoredSegment(ST, NOON + np.arange(3600), scores, np.zeros(3600, bool))
     off = peak_offsets(truth, [seg])
     assert off[0] == 20 and np.isnan(off[1]) and np.isnan(off[2])  # JET: not core
+
+
+def test_sky_busy_marks_sound_seconds_with_any_aircraft_within_10_km(tmp_cfg):
+    trk = straight_track(ST1, 2.0, 1500.0, 60.0, NOON, 1200, cls="JET", icao24="jet001")
+    write_tracks(tmp_cfg, trk.assign(type_code="A320", callsign="T1"))
+    seg = ScoredSegment(ST, NOON - 3600 + np.arange(7200), np.zeros(7200, np.float32),
+                        np.zeros(7200, bool))
+    b = sky_busy(tmp_cfg, [seg], load_delta(tmp_cfg))[ST]
+    assert np.all(np.diff(b) > 0)
+    assert NOON + 10 in b and NOON - 3000 not in b and NOON + 400 not in b
+    assert 250 < b.size < 350  # +-~160 s inside 10 km at 60 m/s

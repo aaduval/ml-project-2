@@ -82,7 +82,7 @@ def fa_events(tagged: pd.DataFrame, events: list[Event], cfg: Config) -> list[Ev
             if i in fa and i not in hit and bool(is_daytime(e.start_ts, cfg))]
 
 
-def _events(segs: list[ScoredSegment], th: float, cfg: Config) -> list[Event]:
+def events_at(segs: list[ScoredSegment], th: float, cfg: Config) -> list[Event]:
     return [e for s in segs for e in events_from_scores(s, th, cfg)]
 
 
@@ -107,7 +107,7 @@ def choose_thresholds(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Confi
     chosen = dict.fromkeys(removers, float(cands[0]))
     live = set(removers)
     for th in cands:
-        rows = match_tagged(_events(segs, th, cfg), truth, segs, cfg)
+        rows = match_tagged(events_at(segs, th, cfg), truth, segs, cfg)
         fa = (rows["outcome"].isin(FA_OUTCOMES) & is_daytime(rows["start_ts"], cfg)).to_numpy()
         for name in sorted(live):
             if (fa & ~removers[name](rows)).sum() / hours > cfg.max_fa_per_hour:
@@ -179,7 +179,7 @@ def oracle_ceilings(segs: list[ScoredSegment], truth: pd.DataFrame, cfg: Config,
 
     def counts(t: float) -> dict[str, int]:
         if t not in cache:
-            cache[t] = recall_counts(pass_table(_events(segs, t, cfg), truth, segs, cfg, audible,
+            cache[t] = recall_counts(pass_table(events_at(segs, t, cfg), truth, segs, cfg, audible,
                                                 sc))
         return cache[t]
 
