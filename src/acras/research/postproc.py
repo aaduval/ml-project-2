@@ -24,31 +24,25 @@ def _rolling(how: str, k: int, center: bool = False) -> Transform:
 
 
 def _hysteresis(d: float) -> Transform:
-    """Δlogit hysteresis as a score: at any threshold th, the seconds with output >= th are the
-    runs of logit(score) >= logit(th) - d that hold a second >= th. The output is
-    h(t) = max_u min(x_u, d + min x over t..u) in logit space, computed by one pass each way
-    (h_R(t) = max(x_t, min(x_t + d, h_R(t + 1))), and mirrored); a second that is its own peak
-    keeps its score exactly."""
+    """Causal Δlogit hysteresis as a score, h(t) = max(x_t, min(x_t + d, h(t - 1))) in logit
+    space: at any threshold th an event switches on at a second >= th and stays on while the
+    logit stays >= logit(th) - d; it never starts before that second. A second that is its own
+    peak keeps its score exactly."""
     def f(p: np.ndarray) -> np.ndarray:
         x = np.nan_to_num(logit(p), nan=-np.inf)
         h = x.copy()
-        for order in (range(1, len(x)), range(len(x) - 2, -1, -1)):
-            run = x.copy()
-            step = 1 if order.step == 1 else -1
-            for t in order:  # ponytail: a Python loop, ~1 s per million seconds; numba if slow
-                run[t] = max(x[t], min(x[t] + d, run[t - step]))
-            h = np.maximum(h, run)
+        for t in range(1, len(x)):  # ponytail: a Python loop, ~1 s per million seconds
+            h[t] = max(x[t], min(x[t] + d, h[t - 1]))
         return np.where(h == x, p, expit(h))
     return f
 
 
 def _min_duration(k: int) -> Transform:
-    """At any threshold th, output >= th exactly on runs of >= k consecutive seconds >= th:
-    the max over the k-second windows holding t of each window's min (0 where none is whole)."""
+    """Causal minimum duration: the min of the last k seconds (0 until k whole seconds), so at any
+    threshold a second counts once the score has held >= th for k seconds."""
     def f(p: np.ndarray) -> np.ndarray:
-        m = pd.Series(np.nan_to_num(p, nan=-np.inf)).rolling(k, min_periods=k).min()
-        out = m[::-1].rolling(k, min_periods=1).max()[::-1].to_numpy()
-        return np.where(np.isfinite(out), out, 0.0)
+        m = pd.Series(np.nan_to_num(p, nan=-np.inf)).rolling(k, min_periods=k).min().to_numpy()
+        return np.where(np.isfinite(m), m, 0.0)
     return f
 
 
@@ -58,9 +52,9 @@ TRANSFORMS: dict[str, Transform] = {
     "median5": _rolling("median", 5),
     **{f"hyst{d}": _hysteresis(float(d)) for d in (1, 2)},
     **{f"min{k}": _min_duration(k) for k in (5, 8)},
-    # latency ablation only: a centred window reads the future
     **{f"cmean{k}": _rolling("mean", k, center=True) for k in (5, 11)},
 }
+LATENCY_ONLY = ("cmean5", "cmean11")  # centred windows read the future: an ablation, never picked
 
 
 def _apply(seg: ScoredSegment, f: Transform) -> ScoredSegment:

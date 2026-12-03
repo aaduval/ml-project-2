@@ -6,7 +6,12 @@ from scipy.special import expit, logit
 from stage0_data import T8, seg
 
 from acras.evaluate import ScoredSegment
-from acras.research.postproc import TRANSFORMS, average_scores, transform_scores
+from acras.research.postproc import (
+    LATENCY_ONLY,
+    TRANSFORMS,
+    average_scores,
+    transform_scores,
+)
 
 
 def _one(name: str, scores, ts=None) -> np.ndarray:
@@ -37,24 +42,21 @@ def test_trailing_and_centred_means_and_median():
         [0.9, 0.9, 0.9, 0.0])
 
 
-def _runs_containing(mask: np.ndarray, seed: np.ndarray) -> np.ndarray:
-    """Seconds of runs of `mask` that contain a `seed` second."""
+def _from_first_seed(mask: np.ndarray, seed: np.ndarray) -> np.ndarray:
+    """Seconds of runs of `mask` at or after the run's first `seed` second (causal: a run is
+    switched on by a seed and never backdated before it)."""
     out = np.zeros(mask.size, bool)
-    i = 0
-    while i < mask.size:
-        if not mask[i]:
-            i += 1
-            continue
-        j = i
-        while j < mask.size and mask[j]:
-            j += 1
-        out[i:j] = seed[i:j].any()
-        i = j
+    on = False
+    for i in range(mask.size):
+        on = bool(mask[i]) and (on or bool(seed[i]))
+        out[i] = on
     return out
 
 
 @pytest.mark.parametrize("d", [1, 2])
-def test_hysteresis_is_exact_at_every_threshold(d):
+def test_hysteresis_is_causal_and_exact_at_every_threshold(d):
+    """h(t) = max(x_t, min(x_t + d, h(t - 1))): once on at logit(th), stays on while the logit
+    stays >= logit(th) - d; never on before the first second >= th."""
     rng = np.random.default_rng(d)
     s = expit(np.cumsum(rng.normal(0, 0.8, 400)) / 3).astype(np.float32)
     s[[50, 51, 200]] = np.nan
@@ -63,23 +65,33 @@ def test_hysteresis_is_exact_at_every_threshold(d):
     assert np.isnan(got[[50, 51, 200]]).all()
     for th in np.quantile(s[np.isfinite(s)], [0.3, 0.6, 0.9]):
         low = np.nan_to_num(x, nan=-np.inf) >= logit(np.float64(th)) - d
-        expected = _runs_containing(low, np.nan_to_num(s, nan=-1) >= th)
+        expected = _from_first_seed(low, np.nan_to_num(s, nan=-1) >= th)
         assert np.array_equal(np.nan_to_num(got, nan=-1) >= th, expected)
 
 
 @pytest.mark.parametrize("k", [5, 8])
-def test_minimum_duration_is_exact_at_every_threshold(k):
+def test_minimum_duration_fires_once_the_score_has_held_k_seconds(k):
     rng = np.random.default_rng(k)
     s = rng.random(500).astype(np.float32)
     s[100] = np.nan
     got = _one(f"min{k}", s)
     for th in (0.3, 0.5, 0.7):
         above = np.nan_to_num(s, nan=-1) >= th
-        expected = np.zeros(s.size, bool)
-        for i in range(s.size - k + 1):
-            if above[i:i + k].all():
-                expected[i:i + k] = True
+        expected = np.array([i >= k - 1 and above[i - k + 1:i + 1].all() for i in range(s.size)])
         assert np.array_equal(np.nan_to_num(got, nan=-1) >= th, expected)
+
+
+@pytest.mark.parametrize("name", sorted(set(TRANSFORMS) - set(LATENCY_ONLY)))
+def test_selectable_transforms_never_read_the_future(name):
+    rng = np.random.default_rng(7)
+    s = expit(rng.normal(0, 2, 300)).astype(np.float32)
+    future = s.copy()
+    future[150:] = expit(rng.normal(0, 2, 150))
+    assert np.array_equal(_one(name, s)[:150], _one(name, future)[:150], equal_nan=True)
+
+
+def test_latency_only_transforms_are_the_centred_ones():
+    assert set(LATENCY_ONLY) == {"cmean5", "cmean11"}
 
 
 def test_average_scores():
