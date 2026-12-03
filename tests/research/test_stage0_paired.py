@@ -16,6 +16,8 @@ from acras.research.paired import (
     holm,
     paired_stats,
     pass_weights,
+    percentile_ci,
+    week_draws,
 )
 
 CFG1 = dataclasses.replace(CFG, max_fa_per_hour=1.0)
@@ -122,3 +124,17 @@ def test_holm():
     assert holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
     assert holm([0.5, 0.9]) == pytest.approx([1.0, 1.0])
     assert holm([]) == []
+
+
+def test_on_val_one_week_draw_sets_both_the_threshold_and_the_passes():
+    rng = np.random.default_rng(0)
+    wv, we = week_draws(4, 4, True, 50, rng)
+    assert wv.shape == (50, 4) and (wv.sum(axis=1) == 4).all() and np.array_equal(we, wv)
+    wv, we = week_draws(4, 3, False, 50, rng)  # a test readout: its weeks drawn on their own
+    assert we.shape == (50, 3) and (we.sum(axis=1) == 3).all()
+    assert not np.array_equal(we, wv[:, :3])
+
+
+def test_percentile_ci_is_95_percent():
+    assert percentile_ci(np.arange(1001) / 1000) == pytest.approx((0.025, 0.975))
+    assert np.isnan(percentile_ci(np.zeros(0))).all()

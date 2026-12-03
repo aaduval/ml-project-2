@@ -29,7 +29,6 @@ EXTRA_COLS = ["icao24", "type_code", "cpa_sound_ts", "cls_core_start", "cls_core
               "in5_start", "in5_end"]
 CAUSAL_TOL_S = 15  # plan section 5: [CPA_sound - 15 s, CPA_sound + window_s + 15 s]
 NEAR_KM = 5.0  # "within 5 km": the C ceiling's passes and the concurrent JET/HELI stratum
-FLIGHT_GAP_S = 60  # a flight: one icao24 whose CPAs (both stations) fall within a minute
 _TRUTH_CLASSES = (AircraftClass.PROP, AircraftClass.JET, AircraftClass.HELI)
 _KEY = ["station", "pass_id"]
 
@@ -256,15 +255,15 @@ def with_recalls(counts: pd.DataFrame) -> pd.DataFrame:
     return counts.assign(**new)
 
 
-def flight_ids(truth: pd.DataFrame) -> np.ndarray:
-    """int per row: rows of one icao24 whose cpa_sound_ts follow each other within FLIGHT_GAP_S
-    (both stations' passes of one passage) share an id."""
+def flight_ids(truth: pd.DataFrame, gap_s: int) -> np.ndarray:
+    """int per row: rows of one icao24 whose cpa_sound_ts follow each other within gap_s
+    (cfg.pass_gap_s: both stations' passes of one passage, 3.7 km apart) share an id."""
     order = np.lexsort((truth["cpa_sound_ts"].to_numpy(np.int64),
                         truth["icao24"].to_numpy(dtype=str)))
     icao = truth["icao24"].to_numpy(dtype=str)[order]
     cpa = truth["cpa_sound_ts"].to_numpy(np.int64)[order]
     new = np.ones(len(order), dtype=bool)
-    new[1:] = (icao[1:] != icao[:-1]) | (np.diff(cpa) > FLIGHT_GAP_S)
+    new[1:] = (icao[1:] != icao[:-1]) | (np.diff(cpa) > gap_s)
     out = np.empty(len(order), dtype=np.int64)
     out[order] = np.cumsum(new) - 1
     return out

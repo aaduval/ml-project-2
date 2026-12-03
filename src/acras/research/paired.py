@@ -108,6 +108,24 @@ def pass_weights(week: np.ndarray, flight: np.ndarray, week_counts: np.ndarray,
     return out
 
 
+def week_draws(n_val: int, n_eval: int, on_val: bool, n_boot: int,
+               rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """(val week counts, readout week counts), [n_boot, weeks] each: weeks drawn with
+    replacement. On val days one draw sets both the threshold and the passes; a test readout
+    draws its own weeks."""
+    wv = rng.multinomial(n_val, np.full(n_val, 1 / n_val), size=n_boot)
+    return wv, wv if on_val else rng.multinomial(n_eval, np.full(n_eval, 1 / n_eval),
+                                                 size=n_boot)
+
+
+def percentile_ci(delta: np.ndarray, level: float = 0.95) -> tuple[float, float]:
+    """Percentile interval of the replicates (NaN, NaN without any)."""
+    if not delta.size:
+        return (np.nan, np.nan)
+    a = (1 - level) / 2
+    return (float(np.quantile(delta, a)), float(np.quantile(delta, 1 - a)))
+
+
 def holm(p: list[float]) -> list[float]:
     """Holm step-down adjusted p-values, in input order."""
     order = np.argsort(p)
@@ -172,16 +190,13 @@ def paired_stats(a: list[FoldSplit], b: list[FoldSplit], cfg: Config,
                              **{n_hit: int(h[m][obs[arm]].sum()) for m, n_hit, _ in RECALLS},
                              **fa_readout(f, th, cfg)})
         folds.append({"sw": sw, "hits": hits, "obs": obs, "pweek": pweek, "aud": aud,
-                      "flight": flight_ids(tk), "n_weeks": len(weeks),
+                      "flight": flight_ids(tk, cfg.pass_gap_s), "n_weeks": len(weeks),
                       "val_weeks": len(sw["a"]["weeks"]), "on_val": fa_.on_val})
     num = {arm: {m: np.zeros(n_boot) for m in _METRICS} for arm in "ab"}
     den = {m: np.zeros(n_boot) for m in _METRICS}
     truncated = np.zeros(n_boot, dtype=bool)
     for fd in folds:
-        wv = rng.multinomial(fd["val_weeks"], np.full(fd["val_weeks"], 1 / fd["val_weeks"]),
-                             size=n_boot)
-        we = wv if fd["on_val"] else rng.multinomial(
-            fd["n_weeks"], np.full(fd["n_weeks"], 1 / fd["n_weeks"]), size=n_boot)
+        wv, we = week_draws(fd["val_weeks"], fd["n_weeks"], fd["on_val"], n_boot, rng)
         pw = np.array([pass_weights(fd["pweek"], fd["flight"], we[r], rng) for r in range(n_boot)])
         for arm, s in fd["sw"].items():
             idx, tr = choose_index(s["fa"], s["hours"], wv, cap, s["complete"])
@@ -220,8 +235,7 @@ def _summary(folds: list[dict], num: dict, den: dict, truncated: np.ndarray,
                for x, v in zip(("lo", "hi"), wilson_interval(int(hit[arm].sum()), n),
                                strict=True)},
             "delta": rec["b"] - rec["a"],
-            "ci_lo": float(np.quantile(delta, 0.025)) if delta.size else np.nan,
-            "ci_hi": float(np.quantile(delta, 0.975)) if delta.size else np.nan,
+            **dict(zip(("ci_lo", "ci_hi"), percentile_ci(delta), strict=True)),
             "p_boot": p_boot, "mcnemar_b": nb, "mcnemar_c": nc,
             "p_mcnemar": binomtest(nc, nb + nc, 0.5).pvalue if nb + nc else 1.0,
             **per_fold, "n_boot": n_boot, "n_truncated": int(truncated.sum())})

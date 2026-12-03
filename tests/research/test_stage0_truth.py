@@ -5,7 +5,7 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 import pytest
-from helpers import DAY, NOON, ST1, straight_track, write_tracks
+from helpers import DAY, NOON, ST1, straight_track, ts, write_tracks
 
 from acras.config import CFG
 from acras.evaluate import (
@@ -33,6 +33,7 @@ from acras.research.truth import (
     segment_days,
     sky_busy,
     truth_extras,
+    week_of,
 )
 
 ST = ST1.name
@@ -173,12 +174,43 @@ def test_pass_table_and_recall_counts():
     assert (c["n_audible"], c["n_audible_hit"], c["n_audible_causal_hit"]) == (1, 1, 1)
 
 
-def test_flight_is_one_aircraft_over_one_cpa_minute_at_both_stations():
+def test_flight_is_one_aircraft_whose_cpas_chain_within_pass_gap_s():
     t = pd.DataFrame({"icao24": ["a", "a", "a", "b"],
-                      "cpa_sound_ts": [NOON, NOON + 40, NOON + 400, NOON + 20],
+                      "cpa_sound_ts": [NOON, NOON + 100, NOON + 400, NOON + 20],
                       "station": [ST, "ACRAS2-8", ST, ST]})
-    f = flight_ids(t)
+    f = flight_ids(t, CFG.pass_gap_s)  # 120 s: both stations' passes of one passage
     assert f[0] == f[1] and len({f[0], f[2], f[3]}) == 3
+    g = flight_ids(t, 60)
+    assert g[0] != g[1]
+
+
+@pytest.mark.parametrize(("end", "hit"), [(NOON - 10, True), (NOON - 11, False)])
+def test_core_hit_reaches_match_tol_s_before_the_arrival(end, hit):
+    core, _ = event_hits([Event(ST, end - 5, end, 1.0)], _truth(NOON + 300), CFG)
+    assert core.tolist() == [hit]
+
+
+def test_week_of_is_the_monday_of_the_utc_day():
+    days = ["2026-07-13T00:00:00", "2026-07-19T23:59:59", "2026-07-20T00:00:00",
+            "1970-01-01T12:00:00"]
+    assert week_of(np.array([ts(d) for d in days])).tolist() == [
+        "2026-07-13", "2026-07-13", "2026-07-20", "1969-12-29"]
+
+
+def test_a_pass_over_midnight_keeps_the_later_days_copy(tmp_cfg):
+    """As run.truth_views: tracks load from 600 s before each day, so the later day's copy of a
+    pass with its CPA at 23:48 starts at 23:50 and its min slant is larger."""
+    midnight = ts((DAY + timedelta(days=1)).isoformat())
+    trk, passes, _ = _passes_and_tracks(
+        straight_track(ST1, 1.0, 1500.0, 60.0, midnight - 720, 1200))
+    write_tracks(tmp_cfg, trk)
+    delta = load_delta(tmp_cfg)
+    both = pd.concat([truth_for_day(tmp_cfg, d, [ST], passes, delta)
+                      for d in (DAY, DAY + timedelta(days=1))], ignore_index=True)
+    assert len(both) == 2 and both["min_slant_km"].iloc[1] > both["min_slant_km"].iloc[0] + 1
+    truth = both.drop_duplicates(["station", "pass_id"], keep="last", ignore_index=True)
+    out = enrich_truth(truth, {DAY: {ST}, DAY + timedelta(days=1): {ST}}, tmp_cfg, passes, delta)
+    assert out["cpa_sound_ts"].iloc[0] >= midnight - 600
 
 
 def test_peak_offsets_are_the_score_peak_minus_the_cpa():
