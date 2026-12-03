@@ -1,0 +1,124 @@
+"""paired_stats: two-level week/flight bootstrap with the threshold re-chosen per replicate."""
+
+import dataclasses
+
+import numpy as np
+import pandas as pd
+import pytest
+from stage0_data import T8, row, seg
+
+from acras.config import CFG
+from acras.evaluate import threshold_for_far
+from acras.labels import DAY_S, HOUR_S
+from acras.research.paired import (
+    FoldSplit,
+    choose_index,
+    holm,
+    paired_stats,
+    pass_weights,
+)
+
+CFG1 = dataclasses.replace(CFG, max_fa_per_hour=1.0)
+JETS = (4, 12, 12, 12)  # jets at 0.5 per val day (one day per week): 40 over 32 h > 1 FA/h
+
+
+def _days(prop_level: float, jets=JETS, start: int = T8, seed: int = 0):
+    """One 4 h day per week: 6 core PROP passes (flights `p{i}` seen at both stations: the
+    second station's copy 30 s later) at `prop_level`, `jets[d]` jets at 0.5, noise < 0.1."""
+    rng = np.random.default_rng(seed)
+    rows, segs = [], []
+    for d, n_jets in enumerate(jets):
+        t0 = start + 7 * DAY_S * d
+        scores = {st: rng.uniform(0, 0.1, 4 * HOUR_S) for st in ("ACRAS1-8", "ACRAS2-8")}
+        for i in range(6):
+            cpa = t0 + 600 + 2000 * i
+            for k, st in enumerate(scores):
+                rows.append(row(f"p{d}{i}", "PROP", cpa + 30 * k, station=st))
+                scores[st][cpa + 30 * k - t0: cpa + 30 * k - t0 + 10] = prop_level
+        jets_at = [t0 + 1100 + 2000 * i + 600 * j for i in range(6) for j in range(2)]
+        for j, cpa in enumerate(jets_at[:n_jets]):  # in the gaps between PROP arrivals
+            rows.append(row(f"j{d}{j}", "JET", cpa, 200, slant=4.0))
+            scores["ACRAS1-8"][cpa - t0: cpa - t0 + 10] = 0.5
+        segs += [seg(s, t0, st) for st, s in scores.items()]
+    return pd.DataFrame(rows), segs
+
+
+def _fold(prop_level: float, **kw) -> FoldSplit:
+    truth, segs = _days(prop_level, **kw)
+    return FoldSplit(segs, truth, segs, truth)
+
+
+def test_choose_index_is_threshold_for_fars_scan():
+    fa = np.array([[0, 0], [1, 0], [2, 2], [5, 5]])
+    w = np.array([[1, 1], [2, 0], [0, 2]])
+    idx, truncated = choose_index(fa, np.array([1.0, 1.0]), w, cap=1.0, complete=False)
+    assert idx.tolist() == [1, 1, 1] and truncated.tolist() == [False] * 3
+    never = np.array([[0, 0], [0, 0]])
+    idx, truncated = choose_index(never, np.array([1.0, 1.0]), np.array([[1, 1]]), 1.0, False)
+    assert idx.tolist() == [1] and truncated.tolist() == [True]
+    _, truncated = choose_index(never, np.array([1.0, 1.0]), np.array([[1, 1]]), 1.0, True)
+    assert truncated.tolist() == [False]
+    first = np.array([[9, 9], [9, 9]])
+    assert choose_index(first, np.array([1.0, 1.0]), np.array([[1, 1]]), 1.0, False)[0][0] == 0
+
+
+def test_pass_weights_resample_weeks_then_flights():
+    week = np.array([0, 0, 0, 1, 1])
+    flight = np.array([0, 0, 1, 2, 3])  # passes 0 and 1: one flight at both stations
+    rng = np.random.default_rng(0)
+    for _ in range(50):
+        counts = rng.multinomial(2, [0.5, 0.5])
+        w = pass_weights(week, flight, counts, rng)
+        assert w[0] == w[1]
+        assert w[[0, 2]].sum() == 2 * counts[0] and w[[3, 4]].sum() == 2 * counts[1]
+
+
+def test_identical_arms_have_zero_change():
+    a = [_fold(0.3)]
+    summary, per_fold = paired_stats(a, a, CFG1, n_boot=50, seed=0)
+    s = summary.set_index("metric")
+    assert list(s.index) == ["recall_core", "recall_causal", "recall_audible_core",
+                             "recall_audible_causal"]
+    assert (s["delta"] == 0).all() and (s["ci_lo"] == 0).all() and (s["ci_hi"] == 0).all()
+    assert (s["p_boot"] == 1).all() and (s["p_mcnemar"] == 1).all()
+    assert set(per_fold["arm"]) == {"a", "b"}
+
+
+def test_threshold_rechoice_carries_the_threshold_noise():
+    a, b = [_fold(0.3)], [_fold(0.95)]
+    summary, per_fold = paired_stats(a, b, CFG1, n_boot=400, seed=1)
+    th = per_fold.set_index(["fold", "arm"])["threshold"]
+    assert th[("0", "a")] == threshold_for_far(a[0].val_segs, a[0].val_truth, 1.0, CFG1)
+    s = summary.set_index("metric").loc["recall_core"]
+    # full data: A's threshold sits above the jets (0.5), so A misses every PROP at 0.3; B at
+    # 0.95 hits them all. A replicate drawing the 4-jet week twice or more lets A's threshold
+    # under 0.3 (P = 0.26), and A then hits them all too.
+    assert (s["recall_a"], s["recall_b"], s["delta"]) == (0.0, 1.0, 1.0)
+    assert s["ci_lo"] == 0.0 and s["ci_hi"] == 1.0
+    assert 0.3 < s["p_boot"] < 0.8
+    assert (s["mcnemar_b"], s["mcnemar_c"]) == (0, 48) and s["p_mcnemar"] < 1e-10
+    assert s["n_passes"] == 48 and s["n_truncated"] == 0
+
+
+def test_seeded_and_readout_on_other_days():
+    a, b = [_fold(0.3)], [_fold(0.95)]
+    one = paired_stats(a, b, CFG1, n_boot=40, seed=3)[0]
+    pd.testing.assert_frame_equal(one, paired_stats(a, b, CFG1, n_boot=40, seed=3)[0])
+    test_truth, test_segs = _days(0.95, jets=(0, 0), start=T8 + 4 * 7 * DAY_S, seed=9)
+    fold_a = dataclasses.replace(a[0], segs=test_segs, truth=test_truth)
+    fold_b = dataclasses.replace(b[0], segs=test_segs, truth=test_truth)
+    s = paired_stats([fold_a], [fold_b], CFG1, n_boot=40, seed=0)[0].set_index("metric")
+    assert s.loc["recall_core", "n_passes"] == 24 and s.loc["recall_core", "delta"] == 0
+
+
+def test_mismatched_truth_raises():
+    a, b = _fold(0.3), _fold(0.95)
+    other = dataclasses.replace(b, truth=b.truth.iloc[1:])
+    with pytest.raises(ValueError, match="same truth"):
+        paired_stats([a], [other], CFG1, n_boot=5)
+
+
+def test_holm():
+    assert holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
+    assert holm([0.5, 0.9]) == pytest.approx([1.0, 1.0])
+    assert holm([]) == []
