@@ -1,7 +1,10 @@
 import json
+import logging
+import math
 import shutil
 from dataclasses import dataclass, replace
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -48,14 +51,26 @@ class Runs:
     typed: pd.DataFrame  # FourClass
 
 
+CLEAN = "c" * 40
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _pinned_code():
+    """src/ is dirty while a change is made: pin the code version the runner captures."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(run, "code_version", lambda allow_dirty=False, repo=None: CLEAN)
+        yield
+
+
 @pytest.fixture(scope="module")
 def runs(_tiny_study_root, tmp_path_factory) -> Runs:
     root = tmp_path_factory.mktemp("research_run")
     shutil.copytree(_tiny_study_root, root, dirs_exist_ok=True)
     cfg = tiny_cfg(root)
+    # seal=False: the test rows are compared with run_cv's, as X0 does
     return Runs(cfg, run_cv("baseline", cfg, folds=[0]),
-                run_experiment("hgb", EXPERIMENTS["x0_hgb"], cfg, folds=[0]),
-                run_experiment("typed", lambda c: FourClass(), cfg, folds=[0]))
+                run_experiment("hgb", EXPERIMENTS["x0_hgb"], cfg, folds=[0], seal=False),
+                run_experiment("typed", lambda c: FourClass(), cfg, folds=[0], seal=False))
 
 
 def rows(df: pd.DataFrame, head: str) -> pd.DataFrame:
@@ -97,7 +112,7 @@ def test_table_refuses_to_merge_rows_of_other_provenance(runs, tmp_path):
         with pytest.raises(ValueError, match="refusing to merge"):
             run._table(path, [{**row, **change, "fold": "1"}])
     old_format = tmp_path / "old.csv"  # a table written before rows carried provenance
-    pd.read_csv(written).drop(columns=PROV).to_csv(old_format, index=False)
+    pd.read_csv(written).drop(columns=[*PROV, "partial"]).to_csv(old_format, index=False)
     with pytest.raises(ValueError, match="refusing to merge"):
         run._table(old_format, [{**row, "fold": "1"}])
     assert len(run._table(path, [{**row, "fold": "1"}])) == 5  # same provenance: merged
@@ -195,28 +210,122 @@ def geo_cfg(_tiny_study_root, tmp_path_factory) -> Config:
 @pytest.mark.parametrize("exp", ["x6_hgb4", "x9_cnn3"])
 def test_typed_experiments_run_end_to_end(geo_cfg, exp):
     cfg = replace(geo_cfg, cnn_max_epochs=1)
-    table = run_experiment(exp, EXPERIMENTS[exp], cfg, folds=[0])
+    table = run_experiment(exp, EXPERIMENTS[exp], cfg, folds=[0], seal=False)
     prop = rows(table, "PROP")
     assert prop.loc[FOLD, "n_core_passes"] > 0
     assert np.isfinite(prop.loc[[FOLD, "pooled"], "recall_core"]).all()
     for head in ("JET", "HELI"):  # tiny_study flies props only: nothing to learn, no metrics
-        assert rows(table, head).drop(columns=PROV).isna().all(axis=None), head
+        assert rows(table, head).drop(columns=[*PROV, "partial"]).isna().all(axis=None), head
     assert list(presence_dir(cfg).glob("*/*/*.npz"))  # the presence cache, outside data/
     settings = json.loads(table["settings"].iloc[0])
     if exp == "x9_cnn3":
         assert settings["head_weights"] == [1.0, 0.5, 0.5]
     else:  # with no JET or HELI window the 4-class HGB is M1: the same PROP rows
-        hgb = run_experiment("x0_hgb", EXPERIMENTS["x0_hgb"], cfg, folds=[0])
-        pd.testing.assert_frame_equal(prop.drop(columns=PROV),
-                                      rows(hgb, "PROP").drop(columns=PROV))
+        hgb = run_experiment("x0_hgb", EXPERIMENTS["x0_hgb"], cfg, folds=[0], seal=False)
+        pd.testing.assert_frame_equal(prop.drop(columns=[*PROV, "partial"]),
+                                      rows(hgb, "PROP").drop(columns=[*PROV, "partial"]))
+
+
+def test_a_sealed_run_writes_and_logs_val_numbers_only(tiny_study, caplog):
+    with caplog.at_level(logging.INFO):
+        table = run_experiment("sealed", lambda c: FourClass(), tiny_study, folds=[0])
+    out = tiny_study.results_dir() / "research"
+    sealed = pd.read_csv(out / "sealed" / "sealed.csv", dtype={"fold": str})
+    default = pd.read_csv(out / "sealed.csv", dtype={"fold": str})
+    assert (default["recall_core"].to_numpy() != sealed["recall_core"].to_numpy()).any()
+    assert len(table) == len(default)  # what comes back is the val table
+    logged = [m for m in caplog.messages if "recall_core" in m]
+    assert logged and all(m.startswith("val ") for m in logged)
+    assert not any("test" in m for m in logged)
+
+
+def test_unseal_reveals_the_test_numbers(tiny_study, caplog):
+    with caplog.at_level(logging.INFO):
+        table = run_experiment("open", lambda c: FourClass(), tiny_study, folds=[0],
+                               unseal=True)
+    sealed = pd.read_csv(tiny_study.results_dir() / "research" / "sealed" / "open.csv",
+                         dtype={"fold": str})
+    assert table["recall_core"].tolist() == pytest.approx(sealed["recall_core"].tolist(),
+                                                           nan_ok=True)
+    assert any(m.startswith("test ") and "recall_core" in m for m in caplog.messages)
+
+
+def test_x0_reports_test_numbers_for_g0b(tiny_study, caplog):
+    with caplog.at_level(logging.INFO):
+        table = run_experiment("x0_like", EXPERIMENTS["x0_hgb"], tiny_study, folds=[0],
+                               seal=False)
+    assert not (tiny_study.results_dir() / "research" / "sealed").exists()
+    assert any(m.startswith("test ") and "recall_core" in m for m in caplog.messages)
+    assert rows(table, "PROP").loc[FOLD, "n_core_passes"] > 0
+
+
+def test_reading_a_sealed_table_needs_unseal(tiny_study):
+    run_experiment("lock", lambda c: FourClass(), tiny_study, folds=[0])
+    with pytest.raises(PermissionError, match="--unseal"):
+        run.read_sealed(tiny_study, "lock", unseal=False)
+    assert len(run.read_sealed(tiny_study, "lock", unseal=True)) > 0
+
+
+def test_the_code_version_is_captured_once_for_every_fold(tiny_study, monkeypatch):
+    seen: list[bool] = []
+
+    def once(allow_dirty=False, repo=None):
+        seen.append(allow_dirty)
+        return CLEAN if len(seen) == 1 else "d" * 40  # a later capture would split the table
+
+    monkeypatch.setattr(run, "code_version", once)
+    table = run_experiment("once", lambda c: FourClass(), tiny_study, folds=[0, 1],
+                           allow_dirty=True)
+    assert seen == [True] and set(table["git_sha"]) == {CLEAN}
+
+
+def test_a_dirty_src_refuses_to_start(tiny_study, monkeypatch):
+    def refuse(allow_dirty=False, repo=None):
+        raise RuntimeError("src/ has uncommitted changes")
+
+    monkeypatch.setattr(run, "code_version", refuse)
+    with pytest.raises(RuntimeError, match="uncommitted"):
+        run_experiment("dirty", lambda c: FourClass(), tiny_study, folds=[0])
+    assert not (tiny_study.results_dir() / "research").exists()
+
+
+def test_a_src_change_between_runs_is_refused_when_they_would_merge(tiny_study, monkeypatch):
+    run_experiment("merge", lambda c: FourClass(), tiny_study, folds=[0])
+    monkeypatch.setattr(run, "code_version", lambda allow_dirty=False, repo=None: "e" * 40)
+    with pytest.raises(ValueError, match="refusing to merge"):
+        run_experiment("merge", lambda c: FourClass(), tiny_study, folds=[1])
+
+
+def test_a_head_missing_in_some_folds_is_marked_partial():
+    def row(fold, th):
+        return {"head": "JET", "fold": fold, "threshold": th, "n_core_passes": 4,
+                "n_core_hit": 2, "n_false_alarm": 1, "n_wrong_type": 0, "scored_hours": 2.0,
+                "recall_core": 0.5, "fa_per_hour": 0.5, "git_sha": "s", "data_fp": "d",
+                "settings": "{}"}
+
+    path = Path("unused")
+    table = run._partial_marks(
+        [row("0", 0.5), row("1", math.nan)], pd.DataFrame({"fold": ["0", "1", "mean", "std",
+                                                                     "pooled"]}))
+    assert table["partial"].tolist() == [False, False, True, True, True]
+    assert path  # no file is touched
+    full = run._partial_marks([row("0", 0.5), row("1", 0.4)], table[["fold"]])
+    assert not full["partial"].any()
 
 
 def test_cli_names_the_run_and_parses_folds(monkeypatch):
     calls: list[tuple] = []
-    monkeypatch.setattr(run, "run_experiment", lambda *a: calls.append(a))  # never real data
+
+    def fake(*a, **kw):
+        calls.append((*a, kw))
+
+    monkeypatch.setattr(run, "run_experiment", fake)  # never real data
     assert run.main(["--exp", "x0_cnn", "--folds", "0,2", "--folds", "4", "--seed", "1"]) == 0
-    name, make, cfg, folds = calls[0]
+    name, make, cfg, folds, kw = calls[0]
     assert name == "x0_cnn_seed1" and folds == [0, 2, 4] and cfg.seed == 1
     assert make is EXPERIMENTS["x0_cnn"]
+    assert kw == {"seal": False, "unseal": False, "allow_dirty": False}  # X0 feeds G0b
+    run.main(["--exp", "x9_cnn3", "--unseal", "--allow-dirty-src"])
+    assert calls[1][-1] == {"seal": True, "unseal": True, "allow_dirty": True}
     with pytest.raises(SystemExit):
         run.main(["--exp", "nope"])

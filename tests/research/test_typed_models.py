@@ -158,6 +158,23 @@ def test_typed_cnn_prop_head_alone_without_sampler_trains_as_the_binary_cnn():
     assert np.allclose(typed.predict_proba(te.x), binary.predict_proba(te.x), atol=1e-4)
 
 
+def test_x9c_control_trains_the_prop_head_alone_with_the_same_sampler():
+    from acras.research.run import EXPERIMENTS
+
+    control = EXPERIMENTS["x9c_cnn3_prop_only"](replace(CFG, cnn_max_epochs=2))
+    main = TypedCnnModel(CFG)
+    assert control.settings == {**main.settings, "head_weights": (1.0, 0.0, 0.0)}
+    y = np.zeros((100, 3), dtype=bool)
+    y[:10, 0], y[10:20, 1], y[20:25, 2] = True, True, True
+    assert np.array_equal(control._draw_weights(y), main._draw_weights(y))
+    (tr, p_tr), (va, _) = typed_set(200, 0), typed_set(200, 1)
+    before = control._net.head[-1].weight.detach().cpu().clone()
+    control.fit_targets(tr, p_tr, va)
+    after = control._net.head[-1].weight.detach().cpu()
+    assert not np.array_equal(before[0].numpy(), after[0].numpy())  # the PROP row learns
+    assert np.array_equal(before[1:].numpy(), after[1:].numpy())  # JET/HELI: zero loss weight
+
+
 def test_typed_cnn_needs_both_prop_classes():
     tr, p = typed_set(20, 0)
     no_prop = replace(tr, y=np.zeros_like(tr.y))
