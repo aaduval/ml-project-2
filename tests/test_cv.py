@@ -36,6 +36,7 @@ from acras.evaluate import (
     match_events,
     threshold_candidates,
 )
+from acras.models.crnn import CrnnSettings
 from acras.models.cv import (
     Filter,
     cv_table,
@@ -47,7 +48,6 @@ from acras.models.cv import (
     train_final,
     val_day_slots,
 )
-from acras.models.crnn import CrnnSettings
 from acras.research.run import EXPERIMENTS
 
 FOLD_ROWS = "fold != 'mean' and fold != 'std' and fold != 'pooled'"

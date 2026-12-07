@@ -308,7 +308,7 @@ def _cmd_train_final(args: argparse.Namespace, cfg: Config) -> int:
 
     make = None
     if args.exp is not None:
-        from acras.research.run import CRNN_EXPERIMENTS  # torch: only for a CRNN variant
+        from acras.research.run import CRNN_EXPERIMENTS  # torch: CRNN variants only
 
         if args.model != "crnn" or args.exp not in CRNN_EXPERIMENTS:
             log.error("--exp goes with --model crnn and names a CRNN experiment: %s",
