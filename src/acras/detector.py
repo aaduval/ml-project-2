@@ -26,6 +26,7 @@ from acras.dataset import fill_noise_density, sliding_windows
 from acras.evaluate import ScoredSegment
 from acras.models import WindowModel
 from acras.models.baseline import BaselineModel, EnergyModel
+from acras.models.platt import apply_platt
 from acras.sound import SoundBlock, parse_sonic_payload
 
 log = logging.getLogger(__name__)
@@ -71,6 +72,7 @@ class ModelBundle:
     threshold: float
     config: dict[str, Any]  # scoring_config of the training Config
     provenance: dict[str, Any]
+    calibration: tuple[float, float] | None = None  # Platt (a, b) for `predict` only (R51)
 
 
 def scoring_config(cfg: Config) -> dict[str, Any]:
@@ -142,8 +144,11 @@ def save_bundle(b: ModelBundle, path: Path) -> None:
     b.model.save(tmp / _MODEL_DIR)
     for (station, season), nm in b.noise_maps.items():
         save_noise_map(nm, maps_dir / f"{station}_{season}.npz")
+    cal = b.calibration
+    shown = None if cal is None else float(apply_platt(np.array([b.threshold]), cal)[0])
     meta = {"kind": b.kind, "threshold": b.threshold, "config": b.config,
-            "provenance": b.provenance}
+            "provenance": b.provenance, "calibration": None if cal is None else list(cal),
+            "threshold_calibrated": shown}  # display only: events always use the raw threshold
     (tmp / _META_FILE).write_text(json.dumps(meta, indent=2))
     if old.exists():  # left by a save that died
         shutil.rmtree(old)
@@ -196,9 +201,11 @@ def load_bundle(path: Path) -> ModelBundle:
     _check_config(meta["config"])
     model = MODEL_TYPES[meta["kind"]].load(path / _MODEL_DIR)
     maps = [load_noise_map(p) for p in sorted((path / _MAPS_DIR).glob("*.npz"))]
+    cal = meta.get("calibration")  # absent from bundles saved before calibration existed
     return ModelBundle(
         model, meta["kind"], {(nm.station, nm.season): nm for nm in maps},
         float(meta["threshold"]), meta["config"], meta["provenance"],
+        None if cal is None else (float(cal[0]), float(cal[1])),
     )
 
 
@@ -236,6 +243,9 @@ def predict(
 ) -> pd.Series:
     """P(propeller) per input second of `station`; NaN where the second cannot be scored.
 
+    The scores go through the bundle's Platt calibration when it has one (0.7 reads as about
+    70 %), else they are the model's raw scores; `score_sound` and every evaluation stay raw.
+
     `sonic_records`: a historic sound payload or /last record(s). A second is scored once
     hum_min_history_s earlier seconds and its whole window are present, so pass enough history.
     Index: UTC DatetimeIndex of the input seconds. `model_dir` defaults to `models/final`.
@@ -246,4 +256,5 @@ def predict(
         raise ValueError(f"unknown station {station!r}; expected one of {sorted(CFG.stations)}")
     b = load_bundle(model_dir if model_dir is not None else CFG.models_dir() / "final")
     seg = score_sound(b, parse_sonic_payload(sonic_records, station))
-    return pd.Series(seg.scores, index=pd.to_datetime(seg.ts, unit="s", utc=True), name=station)
+    scores = seg.scores if b.calibration is None else apply_platt(seg.scores, b.calibration)
+    return pd.Series(scores, index=pd.to_datetime(seg.ts, unit="s", utc=True), name=station)

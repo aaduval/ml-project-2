@@ -31,6 +31,7 @@ from acras.detector import (
 from acras.download import load_sound
 from acras.models.baseline import BaselineModel, EnergyModel
 from acras.models.cnn import CnnModel
+from acras.sound import parse_sonic_payload
 
 
 @pytest.fixture(autouse=True)
@@ -303,6 +304,58 @@ def test_load_rejects_another_spectral_layout(tmp_path, field, value):
     _rewrite_config(tmp_path / "m", lambda c: c.update({field: value}))
     with pytest.raises(ValueError, match=field):
         load_bundle(tmp_path / "m")
+
+
+PAYLOAD = historic_payload(1_784_340_000, n=300)
+
+
+def raw_scores() -> np.ndarray:
+    """score_sound of an uncalibrated MeanModel bundle on PAYLOAD, the input `predict` gets."""
+    return score_sound(bundle_with(MeanModel()), parse_sonic_payload(PAYLOAD, "ACRAS1-8")).scores
+
+
+def test_old_bundle_without_calibration_predicts_raw(tmp_path):
+    path = tmp_path / "m"
+    save_bundle(bundle_with(MeanModel()), path)
+    meta = json.loads((path / "meta.json").read_text())
+    del meta["calibration"], meta["threshold_calibrated"]
+    (path / "meta.json").write_text(json.dumps(meta))
+    b = load_bundle(path)
+    assert b.calibration is None
+    raw = raw_scores()
+    assert np.isnan(raw).any() and np.isfinite(raw).any()
+    out = predict(PAYLOAD, "ACRAS1-8", path).to_numpy()
+    assert np.array_equal(out, raw, equal_nan=True)
+
+
+def test_predict_applies_calibration_and_score_sound_does_not(tmp_path):
+    b = replace(bundle_with(MeanModel()), calibration=(2.0, -1.0))
+    save_bundle(b, tmp_path / "m")
+    raw = raw_scores()
+    block = parse_sonic_payload(PAYLOAD, "ACRAS1-8")
+    assert np.array_equal(score_sound(load_bundle(tmp_path / "m"), block).scores, raw,
+                          equal_nan=True)
+    with np.errstate(invalid="ignore"):  # NaN seconds stay NaN
+        logit = np.log(raw.astype(np.float64) / (1 - raw))
+    want = 1 / (1 + np.exp(-(2.0 * logit - 1.0)))  # sigmoid(a * logit + b), by hand
+    out = predict(PAYLOAD, "ACRAS1-8", tmp_path / "m")
+    assert np.isnan(out.to_numpy()).sum() == np.isnan(raw).sum()
+    assert np.allclose(out.to_numpy(), want, atol=1e-6, equal_nan=True)
+    assert not np.allclose(out.to_numpy(), raw, equal_nan=True)
+
+
+def test_calibration_round_trips(tmp_path):
+    save_bundle(replace(bundle_with(MeanModel()), threshold=0.75, calibration=(2.0, -1.0)),
+                tmp_path / "m")
+    assert load_bundle(tmp_path / "m").calibration == (2.0, -1.0)
+    meta = json.loads((tmp_path / "m" / "meta.json").read_text())
+    z = 2.0 * np.log(0.75 / 0.25) - 1.0
+    assert meta["calibration"] == [2.0, -1.0]
+    assert meta["threshold_calibrated"] == pytest.approx(1 / (1 + np.exp(-z)), abs=1e-6)
+    save_bundle(bundle_with(MeanModel()), tmp_path / "m")
+    meta = json.loads((tmp_path / "m" / "meta.json").read_text())
+    assert meta["calibration"] is None and meta["threshold_calibrated"] is None
+    assert load_bundle(tmp_path / "m").calibration is None
 
 
 @pytest.mark.parametrize("stdout,expected", [("M a.py\n", True), ("", False), (None, None)])
