@@ -306,9 +306,18 @@ def _cmd_transfer(args: argparse.Namespace, cfg: Config) -> int:
 def _cmd_train_final(args: argparse.Namespace, cfg: Config) -> int:
     from acras.models.cv import train_final
 
+    make = None
+    if args.exp is not None:
+        from acras.research.run import CRNN_EXPERIMENTS  # torch: only for a CRNN variant
+
+        if args.model != "crnn" or args.exp not in CRNN_EXPERIMENTS:
+            log.error("--exp goes with --model crnn and names a CRNN experiment: %s",
+                      ", ".join(CRNN_EXPERIMENTS))
+            return 2
+        make = CRNN_EXPERIMENTS[args.exp]
     if _model_inputs_missing(cfg):
         return 1
-    log.info("final %s bundle in %s", args.model, train_final(args.model, cfg))
+    log.info("final %s bundle in %s", args.model, train_final(args.model, cfg, make))
     return 0
 
 
@@ -366,6 +375,8 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--test-station", choices=sorted(CFG.stations), help="test station")
     tf = sub.add_parser("train-final", help="Train the final bundle -> models/final_{model}/.")
     tf.add_argument("--model", required=True, choices=_FINAL_KINDS)
+    tf.add_argument("--exp", help="the registered CRNN variant to train (with --model crnn), "
+                                  "e.g. x20b_crnn; default: the CRNN's default settings")
     sf = sub.add_parser("select-final", help="Copy the model chosen by CV to models/final/.")
     sf.add_argument("--force", choices=_FINAL_KINDS,
                     help="copy this kind's final bundle instead, whatever the CV says")

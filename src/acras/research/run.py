@@ -69,6 +69,24 @@ def _cnn(cfg: Config) -> Any:
     return CnnModel(cfg)
 
 
+def _crnn(**settings: Any) -> Callable[[Config], Any]:
+    """A factory of untrained CrnnModels with these CrnnSettings; torch loads when it is called."""
+
+    def make(cfg: Config) -> Any:
+        from acras.models.crnn import CrnnModel, CrnnSettings
+
+        return CrnnModel(cfg, CrnnSettings(**settings))
+
+    return make
+
+
+# The CRNN variants tried on val days, at most three, pre-registered (CRNN spec 2026-12-07, 5.6)
+CRNN_EXPERIMENTS: dict[str, Callable[[Config], Any]] = {
+    "x20_crnn": _crnn(),
+    "x20b_crnn": _crnn(bidirectional=True),
+    "x20c_crnn": _crnn(hidden=128, bidirectional=True, enc_channels=64),
+}
+
 # Plan ids (docs/research/2026-12-02-three-type-plan.md): x0 = M0/M1 as in cv.py, x6_hgb4 = M3
 # on the current window_features, x9_cnn3 = M6 without mixing. Each makes an untrained model.
 EXPERIMENTS: dict[str, Callable[[Config], Any]] = {
@@ -79,6 +97,7 @@ EXPERIMENTS: dict[str, Callable[[Config], Any]] = {
     # X9's matched control for the sampler: same typed CNN, sampler and draw, PROP loss only
     "x9c_cnn3_prop_only": lambda cfg: TypedCnnModel(
         cfg, dataclasses.replace(TypedCnnSettings(), head_weights=(1.0, 0.0, 0.0))),
+    **CRNN_EXPERIMENTS,
 }
 
 
