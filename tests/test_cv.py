@@ -364,6 +364,21 @@ def test_select_final_by_cv_recall(tiny_study):
     assert load_bundle(select_final(cfg)).kind == "baseline"  # tie: lower mean FA/h
 
 
+def test_select_final_force(tiny_study):
+    cfg = replace(tiny_study, cnn_max_epochs=1)
+    write_cv_means(cfg, {"baseline": 0.6, "cnn": 0.7})  # CV alone would pick the CNN
+    with pytest.raises(ValueError, match="final_crnn"):
+        select_final(cfg, force="crnn", reason="R52")  # no final_crnn bundle yet
+    train_final("crnn", cfg)
+    path = select_final(cfg, force="crnn", reason="R52")
+    assert path == cfg.models_dir() / "final"
+    b = load_bundle(path)
+    assert b.kind == "crnn" and b.provenance["selected_by"] == {"forced": "crnn", "reason": "R52"}
+    assert b.provenance["train_groups"] == [0, 1, 2, 3]
+    with pytest.raises(ValueError, match="unknown model kind 'rnn'"):
+        select_final(cfg, force="rnn", reason="R52")
+
+
 def test_select_final_refuses_a_partial_cv_table(tmp_cfg):
     write_cv_means(tmp_cfg, {"baseline": 0.6})
     write_cv_means(tmp_cfg, {"cnn": 0.9}, folds=1)  # as left by run_cv("cnn", cfg, folds=[0])
@@ -552,10 +567,17 @@ def test_model_commands_registered_and_out_of_order(monkeypatch, tmp_path, caplo
     assert main(["transfer", "--model", "cnn", "--train", "summer", "--test", "winter"]) == 1
 
 
+def select_final_args(*flags: str):
+    from acras.cli import build_parser
+
+    return build_parser().parse_args(["select-final", *flags])
+
+
 def test_select_final_cli_needs_cv_results(tmp_cfg, caplog):
     from acras.cli import _cmd_select_final
 
-    assert _cmd_select_final(None, tmp_cfg) == 1 and "acras cv --model baseline" in caplog.text
+    assert _cmd_select_final(select_final_args(), tmp_cfg) == 1
+    assert "acras cv --model baseline" in caplog.text
 
 
 def test_select_final_cli_reports_a_partial_cv_table(tmp_cfg, caplog):
@@ -565,8 +587,19 @@ def test_select_final_cli_reports_a_partial_cv_table(tmp_cfg, caplog):
     write_cv_means(tmp_cfg, {"cnn": 0.9}, folds=1)
     for kind in ("baseline", "cnn"):
         (tmp_cfg.models_dir() / f"final_{kind}").mkdir(parents=True)
-    assert _cmd_select_final(None, tmp_cfg) == 1
+    assert _cmd_select_final(select_final_args(), tmp_cfg) == 1
     assert "cv_cnn.csv" in caplog.text
+
+
+def test_select_final_cli_force_skips_the_cv_tables(tmp_cfg, caplog):
+    from acras.cli import _cmd_select_final
+
+    args = select_final_args("--force", "crnn", "--reason", "R52")
+    assert (args.force, args.reason) == ("crnn", "R52")
+    assert _cmd_select_final(args, tmp_cfg) == 1  # no CV table is asked for, the bundle is
+    assert "final_crnn" in caplog.text and "acras cv" not in caplog.text
+    assert _cmd_select_final(select_final_args("--force", "crnn"), tmp_cfg) == 2
+    assert "--force and --reason" in caplog.text
 
 
 @pytest.mark.parametrize("flags", [["--train", "summer"], ["--test", "winter"]])

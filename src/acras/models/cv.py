@@ -32,6 +32,7 @@ from acras.dataset import (
     week_groups,
 )
 from acras.detector import (
+    BUILTIN_KINDS,
     MODEL_TYPES,
     ModelBundle,
     load_bundle,
@@ -64,7 +65,7 @@ from acras.quality import select_days
 
 log = logging.getLogger(__name__)
 
-FINAL_KINDS = ("baseline", "cnn")  # select_final chooses between these
+FINAL_KINDS = ("baseline", "cnn")  # select_final ranks these; other kinds only by force
 _SLOT_KINDS = ("prop", "other", "none")  # test slots (eval and val days are whole days)
 
 
@@ -79,10 +80,11 @@ class Filter:
         return station in self.stations and (self.season is None or season_of(ts) == self.season)
 
 
-def make_model(kind: Literal["baseline", "cnn", "energy"], cfg: Config) -> WindowModel:
-    """A new, untrained model of `kind`; the CNN takes its settings from cfg."""
+def make_model(kind: Literal["baseline", "cnn", "crnn", "energy"], cfg: Config) -> WindowModel:
+    """A new, untrained model of `kind`; the CNN and CRNN take their settings from cfg (the CRNN
+    its default architecture)."""
     cls = MODEL_TYPES[kind]
-    return cls(cfg) if kind == "cnn" else cls()
+    return cls(cfg) if kind in ("cnn", "crnn") else cls()
 
 
 @dataclass(frozen=True)
@@ -407,20 +409,36 @@ def _check_flags(b: ModelBundle, path: Path, cfg: Config) -> None:
         raise ValueError(f"{path} was trained with {got}, but select_final runs with {want}")
 
 
-def select_final(cfg: Config) -> Path:
+def _candidate(cfg: Config, kind: str) -> ModelBundle:
+    """models/final_{kind}{run_suffix}; ValueError if it is missing or has other flags than cfg."""
+    path = cfg.models_dir() / f"final_{kind}{run_suffix(cfg)}"
+    if not path.exists():
+        raise ValueError(f"no bundle at {path}: run `acras train-final --model {kind}`")
+    b = load_bundle(path)
+    _check_flags(b, path, cfg)
+    return b
+
+
+def select_final(cfg: Config, force: str | None = None, reason: str | None = None) -> Path:
     """Copy final_{kind}{run_suffix} of the kind with the higher CV mean recall_core (tie: lower
-    mean fa_per_hour) to models/final{run_suffix}/, with both CV means as `selected_by`. Raises
-    ValueError if a candidate bundle's flags differ from cfg's. Eval days play no part."""
-    suffix = run_suffix(cfg)
-    means = {kind: _cv_means(cfg, kind) for kind in FINAL_KINDS}
-    bundles = {}
-    for kind in FINAL_KINDS:
-        path = cfg.models_dir() / f"final_{kind}{suffix}"
-        bundles[kind] = load_bundle(path)
-        _check_flags(bundles[kind], path, cfg)
-    best = max(FINAL_KINDS, key=lambda k: (means[k]["recall_core"], -means[k]["fa_per_hour"]))
-    b = bundles[best]
-    path = cfg.models_dir() / f"final{suffix}"
-    save_bundle(dataclasses.replace(b, provenance={**b.provenance, "selected_by": means}), path)
-    log.info("selected %s by CV: %s", best, means)
+    mean fa_per_hour) to models/final{run_suffix}/, with both CV means as `selected_by`.
+
+    `force` skips the CV ranking: final_{force}{run_suffix} is copied whatever the CV says, with
+    `selected_by` = {"forced": force, "reason": reason} (the ruling that chose it). Raises
+    ValueError if a candidate bundle is missing or its flags differ from cfg's, or if `force` is
+    not a built-in kind. Eval days play no part."""
+    if force is not None:
+        if force not in BUILTIN_KINDS:
+            raise ValueError(f"unknown model kind {force!r}; built-in kinds: {BUILTIN_KINDS}")
+        best, selected_by = force, {"forced": force, "reason": reason}
+        b = _candidate(cfg, force)
+    else:
+        means = {kind: _cv_means(cfg, kind) for kind in FINAL_KINDS}
+        bundles = {kind: _candidate(cfg, kind) for kind in FINAL_KINDS}
+        best = max(FINAL_KINDS, key=lambda k: (means[k]["recall_core"], -means[k]["fa_per_hour"]))
+        b, selected_by = bundles[best], means
+    path = cfg.models_dir() / f"final{run_suffix(cfg)}"
+    save_bundle(dataclasses.replace(b, provenance={**b.provenance, "selected_by": selected_by}),
+                path)
+    log.info("selected %s: %s", best, selected_by)
     return path

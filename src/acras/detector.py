@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import logging
+import pkgutil
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -40,21 +41,24 @@ _MODEL_DIR = "model"
 _MAPS_DIR = "noise_maps"
 
 
+_TORCH_KINDS = {"cnn": "acras.models.cnn:CnnModel", "crnn": "acras.models.crnn:CrnnModel"}
+
+
 class _ModelTypes(dict[str, type]):
-    """Model kind -> class; "cnn" is imported on first use, so torch loads only when needed."""
+    """Model kind -> class; the torch kinds are imported on first use, so torch loads only when
+    needed."""
 
     def __missing__(self, kind: str) -> type:
-        if kind != "cnn":
+        if kind not in _TORCH_KINDS:
             raise KeyError(f"unknown model kind {kind!r}")
-        from acras.models.cnn import CnnModel
-
-        self[kind] = CnnModel
-        return CnnModel
+        cls = pkgutil.resolve_name(_TORCH_KINDS[kind])
+        self[kind] = cls
+        return cls
 
 
 MODEL_TYPES: dict[str, type] = _ModelTypes(baseline=BaselineModel, energy=EnergyModel)
-# Every built-in kind; iterating MODEL_TYPES misses "cnn" until something has looked it up.
-BUILTIN_KINDS: tuple[str, ...] = ("baseline", "energy", "cnn")
+# Every built-in kind; iterating MODEL_TYPES misses a torch kind until something has looked it up.
+BUILTIN_KINDS: tuple[str, ...] = ("baseline", "energy", "cnn", "crnn")
 
 
 @dataclass(frozen=True)

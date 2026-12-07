@@ -2,13 +2,14 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import torch
 from helpers import random_windows, separable_window_sets, spy, windows_with_az_ramp
 from sklearn.metrics import roc_auc_score
 
 from acras.config import CFG
 from acras.detector import MODEL_TYPES
 from acras.models.baseline import BaselineModel
-from acras.models.cnn import CnnModel, rotate_azimuth
+from acras.models.cnn import CnnModel, device, rotate_azimuth
 
 
 def test_forward_shape():
@@ -93,6 +94,11 @@ def test_cnn_load_is_weights_only(tmp_path, monkeypatch):
 
 def test_detector_resolves_cnn_kind():
     assert MODEL_TYPES["cnn"] is CnnModel
+
+
+def test_device_prefers_cuda(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert device().type == "cuda"
 
 
 def test_cnn_fit_without_a_kept_epoch_raises():
