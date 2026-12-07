@@ -36,6 +36,7 @@ from acras.evaluate import (
     match_events,
     threshold_candidates,
 )
+from acras.models.crnn import CrnnSettings
 from acras.models.cv import (
     Filter,
     cv_table,
@@ -47,6 +48,7 @@ from acras.models.cv import (
     train_final,
     val_day_slots,
 )
+from acras.research.run import EXPERIMENTS
 
 FOLD_ROWS = "fold != 'mean' and fold != 'std' and fold != 'pooled'"
 
@@ -352,6 +354,15 @@ def test_train_final_writes_bundle(tiny_study):
     assert (prov["train_groups"], prov["threshold_groups"]) == ([0, 1, 2, 3], [4])
 
 
+def test_train_final_uses_the_given_factory(tiny_study):
+    cfg = replace(tiny_study, cnn_max_epochs=1)
+    p = train_final("crnn", cfg, make=EXPERIMENTS["x20b_crnn"])
+    assert p == cfg.models_dir() / "final_crnn"
+    b = load_bundle(p)
+    assert b.kind == "crnn" and b.threshold > 0
+    assert b.model.settings == CrnnSettings(bidirectional=True).as_dict()
+
+
 def test_select_final_by_cv_recall(tiny_study):
     cfg = replace(tiny_study, cnn_max_epochs=1)
     for kind in ("baseline", "cnn"):
@@ -565,6 +576,27 @@ def test_model_commands_registered_and_out_of_order(monkeypatch, tmp_path, caplo
     assert main(["cv", "--model", "baseline"]) == 1 and "acras build-passes" in caplog.text
     assert main(["train-final", "--model", "cnn"]) == 1
     assert main(["transfer", "--model", "cnn", "--train", "summer", "--test", "winter"]) == 1
+
+
+def test_train_final_cli_exp_picks_a_crnn_variant(tiny_study, monkeypatch, caplog):
+    from acras.cli import _cmd_train_final, build_parser
+    from acras.models import cv
+
+    calls: list[tuple] = []
+    monkeypatch.setattr(cv, "train_final",  # never a real training run
+                        lambda kind, cfg, make=None: calls.append((kind, make)) or Path("b"))
+
+    def train_final_cli(*flags: str) -> int:
+        return _cmd_train_final(build_parser().parse_args(["train-final", *flags]), tiny_study)
+
+    assert train_final_cli("--model", "cnn", "--exp", "x20b_crnn") == 2  # --exp is crnn only
+    assert "--exp" in caplog.text
+    assert train_final_cli("--model", "crnn", "--exp", "x0_cnn") == 2  # not a crnn experiment
+    assert train_final_cli("--model", "crnn", "--exp", "x99_crnn") == 2  # not registered
+    assert calls == []
+    assert train_final_cli("--model", "crnn", "--exp", "x20b_crnn") == 0
+    assert train_final_cli("--model", "crnn") == 0
+    assert calls == [("crnn", EXPERIMENTS["x20b_crnn"]), ("crnn", None)]
 
 
 def select_final_args(*flags: str):

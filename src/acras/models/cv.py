@@ -10,7 +10,7 @@ scored here: they are the held-out test of the final evaluation (Task 20).
 import dataclasses
 import logging
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -252,13 +252,15 @@ def _windows(
 def _fit_bundle(
     study: _Study, kind: str, train_groups: list[int], val_group: int, side: Filter,
     map_sides: Iterable[Filter], provenance: dict[str, Any] | None = None,
+    make: Callable[[Config], WindowModel] | None = None,
 ) -> ModelBundle:
     """Fit on `side`'s training windows (early stopping on its val-group windows), then set the
-    threshold on its val days of the val group. Maps cover every side in `map_sides`."""
+    threshold on its val days of the val group. Maps cover every side in `map_sides`. The model
+    is `make(cfg)` when given (a research experiment's), else `make_model(kind, cfg)`."""
     cfg = study.cfg
     maps = _fold_maps(study, train_groups, map_sides)
     train = _windows(study, train_groups, side, maps)
-    model = make_model(kind, cfg)  # type: ignore[arg-type]
+    model = make(cfg) if make is not None else make_model(kind, cfg)  # type: ignore[arg-type]
     model.fit(_with_time_reversed(train) if cfg.augment_time_reverse else train,
               _windows(study, [val_group], side, maps))
     b = ModelBundle(model, kind, maps, math.nan, scoring_config(cfg), dict(provenance or {}))
@@ -366,14 +368,17 @@ def run_transfer(
     return _run_folds(kind, cfg, train, test, folds, cfg.results_dir() / name)
 
 
-def train_final(kind: str, cfg: Config) -> Path:
+def train_final(
+    kind: str, cfg: Config, make: Callable[[Config], WindowModel] | None = None
+) -> Path:
     """Bundle trained on groups 0..n-2, early-stopped and thresholded on group n-1's windows and
-    val days -> models/final_{kind}{run_suffix}/."""
+    val days -> models/final_{kind}{run_suffix}/. `make` replaces `make_model(kind, cfg)`, so the
+    bundle can be a registered research variant of `kind` (e.g. EXPERIMENTS["x20b_crnn"])."""
     study = _Study.load(cfg)
     train, val = list(range(cfg.n_groups - 1)), cfg.n_groups - 1
     every = _all_stations(cfg)
     b = _fit_bundle(study, kind, train, val, every, (every,),
-                    make_provenance(cfg, train, [val], study.delta))
+                    make_provenance(cfg, train, [val], study.delta), make)
     path = cfg.models_dir() / f"final_{kind}{run_suffix(cfg)}"
     save_bundle(b, path)
     return path

@@ -12,10 +12,11 @@ import pytest
 from conftest import tiny_cfg
 from helpers import MeanModel, random_windows
 
-from acras.config import Config
+from acras.config import CFG, Config
 from acras.dataset import build_dataset
 from acras.evaluate import TRUTH_COLS, events_from_scores, match_events, summarize
 from acras.labels import build_labels
+from acras.models.crnn import CrnnModel, CrnnSettings
 from acras.models.cv import run_cv
 from acras.research import run
 from acras.research.provenance import data_fingerprint
@@ -224,6 +225,25 @@ def test_typed_experiments_run_end_to_end(geo_cfg, exp):
         hgb = run_experiment("x0_hgb", EXPERIMENTS["x0_hgb"], cfg, folds=[0], seal=False)
         pd.testing.assert_frame_equal(prop.drop(columns=[*PROV, "partial"]),
                                       rows(hgb, "PROP").drop(columns=[*PROV, "partial"]))
+
+
+@pytest.mark.parametrize("name, settings", [
+    ("x20_crnn", CrnnSettings()),
+    ("x20b_crnn", CrnnSettings(bidirectional=True)),
+    ("x20c_crnn", CrnnSettings(hidden=128, bidirectional=True, enc_channels=64)),
+])
+def test_crnn_experiments_are_preregistered(name, settings):
+    m = EXPERIMENTS[name](CFG)
+    assert isinstance(m, CrnnModel) and m.settings == settings.as_dict()
+
+
+def test_crnn_run_is_sealed_and_records_settings(tiny_study):
+    cfg = replace(tiny_study, cnn_max_epochs=1)
+    run_experiment("x20_crnn", EXPERIMENTS["x20_crnn"], cfg, folds=[0], allow_dirty=True)
+    out = cfg.results_dir() / "research"
+    assert (out / "sealed" / "x20_crnn.csv").exists()
+    prov = json.loads((out / "x20_crnn" / "fold0" / "provenance.json").read_text())
+    assert prov["settings"] == CrnnSettings().as_dict()
 
 
 def test_a_sealed_run_writes_and_logs_val_numbers_only(tiny_study, caplog):
