@@ -342,9 +342,11 @@ git commit -m "feat: add the stage0 paired comparison with its station guard"
 - Algorithm (fixed, not the builder's choice): per fold, candidate thresholds are the float32
   quantiles of its finite readout scores at `1 - 10**linspace(-0.3, -5.5, n_candidates)`; for
   each candidate, hits from `recall_counts(pass_table(...))` and false alarms from `fa_readout`
-  (all hours, so per 24 h = `n_fa / hours * 24`). For each level, each fold takes the lowest
-  candidate whose own FA/day is <= the level; a fold with none takes its highest candidate and
-  marks the level `reached = False`. Counts are summed over folds; `recall_core` in percent.
+  (all hours, so per 24 h = `n_fa / hours * 24`). For each level, each fold scans its
+  candidates from high to low and keeps the last one before its own FA/day first exceeds the
+  level (R45's rule; R51 replaced "the lowest candidate at or under it", since merged alarms make
+  FA/day non-monotone in the threshold); a fold whose highest candidate exceeds it takes that one
+  and marks the level `reached = False`. Counts are summed over folds; `recall_core` in percent.
   Figure: log x axis "False alarms per day", y axis "Detection rate (%)" from 0 to 100, one line
   per run, an x at each run's operating point, legend by run name. No report text.
 
@@ -481,8 +483,9 @@ All commands from the main clone `/Users/anthonin/Developer/ml-project-2` on `de
 Tasks 1-5 are merged, with `ACRAS_DATA_DIR=/Users/anthonin/Developer/ml-project-2/data`. Every
 result below is aggregate; nothing raw leaves the laptop or the private SCITAS home.
 
-- [ ] **Step 1: Ruling R51** in the rulings file (calibration in `predict` only, the plan-level
-  ruling above; the three pre-registered variants). Commit.
+- [x] **Step 1: Ruling R51** in the rulings file (calibration in `predict` only, the plan-level
+  ruling above; the three pre-registered variants; the curve's first-exceed pick). Written with
+  the whole-branch review fix; check it is present.
 
 - [ ] **Step 2: Time one fold on the laptop**
 

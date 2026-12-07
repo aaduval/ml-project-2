@@ -73,6 +73,37 @@ def _noisy() -> FoldSplit:
     return FoldSplit(s, truth, s, truth)
 
 
+def _merging() -> FoldSplit:
+    """600 s (one alarm = 144 per day), background 0. Core PROP pass A (cpa 100, match 60-140)
+    scored 1 on 95-105 and 0.6 on 106-140; three 5 s alarms scored 0.9 from 141, 11 s apart,
+    bridged by 0.6; core PROP pass B (cpa 400) scored 0.6 on its core. Above 0.6 the alarms are
+    three events (432 per day, B missed); at 0.6 and under they merge with A into one matched
+    event with one leftover piece (144 per day) and B is hit."""
+    scores = np.zeros(600)
+    scores[95:106] = 1
+    scores[106:168] = 0.6
+    for a in (141, 152, 163):
+        scores[a: a + 5] = 0.9
+    scores[370:431] = 0.6
+    s = [seg(scores)]
+    truth = pd.DataFrame([row("pa", "PROP", T8 + 100, half=30), row("pb", "PROP", T8 + 400,
+                                                                        half=30)])
+    return FoldSplit(s, truth, s, truth)
+
+
+def test_pick_stops_where_false_alarms_first_exceed_the_level():
+    """R51: scanning high to low, the last candidate before FA per day first exceeds the level
+    (R45's rule), not a lower one where merged alarms bring the count back under it."""
+    fs = _merging()
+    rows = curves._fold_rows(fs, CFG, None, 45)
+    assert [r["n_fa"] for r in rows if r["n_core_hit"] == 2][-1] == 1  # merged: 144 per day
+    c = curves.detection_curve([fs], CFG, None).set_index("target_fa_day")
+    assert c["reached"].all()
+    for level in (1, 100, 200):  # 432 per day just under the top candidate stops the scan
+        assert c.loc[level, "n_fa"] == 0 and c.loc[level, "recall_core"] == 50
+    assert c.loc[500, "recall_core"] == 100 and c.loc[500, "fa_day"] <= 500
+
+
 def test_curve_is_monotone_and_within_levels(study):
     c = curves.detection_curve(_splits(study), study, None)
     assert list(c.columns) == ["target_fa_day", "fa_day", "recall_core", "n_core", "n_core_hit",

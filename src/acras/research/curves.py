@@ -4,9 +4,11 @@
                                     [--allow-dirty-src]
 
 Per fold, the candidate thresholds are float32 quantiles of its finite readout scores; for each
-false-alarm level (per 24 h, all hours) each fold takes the lowest candidate whose own rate is
-at or under it, and the counts are summed over folds. A fold with no such candidate takes its
-highest one and the level is marked `reached = False`, read at its real rate. The operating
+false-alarm level (per 24 h, all hours) each fold scans its candidates from high to low and takes
+the last one before its own rate first exceeds the level (R45's first-exceed rule, R51: merged
+alarms make the rate non-monotone in the threshold), and the counts are summed over folds. A fold
+whose highest candidate already exceeds it takes that one and the level is marked
+`reached = False`, read at its real rate. The operating
 point is each fold's threshold_for_far threshold (R45, chosen on its val days), pooled.
 
 Writes results/research/curves/det_{split}.csv (curve rows and the operating point per run) and
@@ -72,9 +74,10 @@ def _fold_rows(fs: FoldSplit, cfg: Config, inaudible: pd.DataFrame | None,
 
 
 def _pick(rows: list[dict], level: float) -> tuple[dict, bool]:
-    """The lowest candidate whose FA per day is <= level, else the highest (not reached)."""
-    ok = next((r for r in rows if r["fa_day"] <= level), None)
-    return (rows[-1], False) if ok is None else (ok, True)
+    """Scanning rows (ascending threshold) from high to low, the last one before FA per day first
+    exceeds level (R45's rule, R51); the highest, not reached, if it already exceeds it."""
+    i = next((i for i in range(len(rows) - 1, -1, -1) if rows[i]["fa_day"] > level), -1) + 1
+    return (rows[-1], False) if i == len(rows) else (rows[i], True)
 
 
 def detection_curve(splits: list[FoldSplit], cfg: Config, inaudible: pd.DataFrame | None,
