@@ -533,7 +533,10 @@ Expected: rc 0, `results/research/x20_crnn/fold0/` written. If this fold took mo
 - [ ] **Step 8: Readable scores on the delivered bundles**: `uv run acras calibrate-bundle
   --model-dir models/final`, and the same for `models/final_cnn`, `models/final_baseline` (and
   `models/final_crnn` if it exists). Check: the stage0 `--pair` val readout of `x0_cnn` against
-  itself is unchanged (calibration never touches evaluation).
+  itself is unchanged (calibration never touches evaluation). `--pair` refuses the same run
+  twice, so copy the cache under a second name first:
+  `cp -r results/research/x0_cnn results/research/x0_cnn_copy`, then
+  `uv run python -m acras.research.stage0 --pair --runs x0_cnn,x0_cnn_copy`; every delta is 0.
 
 - [ ] **Step 9: The graph on val days**:
   `uv run python -m acras.research.curves --runs x0_hgb,x0_cnn,<chosen or best CRNN variant>`.

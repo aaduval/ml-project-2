@@ -1,11 +1,14 @@
 """python -m acras.research.stage0 end to end on tiny_study caches, and its seal rule."""
 
+import dataclasses
 import json
 import shutil
 
+import numpy as np
 import pandas as pd
 import pytest
 from conftest import tiny_cfg
+from helpers import spy
 
 from acras.evaluate import threshold_for_far
 from acras.research import run, stage0
@@ -183,3 +186,95 @@ def test_excess_share_reads_observed_against_null_on_the_pooled_row():
     att = pd.DataFrame({"fold": ["0", "pooled"], "pure_per_event": [0.9, 0.4],
                         "null_pure_per_event": [0.1, 0.3]})
     assert stage0.pooled_excess_share(att) == pytest.approx(0.25)
+
+
+def _pair_folds(cfg):
+    """x0_hgb and its copy x0_twin, as `main` loads them."""
+    runs = ["x0_hgb", "x0_twin"]
+    folds = stage0.load_folds(cfg.results_dir() / "research", runs, None, "val",
+                              stage0._Truths(cfg))
+    return [folds[r] for r in runs]
+
+
+def _pair_args():
+    return stage0._parser().parse_args(["--pair", "--runs", "x0_hgb,x0_twin", *SMALL])
+
+
+def test_pair_of_identical_arms_changes_nothing(study):
+    folds_a, folds_b = _pair_folds(study)
+    t = stage0.pair(folds_a, folds_b, ("a", "b"), study, None, _pair_args())
+    core = t["paired"].set_index("metric").loc["recall_core"]
+    assert core["delta"] == 0 and core["ci_lo"] <= 0 <= core["ci_hi"]
+    assert set(t["stations"]["level"]) == {"ACRAS1-8", "ACRAS2-8"}
+    assert (t["stations"]["d_core"] == 0).all() and (t["stations"]["d_causal"] == 0).all()
+    # the station rows split the passes the readout pools, arm by arm
+    pooled = t["readouts"][t["readouts"]["fold"] == "pooled"].set_index("method")
+    per_arm = t["stations"].groupby("method")[["n_core", "n_core_hit", "n_causal_hit"]].sum()
+    assert set(per_arm.index) == {"a", "b"} and per_arm.loc["a", "n_core"] > 0
+    for col in ("n_core", "n_core_hit", "n_causal_hit"):
+        assert (per_arm[col] == pooled.loc[per_arm.index, col]).all()
+    assert (pooled["delta_recall_core"] == 0).all()
+    assert set(t["paired"]["comparison"]) == {"a vs b"}
+    assert (t["paired"]["p_holm"] == t["paired"]["p_boot"]).all()  # a family of one
+    assert not t["paired"]["w_screen"].any()  # no gain, so no pass
+
+
+def test_pair_station_changes_are_read_against_the_reference(study):
+    """The second arm is the reference with ACRAS2-8 silenced (score 0, still scorable): that
+    station's changes are minus the reference's recalls."""
+    ref, _ = _pair_folds(study)
+
+    def silenced(segs):
+        return [dataclasses.replace(s, scores=np.where(np.isfinite(s.scores), np.float32(0),
+                                                       s.scores))
+                if s.station == "ACRAS2-8" else s for s in segs]
+
+    other = [dataclasses.replace(f, val_segs=v, segs=v) for f in ref for v in [silenced(f.val_segs)]]
+    t = stage0.pair(ref, other, ("ref", "silenced"), study, None, _pair_args())
+    assert (t["readouts"]["threshold"].dropna() > 0).all()  # a silenced second never fires
+    st = t["stations"].set_index(["method", "level"])
+    want, got = st.loc[("ref", "ACRAS2-8")], st.loc[("silenced", "ACRAS2-8")]
+    assert want["n_core_hit"] > 0 and got["n_core"] == want["n_core"] and got["n_core_hit"] == 0
+    assert got["d_core"] == -want["recall_core"] and got["d_causal"] == -want["recall_causal"]
+    assert (st.loc["ref", ["d_core", "d_causal"]] == 0).all(axis=None)
+    assert not t["paired"]["w_screen"].iloc[0]
+
+
+def test_w_screen_rule():
+    paired = pd.DataFrame({"metric": ["recall_core", "recall_causal"], "delta": [0.011, 0.010]})
+    ok = pd.DataFrame({"d_core": [0.02, -0.03], "d_causal": [0.0, -0.03]})
+    assert stage0.w_screen(paired, ok)
+    assert not stage0.w_screen(paired.assign(delta=[0.011, 0.009]), ok)
+    assert not stage0.w_screen(paired.assign(delta=[0.009, 0.011]), ok)
+    assert not stage0.w_screen(paired, ok.assign(d_core=[0.02, -0.031]))
+    assert not stage0.w_screen(paired, ok.assign(d_causal=[-0.031, 0.0]))
+    # recalls are count ratios: a change of exactly a bound passes despite float rounding
+    edge = pd.DataFrame({"d_core": [97 / 100 - 1.0], "d_causal": [0.0]})
+    assert stage0.w_screen(paired.assign(delta=[0.57 - 0.56, 0.011]), edge)
+
+
+def test_pair_test_split_needs_unseal(study, monkeypatch):
+    opened = spy(monkeypatch, "acras.research.stage0.load_folds")
+    with pytest.raises(PermissionError, match="sealed"):
+        stage0.main(["--pair", "--runs", "x0_hgb,x0_twin", "--split", "test"], study)
+    assert not opened
+
+
+def test_pair_writes_its_tables_and_the_verdict_on_val_only(study, tmp_path):
+    out = ["--out", str(tmp_path)]
+    stage0.main(["--pair", "--runs", "x0_hgb,x0_twin", *SMALL, *out], study)
+    for t in ("readouts", "paired", "paired_folds", "stations"):
+        assert (tmp_path / f"pair_{t}_x0_hgb_x0_twin_val.csv").exists()
+    meta = json.loads((tmp_path / "pair_x0_hgb_x0_twin_val.provenance.json").read_text())
+    assert meta["tool"] == "pair" and set(meta["caches"]) == {"x0_hgb", "x0_twin"}
+    paired = pd.read_csv(tmp_path / "pair_paired_x0_hgb_x0_twin_val.csv")
+    assert set(paired["comparison"]) == {"x0_hgb vs x0_twin"} and not paired["w_screen"].any()
+    st = pd.read_csv(tmp_path / "pair_stations_x0_hgb_x0_twin_val.csv")
+    assert set(st["method"]) == {"x0_hgb", "x0_twin"}
+    stage0.main(["--pair", "--runs", "x0_hgb,x0_twin", "--split", "test", "--unseal", *SMALL,
+                 *out], study)
+    sealed = pd.read_csv(tmp_path / "sealed" / "pair_paired_x0_hgb_x0_twin_test.csv")
+    assert "w_screen" not in sealed.columns  # the screen is read on val days only
+    assert not list(tmp_path.glob("*_test.*"))
+    with pytest.raises(SystemExit):
+        stage0.main(["--pair", "--runs", "x0_hgb", *out], study)
