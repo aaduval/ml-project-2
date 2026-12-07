@@ -332,6 +332,7 @@ def test_predict_applies_calibration_and_score_sound_does_not(tmp_path):
     b = replace(bundle_with(MeanModel()), calibration=(2.0, -1.0))
     save_bundle(b, tmp_path / "m")
     raw = raw_scores()
+    assert np.isnan(raw).any()  # so the NaN check below means something
     block = parse_sonic_payload(PAYLOAD, "ACRAS1-8")
     assert np.array_equal(score_sound(load_bundle(tmp_path / "m"), block).scores, raw,
                           equal_nan=True)
