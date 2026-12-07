@@ -61,6 +61,7 @@ from acras.evaluate import (
 from acras.flights import passes_path
 from acras.labels import DAY_S, TRACK_LEAD_S, day_start, load_day_inputs, load_delta
 from acras.models import WindowModel
+from acras.models.platt import fit_platt, second_targets
 from acras.quality import select_days
 
 log = logging.getLogger(__name__)
@@ -255,8 +256,9 @@ def _fit_bundle(
     make: Callable[[Config], WindowModel] | None = None,
 ) -> ModelBundle:
     """Fit on `side`'s training windows (early stopping on its val-group windows), then set the
-    threshold on its val days of the val group. Maps cover every side in `map_sides`. The model
-    is `make(cfg)` when given (a research experiment's), else `make_model(kind, cfg)`."""
+    threshold and fit the Platt calibration on its val days of the val group. Maps cover every
+    side in `map_sides`. The model is `make(cfg)` when given (a research experiment's), else
+    `make_model(kind, cfg)`."""
     cfg = study.cfg
     maps = _fold_maps(study, train_groups, map_sides)
     train = _windows(study, train_groups, side, maps)
@@ -267,7 +269,7 @@ def _fit_bundle(
     days = [s for s in val_day_slots([val_group], cfg) if side.keeps(s.station, s.start_ts)]
     segs = score_slots(b, days, cfg)
     th = threshold_for_far(segs, _truth(study, days), cfg.max_fa_per_hour, cfg)
-    return dataclasses.replace(b, threshold=th)
+    return dataclasses.replace(b, threshold=th, calibration=fit_platt(*second_targets(segs, cfg)))
 
 
 def run_suffix(cfg: Config) -> str:
@@ -382,6 +384,25 @@ def train_final(
     path = cfg.models_dir() / f"final_{kind}{run_suffix(cfg)}"
     save_bundle(b, path)
     return path
+
+
+def add_calibration(path: Path, cfg: Config) -> ModelBundle:
+    """Fit the Platt calibration of the bundle at `path` on its threshold groups' val days and
+    save it there; for bundles trained before calibration existed. Raises ValueError, leaving
+    the bundle as it was, if the provenance names no threshold groups or no map can be fitted."""
+    b = load_bundle(path)
+    groups = b.provenance.get("threshold_groups")
+    if not groups:
+        raise ValueError(f"{path} names no threshold_groups in its provenance")
+    segs = score_slots(b, val_day_slots(groups, cfg), cfg)
+    cal = fit_platt(*second_targets(segs, cfg))
+    if cal is None:
+        raise ValueError(f"no calibration for {path}: its val days lack PROP or NONE/OTHER seconds"
+                         " with labels")
+    b = dataclasses.replace(b, calibration=cal)
+    save_bundle(b, path)
+    log.info("calibrated %s: a=%.4g b=%.4g", path, *cal)
+    return b
 
 
 def _cv_means(cfg: Config, kind: str) -> dict[str, float]:

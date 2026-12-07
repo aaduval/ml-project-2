@@ -343,6 +343,20 @@ def _cmd_select_final(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _cmd_calibrate_bundle(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.models.cv import add_calibration
+
+    if _missing_stage(args.model_dir / "meta.json", "train-final"):
+        return 1
+    try:
+        b = add_calibration(args.model_dir, cfg)
+    except ValueError as exc:
+        log.error("cannot calibrate %s: %s", args.model_dir, exc)
+        return 1
+    log.info("%s now reads 0-1 scores through Platt (a, b) = %s", args.model_dir, b.calibration)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acras", description="Propeller aircraft detection from ACRAS stations."
@@ -381,6 +395,9 @@ def build_parser() -> argparse.ArgumentParser:
     sf.add_argument("--force", choices=_FINAL_KINDS,
                     help="copy this kind's final bundle instead, whatever the CV says")
     sf.add_argument("--reason", help="the ruling that forces it, e.g. R52 (kept in provenance)")
+    cb = sub.add_parser("calibrate-bundle",
+                        help="Fit a bundle's 0-1 score calibration on its threshold val days.")
+    cb.add_argument("--model-dir", required=True, type=Path, help="bundle to calibrate in place")
     return parser
 
 
@@ -409,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
         "transfer": _cmd_transfer,
         "train-final": _cmd_train_final,
         "select-final": _cmd_select_final,
+        "calibrate-bundle": _cmd_calibrate_bundle,
     }
     handler = handlers.get(args.command)
     if handler is None:
