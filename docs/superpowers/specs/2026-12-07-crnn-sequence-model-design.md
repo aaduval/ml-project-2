@@ -126,13 +126,12 @@ against false alarms.
    an x. For each false-alarm level, each fold takes the lowest threshold whose own FA/day stays
    at or under that level; counts are summed over folds. A `report.py` function writes the CSV
    and the figure; the report text stays the students' own (supervisor rule: no AI in the report).
-2. Readable scores: each bundle gets a monotone calibration map fitted on its threshold days
-   (isotonic on the per-second score against "this second is inside a core PROP pass", my call
-   of target), applied after the model in `score_sound`, so 0.7 means about 70 %. The threshold
-   is re-expressed on the calibrated scale; recall and false alarms are unchanged because the
-   map is monotone. Ties created by the isotonic steps must not change events: the builder checks
-   that every metric of the CNN bundle is identical before and after calibration, and falls back
-   to Platt scaling if they are not.
+2. Readable scores: each bundle gets a calibration map fitted on its threshold days: Platt
+   scaling (a logistic fit of "this second is inside a core PROP pass" on the model's logit; my
+   call of target), applied after the model in `score_sound`, so 0.7 means about 70 %. The map is
+   strictly increasing, so the threshold is re-expressed on the calibrated scale and every event,
+   recall and false-alarm count stays identical; a test checks this on a synthetic bundle.
+   Isotonic calibration is not used: its flat steps would merge scores and change events.
 
 Decided the same day, outside this plan: HGB stays the baseline (no Gaussian process); one study
 week each in April, May and September is added after Task 20.
