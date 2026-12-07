@@ -53,7 +53,8 @@ and a deep model.
 ### 3.1 Terms of use and environment
 - Credentials are personal; no screenshots or publishing. Repo
   `aaduval/ml-project-2` stays private; `data/` and `.env` gitignored.
-- 3 people, laptops only (8 GB RAM, ~28 GB free disk on the main laptop).
+- 3 people, laptops (8 GB RAM, ~28 GB free disk on the main laptop), plus the
+  team's EPFL SCITAS cluster account for training (R50).
 - Data stays out of cloud-synced folders. The repo was moved from the
   iCloud-synced Desktop to `~/Developer/EPFL/ma3/ML/project_2` on
   2026-11-26; `data/` lives in the repo (gitignored), overridable with
@@ -377,7 +378,7 @@ handled *(IAV asked for this list)*:
 - **Jets and helicopters are "no"** (hard negatives; firing on them is a
   "wrong type" error). Turboprop airliners and small piston planes both
   count as PROP; results also reported separately for the two.
-- 3 people, laptops only.
+- 3 people, laptops plus the team's EPFL SCITAS cluster account (R50).
 
 ## 10. Team split
 Each person downloads with their own key. Once `api.py` and `download.py`
