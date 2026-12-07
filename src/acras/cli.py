@@ -242,8 +242,8 @@ def _cmd_build_dataset(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
-_MODEL_KINDS = ("baseline", "cnn", "energy")
-_FINAL_KINDS = ("baseline", "cnn")
+_MODEL_KINDS = ("baseline", "cnn", "crnn", "energy")
+_FINAL_KINDS = ("baseline", "cnn", "crnn")
 _SEASONS = ("summer", "winter")
 
 
@@ -315,15 +315,18 @@ def _cmd_train_final(args: argparse.Namespace, cfg: Config) -> int:
 def _cmd_select_final(args: argparse.Namespace, cfg: Config) -> int:
     from acras.models.cv import FINAL_KINDS, run_suffix, select_final
 
+    if (args.force is None) != (args.reason is None):
+        log.error("give both --force and --reason, or neither")
+        return 2
     suffix = run_suffix(cfg)
-    for kind in FINAL_KINDS:
+    for kind in () if args.force else FINAL_KINDS:  # a forced kind skips the CV ranking
         if _missing_stage(cfg.results_dir() / f"cv_{kind}{suffix}.csv", f"cv --model {kind}"):
             return 1
         if _missing_stage(cfg.models_dir() / f"final_{kind}{suffix}",
                           f"train-final --model {kind}"):
             return 1
     try:
-        path = select_final(cfg)
+        path = select_final(cfg, args.force, args.reason)
     except ValueError as exc:
         log.error("cannot select a final model: %s", exc)
         return 1
@@ -363,7 +366,10 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--test-station", choices=sorted(CFG.stations), help="test station")
     tf = sub.add_parser("train-final", help="Train the final bundle -> models/final_{model}/.")
     tf.add_argument("--model", required=True, choices=_FINAL_KINDS)
-    sub.add_parser("select-final", help="Copy the model chosen by CV to models/final/.")
+    sf = sub.add_parser("select-final", help="Copy the model chosen by CV to models/final/.")
+    sf.add_argument("--force", choices=_FINAL_KINDS,
+                    help="copy this kind's final bundle instead, whatever the CV says")
+    sf.add_argument("--reason", help="the ruling that forces it, e.g. R52 (kept in provenance)")
     return parser
 
 

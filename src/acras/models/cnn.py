@@ -24,7 +24,9 @@ _HEAD_UNITS = 32
 
 
 def device() -> torch.device:
-    """Apple MPS if available, else CPU."""
+    """CUDA if available, else Apple MPS, else CPU."""
+    if torch.cuda.is_available():
+        return torch.device("cuda")
     return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 
 
@@ -77,7 +79,11 @@ class CnnModel:
         self._cfg = cfg
         self._dev = device()
         torch.manual_seed(cfg.seed)
-        self._net = _Net(cfg.cnn_channels).to(self._dev)
+        self._net = self._make_net().to(self._dev)
+
+    def _make_net(self) -> nn.Module:
+        """The network, built right after the seed is set; subclasses swap in their own."""
+        return _Net(self._cfg.cnn_channels)
 
     def _inputs(
         self, x: WindowArrays, idx: np.ndarray | slice
