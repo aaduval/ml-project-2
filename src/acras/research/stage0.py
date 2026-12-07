@@ -1,6 +1,7 @@
-"""Stage-0 analysis from the research runner's caches (plan sections 4-6): X1, X2, X4, X5.
+"""Stage-0 analysis from the research runner's caches (plan sections 4-6): X1, X2, X4, X5, and
+the paired comparison of two runs.
 
-    python -m acras.research.stage0 --x1|--x2|--x4|--x5 --runs x0_cnn[,x0_hgb] [--folds 0,1]
+    python -m acras.research.stage0 --x1|--x2|--x4|--x5|--pair --runs x0_cnn[,x0_hgb] [--folds 0,1]
 
 Reads results/research/<run>/fold<k>/ (per-second PROP scores, truth, provenance.json),
 recomputes the research truth extras from the current tracks (refusing caches whose data
@@ -15,8 +16,11 @@ row carrying the code version and data fingerprint, with a provenance.json per c
         transform; the one picked on val against none with paired_stats.
   --x5  two runs (reference first): mean probability, mean logit and rank averages
         (optionally after --transform), each against the reference with paired_stats + Holm.
+  --pair two runs (reference first): each one's readout, the second against the reference with
+        paired_stats, and recall per station with its change (W-screen's station guard); on
+        val days the W-screen verdict.
 
-Seal: everything reads val days by default. --split test reads the test folds (X4/X5 only), and
+Seal: everything reads val days by default. --split test reads the test folds (X4, X5, --pair), and
 only with --unseal (X0 runs too); it is written under <out>/sealed/. X4 picks its transform on
 val days even then, and reads only none and that pick on the test folds.
 """
@@ -409,16 +413,75 @@ def x5(ref: list[Fold], other: list[Fold], names: tuple[str, str], cfg: Config,
     return {"average": t, "paired": paired, "paired_folds": pd.concat(per, ignore_index=True)}
 
 
+# --- paired comparison (W-screen, W-final) -----------------------------------------------------
+
+W_SCREEN_GAIN = 0.01  # recall_core and causal recall both up by at least this (CRNN spec 5.6)
+W_SCREEN_STATION_DROP = 0.03  # and no station's recall_core or causal recall down by more
+_BOUND_TOL = 1e-9  # recalls are count ratios: a change of exactly a bound is not lost to rounding
+_STATION_COLS = ["level", "n_core", "n_core_hit", "n_causal_hit", "recall_core", "recall_causal"]
+
+
+def station_recall(splits: list[FoldSplit], cfg: Config,
+                   inaudible: pd.DataFrame | None) -> pd.DataFrame:
+    """Per station (`level`), pooled over the folds: core passes, hits and both recalls, each
+    fold read at the threshold chosen on its val segments (as `readout`)."""
+    pts = []
+    for fs in splits:
+        th = threshold_for_far(fs.val_segs, fs.val_truth, cfg.max_fa_per_hour, cfg)
+        pts.append(pass_table(events_at(fs.segs, th, cfg), fs.truth, fs.segs, cfg,
+                              is_audible(fs.truth, inaudible)))
+    st = strata_recall(pd.concat(pts, ignore_index=True), cfg)
+    return st.loc[st["stratum"] == "station", _STATION_COLS].reset_index(drop=True)
+
+
+def w_screen(paired: pd.DataFrame, stations: pd.DataFrame) -> bool:
+    """W-screen: recall_core and causal recall both up by >= W_SCREEN_GAIN (`paired`'s delta)
+    and no station's `d_core` or `d_causal` below -W_SCREEN_STATION_DROP. A missing value
+    fails."""
+    d = paired.set_index("metric")["delta"]
+    gain = d.reindex(["recall_core", "recall_causal"]) >= W_SCREEN_GAIN - _BOUND_TOL
+    guard = stations[["d_core", "d_causal"]] >= -W_SCREEN_STATION_DROP - _BOUND_TOL
+    return bool(gain.all() and guard.to_numpy().all())
+
+
+def pair(ref: list[Fold], other: list[Fold], names: tuple[str, str], cfg: Config,
+         inaudible: pd.DataFrame | None, a: argparse.Namespace) -> dict[str, pd.DataFrame]:
+    """`names[1]` against the reference `names[0]` on the same folds: each one's readout (pooled,
+    with changes against the reference), paired_stats (one comparison: p_holm is its bootstrap
+    p) and recall per station with its change. On val days the W-screen verdict is logged and
+    joins the paired table."""
+    arms = [[f.split() for f in fs] for fs in (ref, other)]
+    rows = [{"method": n, "fold": str(f.k), **readout(fs, cfg, inaudible, a.n_chance, a.seed)}
+            for n, splits in zip(names, arms, strict=True)
+            for f, fs in zip(ref, splits, strict=True)]
+    readouts = _deltas(_pool(pd.DataFrame(rows), ["method"]), [], {"method": names[0]})
+    summary, per_fold = paired_stats(*arms, cfg, inaudible, a.n_boot, a.seed)
+    comparison = f"{names[0]} vs {names[1]}"
+    paired = summary.assign(comparison=comparison, p_holm=summary["p_boot"])
+    st = pd.concat([station_recall(s, cfg, inaudible).assign(method=n)
+                    for n, s in zip(names, arms, strict=True)], ignore_index=True)
+    base = st[st["method"] == names[0]].set_index("level")
+    st = st.assign(**{f"d_{m}": st[f"recall_{m}"] - st["level"].map(base[f"recall_{m}"])
+                      for m in ("core", "causal")})
+    if all(f.segs is f.val_segs for f in ref):
+        ok = w_screen(paired, st)
+        log.info("W-screen %s: %s", comparison, "pass" if ok else "fail")
+        paired = paired.assign(w_screen=ok)
+    return {"readouts": readouts, "paired": paired,
+            "paired_folds": per_fold.assign(comparison=comparison), "stations": st}
+
+
 # --- CLI ---------------------------------------------------------------------------------------
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m acras.research.stage0", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     tool = p.add_mutually_exclusive_group(required=True)
-    for t in ("x1", "x2", "x4", "x5"):
+    for t in ("x1", "x2", "x4", "x5", "pair"):
         tool.add_argument(f"--{t}", action="store_const", const=t, dest="tool")
     p.add_argument("--runs", required=True, type=lambda s: s.split(","),
-                   help="cached runs under results/research, comma list (X5: reference first)")
+                   help="cached runs under results/research, comma list (X5, --pair: reference "
+                        "first)")
     p.add_argument("--folds", type=lambda s: [int(f) for f in s.split(",")], default=None)
     p.add_argument("--split", choices=("val", "test"), default="val")
     p.add_argument("--unseal", action="store_true",
@@ -456,8 +519,8 @@ def main(argv: list[str] | None = None, cfg: Config = CFG) -> int:
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if a.tool in ("x1", "x2") and a.split != "val":
         p.error(f"--{a.tool} reads val days only")
-    if a.tool == "x5" and len(a.runs) != 2:
-        p.error("--x5 needs exactly two runs, the reference first")
+    if a.tool in ("x5", "pair") and (len(a.runs) != 2 or a.runs[0] == a.runs[1]):
+        p.error(f"--{a.tool} needs exactly two different runs, the reference first")
     sealed = a.split == "test"
     if sealed and not a.unseal:
         raise PermissionError(f"{a.runs}: test folds are sealed (X0 too); pass --unseal once "
@@ -473,9 +536,11 @@ def main(argv: list[str] | None = None, cfg: Config = CFG) -> int:
     meta = {"tool": a.tool, "runs": a.runs, "split": a.split, "code_version": sha,
             "data_fp": fp, "args": {k: str(v) for k, v in vars(a).items()},
             "caches": {r: {str(f.k): f.prov for f in fs} for r, fs in folds.items()}}
-    if a.tool == "x5":
-        tables = x5(folds[a.runs[0]], folds[a.runs[1]], (a.runs[0], a.runs[1]), cfg, inaudible, a)
-        _write(tables, out, f"x5_{a.runs[0]}_{a.runs[1]}_{a.split}", meta)
+    if a.tool in ("x5", "pair"):
+        tool = x5 if a.tool == "x5" else pair
+        tables = tool(folds[a.runs[0]], folds[a.runs[1]], (a.runs[0], a.runs[1]), cfg, inaudible,
+                      a)
+        _write(tables, out, f"{a.tool}_{a.runs[0]}_{a.runs[1]}_{a.split}", meta)
         return 0
     for r in a.runs:
         if a.tool == "x1":
