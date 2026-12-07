@@ -113,3 +113,26 @@ Anti-goals (failure even if the numbers look good)
 - The laptop is the default trainer; the cluster only if a run is slow.
 - One seed for selection; the CNN's noise bar is reused; the CNN stays beside the CRNN in
   `models/`.
+
+## 8. Supervisor requests folded into this plan (2026-12-08)
+
+From the supervisor call of 2026-12-07/08 (user's notes): the output is a 0-1 score every second
+that a person reads (no automatic decision), and they want one graph per model of detection rate
+against false alarms.
+
+1. Graph: for each model (baseline, CNN, CRNN), detection rate (recall_core, %) on the y axis
+   against false alarms per 24 h on a log x axis (1 to 1000), pooled over the CV folds' val days
+   (and, in Task 20, on the eval days), with the operating point of the threshold rule marked by
+   an x. For each false-alarm level, each fold takes the lowest threshold whose own FA/day stays
+   at or under that level; counts are summed over folds. A `report.py` function writes the CSV
+   and the figure; the report text stays the students' own (supervisor rule: no AI in the report).
+2. Readable scores: each bundle gets a monotone calibration map fitted on its threshold days
+   (isotonic on the per-second score against "this second is inside a core PROP pass", my call
+   of target), applied after the model in `score_sound`, so 0.7 means about 70 %. The threshold
+   is re-expressed on the calibrated scale; recall and false alarms are unchanged because the
+   map is monotone. Ties created by the isotonic steps must not change events: the builder checks
+   that every metric of the CNN bundle is identical before and after calibration, and falls back
+   to Platt scaling if they are not.
+
+Decided the same day, outside this plan: HGB stays the baseline (no Gaussian process); one study
+week each in April, May and September is added after Task 20.
