@@ -124,6 +124,7 @@ class Config:
         "2026-07-20",
         "2026-08-03",
         "2026-08-10",
+        "2026-05-25",  # R54: May, after the ACRAS2-8 outage of 8-17 May
     )
     study_weeks_winter: tuple[str, ...] = (
         "2025-10-13",
@@ -139,6 +140,8 @@ class Config:
         "2026-02-02",
         "2026-02-09",
         "2026-03-16",
+        "2026-04-13",  # R54: April
+        "2026-09-14",  # R54: September
     )
     eval_days: tuple[str, ...] = (
         "2025-07-02",
@@ -173,6 +176,9 @@ class Config:
         "2026-02-07",
         "2026-02-11",
         "2026-03-21",
+        "2026-05-27",  # R54 weeks (Wednesdays): May, April, September
+        "2026-04-15",
+        "2026-09-16",
     )
     robustness_days: tuple[str, ...] = ("2026-07-29", "2026-08-01")  # Tannay fault (Task 19)
     outage_days: dict[str, tuple[DateRange, ...]] = field(
