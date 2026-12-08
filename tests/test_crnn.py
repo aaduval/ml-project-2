@@ -62,3 +62,8 @@ def test_detector_resolves_crnn_kind():
 def test_crnn_refuses_motion_inputs():
     with pytest.raises(ValueError, match="cnn_motion"):
         CrnnModel(replace(CFG, cnn_motion=True))
+
+
+def test_crnn_refuses_noise_density_inputs():
+    with pytest.raises(ValueError, match="use_noise_density"):
+        CrnnModel(replace(CFG, use_noise_density=True))

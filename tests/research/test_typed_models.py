@@ -182,3 +182,12 @@ def test_typed_cnn_needs_both_prop_classes():
         TypedCnnModel(replace(CFG, cnn_max_epochs=1)).fit_targets(no_prop, p, tr)
     with pytest.raises(ValueError, match="PROP"):
         TypedBaselineModel().fit_targets(no_prop, p, tr)
+
+
+def test_typed_cnn_reads_noise_density_under_the_flag():
+    """The typed CNN shares CnnModel's inputs and network: one more direction channel."""
+    m = TypedCnnModel(replace(CFG, use_noise_density=True))
+    assert m._net.direction[0].in_channels == 226
+    x = random_windows(n=4)
+    busy = replace(x, nd=np.random.default_rng(1).random(x.nd.shape, dtype=np.float32))
+    assert not np.allclose(m.predict_proba_all(busy), m.predict_proba_all(x))

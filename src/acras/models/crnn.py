@@ -67,6 +67,9 @@ class CrnnModel(CnnModel):
         self._settings = settings  # _make_net reads it inside super().__init__
         if cfg.cnn_motion:
             raise ValueError("CrnnModel does not take motion inputs: set cnn_motion=False")
+        if cfg.use_noise_density:
+            raise ValueError("CrnnModel does not take noise-density inputs: set "
+                             "use_noise_density=False")
         super().__init__(cfg)
 
     @property

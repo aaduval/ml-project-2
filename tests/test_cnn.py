@@ -200,3 +200,54 @@ def test_cnn_meta_without_motion_key_loads_as_off(tmp_path):
     del meta["cnn_motion"]
     (tmp_path / "meta.json").write_text(json.dumps(meta))
     assert _first_dir_conv(CnnModel.load(tmp_path)).in_channels == 225
+
+
+ND = replace(CFG, use_noise_density=True)
+
+
+def with_nd(x, seed: int = 1):
+    """x with a random noise density per second."""
+    return replace(x, nd=np.random.default_rng(seed).random(x.nd.shape, dtype=np.float32))
+
+
+def test_cnn_reads_noise_density_only_under_the_flag():
+    x = random_windows(n=6)
+    busy = with_nd(x)
+    on = CnnModel(ND)
+    assert not np.allclose(on.predict_proba(busy), on.predict_proba(x))
+    off = CnnModel(CFG)
+    assert np.array_equal(off.predict_proba(busy), off.predict_proba(x))
+    _, direction = off._inputs(busy, slice(None))  # flag off: the inputs of before, az | el
+    want = np.concatenate([rotate_azimuth(busy.az), busy.el], axis=2).astype(np.float32)
+    assert np.array_equal(direction.cpu().numpy(), want.transpose(0, 2, 1))
+
+
+def test_noise_density_is_the_last_direction_channel():
+    x = with_nd(random_windows(n=3))
+    for cfg in (ND, replace(ND, cnn_motion=True)):
+        _, direction = CnnModel(cfg)._inputs(x, slice(None))
+        assert np.array_equal(direction[:, -1].cpu().numpy(), x.nd)
+
+
+def test_cnn_direction_width_with_noise_density():
+    assert _first_dir_conv(CnnModel(ND)).in_channels == 226
+    assert _first_dir_conv(CnnModel(replace(ND, cnn_motion=True))).in_channels == 229
+
+
+def test_cnn_noise_density_saves_loads_and_scores_identically(tmp_path, tiny_windows):
+    m = CnnModel(replace(ND, cnn_max_epochs=1))
+    m.fit(tiny_windows, tiny_windows)
+    m.save(tmp_path)
+    assert json.loads((tmp_path / "meta.json").read_text())["use_noise_density"] is True
+    back = CnnModel.load(tmp_path)
+    x = with_nd(tiny_windows.x)
+    assert _first_dir_conv(back).in_channels == 226
+    assert np.array_equal(back.predict_proba(x), m.predict_proba(x))
+
+
+def test_cnn_meta_without_noise_density_key_loads_as_off(tmp_path):
+    CnnModel(CFG).save(tmp_path)
+    meta = json.loads((tmp_path / "meta.json").read_text())
+    del meta["use_noise_density"]
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    assert _first_dir_conv(CnnModel.load(tmp_path)).in_channels == 225

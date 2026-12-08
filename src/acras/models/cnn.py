@@ -22,7 +22,9 @@ _META_FILE = "meta.json"
 _DIR_CHANNELS = 32  # fixed architecture (brief), not a tunable
 _HEAD_UNITS = 32
 _N_MOTION = 3  # motion_channels per second
-_MOTION_SCALE = 10.0  # fixed divisor, keeps deg/s velocities near the counts' range
+# Fixed divisor, keeps deg/s velocities near the counts' range. Saved _mo bundles depend on it:
+# changing it changes their inputs (meta.json does not record it).
+_MOTION_SCALE = 10.0
 
 
 def device() -> torch.device:
@@ -69,13 +71,14 @@ class _Net(nn.Module):
         )
 
     def forward(self, spec: torch.Tensor, direction: torch.Tensor) -> torch.Tensor:
-        """spec [b, 1, W, 163], direction [b, 225 (+3 with motion), W] -> logits [b]."""
+        """spec [b, 1, W, 163], direction [b, 225 (+3 motion, +1 noise density), W] -> logits."""
         joined = torch.cat([self.spectral(spec), self.direction(direction)], dim=1)
         return self.head(joined).squeeze(1)
 
 
 class CnnModel:
-    """WindowModel on spec, bearing-free az and el (x.nd is not used); early stopping on val AP."""
+    """WindowModel on spec, bearing-free az and el (and x.nd under use_noise_density); early
+    stopping on val AP."""
 
     def __init__(self, cfg: Config = CFG) -> None:
         self._cfg = cfg
@@ -85,13 +88,14 @@ class CnnModel:
 
     def _make_net(self) -> nn.Module:
         """The network, built right after the seed is set; subclasses swap in their own."""
-        extra = _N_MOTION if self._cfg.cnn_motion else 0
+        extra = (_N_MOTION if self._cfg.cnn_motion else 0) + int(self._cfg.use_noise_density)
         return _Net(self._cfg.cnn_channels, N_AZ + N_EL + extra)
 
     def _inputs(
         self, x: WindowArrays, idx: np.ndarray | slice
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """One batch cast from float16: spec as a 1-channel image, az|el as channels over time.
+        """One batch cast from float16: spec as a 1-channel image, az|el (then the motion
+        channels under cnn_motion, then x.nd under use_noise_density) as channels over time.
 
         Azimuth goes through `rotate_azimuth` here, so x keeps the raw arrays.
         """
@@ -99,6 +103,8 @@ class CnnModel:
         parts = [rotate_azimuth(x.az[idx]), x.el[idx]]
         if self._cfg.cnn_motion:  # from the raw az: velocities are rotation-invariant
             parts.append(motion_channels(x.az[idx], x.el[idx]) / _MOTION_SCALE)
+        if self._cfg.use_noise_density:
+            parts.append(x.nd[idx][..., None])
         az_el = np.concatenate(parts, axis=2).astype(np.float32)
         direction = torch.from_numpy(az_el).transpose(1, 2)
         return spec.to(self._dev), direction.to(self._dev)
@@ -159,6 +165,7 @@ class CnnModel:
                     "model": "cnn",
                     "cnn_channels": list(self._cfg.cnn_channels),
                     "cnn_motion": self._cfg.cnn_motion,
+                    "use_noise_density": self._cfg.use_noise_density,
                 }
             )
         )
@@ -167,7 +174,8 @@ class CnnModel:
     def load(cls, path: Path) -> "CnnModel":
         meta = json.loads((path / _META_FILE).read_text())
         cfg = replace(
-            CFG, cnn_channels=tuple(meta["cnn_channels"]), cnn_motion=meta.get("cnn_motion", False)
+            CFG, cnn_channels=tuple(meta["cnn_channels"]), cnn_motion=meta.get("cnn_motion", False),
+            use_noise_density=meta.get("use_noise_density", False),
         )
         model = cls(cfg)
         state = torch.load(path / _WEIGHTS_FILE, map_location="cpu", weights_only=True)
