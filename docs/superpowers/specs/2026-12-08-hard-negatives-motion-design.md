@@ -28,7 +28,7 @@ chance level shifts the aircraft geometry by 10-60 min (20 draws).
 
 Matched rate vs chance: 36 % vs 4 % (jet/heli in truth), 7 % vs 2 % (no aircraft), 8 % vs 0.4 %
 (untracked). About a quarter of the false alarms are jets or helicopters the model really heard
-(113 of the 121 at ACRAS2-8 for jets: 100 of 113); this replaces the earlier arrival-window
+(jets: 100 of 113 at ACRAS2-8); this replaces the earlier arrival-window
 time-shift estimate (12.5 %), which could not see direction. 71 % (336) are explained by no tracked
 aircraft: flight data cannot say whether they are aircraft without a transponder or other sounds.
 Their median sound elevation is 28 deg (11 % below 10 deg; 6 % at ACRAS1-8, 15 % at ACRAS2-8),
