@@ -358,3 +358,41 @@ def test_cli_names_the_run_and_parses_folds(monkeypatch):
     assert calls[1][-1] == {"seal": True, "unseal": True, "allow_dirty": True}
     with pytest.raises(SystemExit):
         run.main(["--exp", "nope"])
+
+
+def _capture_run(monkeypatch, *argv):
+    called = {}
+
+    def fake(name, make, cfg, folds=None, **kw):
+        called.update(name=name, make=make, cfg=cfg)
+
+    monkeypatch.setattr(run, "run_experiment", fake)
+    assert run.main(["--folds", "0", *argv]) == 0
+    return called
+
+
+def test_arm_runs_are_named_by_the_arm_only(monkeypatch):
+    called = _capture_run(monkeypatch, "--exp", "x22b_cnn_hn_jet")
+    assert called["name"] == "x22b_cnn_hn_jet"
+    assert called["cfg"].hard_negatives and called["cfg"].hard_neg_pool == "jet"
+
+
+def test_arm_with_another_seed_keeps_the_seed_suffix(monkeypatch):
+    called = _capture_run(monkeypatch, "--exp", "x22a_cnn_mo", "--seed", "7")
+    assert called["name"] == "x22a_cnn_mo_seed7" and called["cfg"].cnn_motion
+
+
+def test_the_four_arms_are_registered():
+    assert set(run.EXPERIMENT_FLAGS) == {
+        "x22a_cnn_mo", "x22b_cnn_hn_jet", "x22c_cnn_hn_all", "x22d_cnn_nd"}
+    assert set(run.EXPERIMENT_FLAGS) <= set(EXPERIMENTS)
+    assert run.FINAL_EXPERIMENTS["x22d_cnn_nd"] == "cnn"
+    assert run.FINAL_EXPERIMENTS["x20b_crnn"] == "crnn"
+
+
+def test_provenance_records_the_run_flags(tiny_study):
+    cfg = replace(tiny_study, use_noise_density=True)
+    run_experiment("flagged", lambda c: MeanModel(), cfg, folds=[0])
+    fold = cfg.results_dir() / "research" / "flagged" / "fold0"
+    prov = json.loads((fold / "provenance.json").read_text())
+    assert prov["flags"]["use_noise_density"] is True and prov["flags"]["cnn_motion"] is False

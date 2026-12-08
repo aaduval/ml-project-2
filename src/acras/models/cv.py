@@ -484,14 +484,20 @@ def _candidate(cfg: Config, kind: str) -> ModelBundle:
     return b
 
 
-def select_final(cfg: Config, force: str | None = None, reason: str | None = None) -> Path:
+def select_final(cfg: Config, force: str | None = None, reason: str | None = None,
+                 promote: bool = False) -> Path:
     """Copy final_{kind}{run_suffix} of the kind with the higher CV mean recall_core (tie: lower
     mean fa_per_hour) to models/final{run_suffix}/, with both CV means as `selected_by`.
 
     `force` skips the CV ranking: final_{force}{run_suffix} is copied whatever the CV says, with
     `selected_by` = {"forced": force, "reason": reason} (the ruling that chose it). Raises
     ValueError if a candidate bundle is missing or its flags differ from cfg's, or if `force` is
-    not a built-in kind. Eval days play no part."""
+    not a built-in kind. Eval days play no part.
+
+    `promote` (needs `force` and `reason`) writes models/final whatever run_suffix(cfg): the
+    bundle of a flagged run becomes the final model."""
+    if promote and (force is None or reason is None):
+        raise ValueError("promote needs both force and reason")
     if force is not None:
         if force not in BUILTIN_KINDS:
             raise ValueError(f"unknown model kind {force!r}; built-in kinds: {BUILTIN_KINDS}")
@@ -502,7 +508,7 @@ def select_final(cfg: Config, force: str | None = None, reason: str | None = Non
         bundles = {kind: _candidate(cfg, kind) for kind in FINAL_KINDS}
         best = max(FINAL_KINDS, key=lambda k: (means[k]["recall_core"], -means[k]["fa_per_hour"]))
         b, selected_by = bundles[best], means
-    path = cfg.models_dir() / f"final{run_suffix(cfg)}"
+    path = cfg.models_dir() / ("final" if promote else f"final{run_suffix(cfg)}")
     save_bundle(dataclasses.replace(b, provenance={**b.provenance, "selected_by": selected_by}),
                 path)
     log.info("selected %s: %s", best, selected_by)

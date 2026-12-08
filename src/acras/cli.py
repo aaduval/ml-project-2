@@ -308,13 +308,18 @@ def _cmd_train_final(args: argparse.Namespace, cfg: Config) -> int:
 
     make = None
     if args.exp is not None:
-        from acras.research.run import CRNN_EXPERIMENTS  # torch: CRNN variants only
+        from acras.research.run import (  # torch: experiments only
+            EXPERIMENTS,
+            FINAL_EXPERIMENTS,
+            experiment_config,
+        )
 
-        if args.model != "crnn" or args.exp not in CRNN_EXPERIMENTS:
-            log.error("--exp goes with --model crnn and names a CRNN experiment: %s",
-                      ", ".join(CRNN_EXPERIMENTS))
+        if FINAL_EXPERIMENTS.get(args.exp) != args.model:
+            log.error("--exp must name an experiment trained as --model %s: %s", args.model,
+                      ", ".join(e for e, k in FINAL_EXPERIMENTS.items() if k == args.model))
             return 2
-        make = CRNN_EXPERIMENTS[args.exp]
+        make = EXPERIMENTS[args.exp]
+        cfg = experiment_config(args.exp, cfg)
     if _model_inputs_missing(cfg):
         return 1
     log.info("final %s bundle in %s", args.model, train_final(args.model, cfg, make))
@@ -327,6 +332,16 @@ def _cmd_select_final(args: argparse.Namespace, cfg: Config) -> int:
     if (args.force is None) != (args.reason is None):
         log.error("give both --force and --reason, or neither")
         return 2
+    if args.promote and args.force is None:
+        log.error("--promote needs --force and --reason")
+        return 2
+    if args.exp is not None:
+        from acras.research.run import FINAL_EXPERIMENTS, experiment_config  # torch
+
+        if args.exp not in FINAL_EXPERIMENTS:
+            log.error("--exp must name one of: %s", ", ".join(FINAL_EXPERIMENTS))
+            return 2
+        cfg = experiment_config(args.exp, cfg)
     suffix = run_suffix(cfg)
     for kind in () if args.force else FINAL_KINDS:  # a forced kind skips the CV ranking
         if _missing_stage(cfg.results_dir() / f"cv_{kind}{suffix}.csv", f"cv --model {kind}"):
@@ -335,7 +350,7 @@ def _cmd_select_final(args: argparse.Namespace, cfg: Config) -> int:
                           f"train-final --model {kind}"):
             return 1
     try:
-        path = select_final(cfg, args.force, args.reason)
+        path = select_final(cfg, args.force, args.reason, args.promote)
     except ValueError as exc:
         log.error("cannot select a final model: %s", exc)
         return 1
@@ -443,12 +458,16 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--test-station", choices=sorted(CFG.stations), help="test station")
     tf = sub.add_parser("train-final", help="Train the final bundle -> models/final_{model}/.")
     tf.add_argument("--model", required=True, choices=_FINAL_KINDS)
-    tf.add_argument("--exp", help="the registered CRNN variant to train (with --model crnn), "
-                                  "e.g. x20b_crnn; default: the CRNN's default settings")
+    tf.add_argument("--exp", help="the registered experiment to train, with its flags and the "
+                                  "--model it trains as (x20b_crnn: crnn, x22b_cnn_hn_jet: cnn); "
+                                  "default: the model's default settings")
     sf = sub.add_parser("select-final", help="Copy the model chosen by CV to models/final/.")
     sf.add_argument("--force", choices=_FINAL_KINDS,
                     help="copy this kind's final bundle instead, whatever the CV says")
     sf.add_argument("--reason", help="the ruling that forces it, e.g. R52 (kept in provenance)")
+    sf.add_argument("--exp", help="read the bundle of this experiment's flags (x22b_cnn_hn_jet)")
+    sf.add_argument("--promote", action="store_true",
+                    help="write models/final whatever the flags (needs --force and --reason)")
     cb = sub.add_parser("calibrate-bundle",
                         help="Fit a bundle's 0-1 score calibration on its threshold val days.")
     cb.add_argument("--model-dir", required=True, type=Path, help="bundle to calibrate in place")

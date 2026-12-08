@@ -707,9 +707,10 @@ def test_train_final_cli_exp_picks_a_crnn_variant(tiny_study, monkeypatch, caplo
     def train_final_cli(*flags: str) -> int:
         return _cmd_train_final(build_parser().parse_args(["train-final", *flags]), tiny_study)
 
-    assert train_final_cli("--model", "cnn", "--exp", "x20b_crnn") == 2  # --exp is crnn only
+    assert train_final_cli("--model", "cnn", "--exp", "x20b_crnn") == 2  # kind mismatch
     assert "--exp" in caplog.text
-    assert train_final_cli("--model", "crnn", "--exp", "x0_cnn") == 2  # not a crnn experiment
+    assert train_final_cli("--model", "crnn", "--exp", "x22a_cnn_mo") == 2  # kind mismatch
+    assert train_final_cli("--model", "crnn", "--exp", "x0_cnn") == 2  # not a final experiment
     assert train_final_cli("--model", "crnn", "--exp", "x99_crnn") == 2  # not registered
     assert calls == []
     assert train_final_cli("--model", "crnn", "--exp", "x20b_crnn") == 0
@@ -760,3 +761,39 @@ def test_transfer_cli_season_flags_come_in_pairs(tiny_study, caplog, flags):
     assert _cmd_transfer(args, tiny_study) == 2
     assert "--train and --test" in caplog.text
     assert not list(tiny_study.results_dir().glob("transfer_*"))
+
+
+def test_train_final_cli_exp_applies_the_arm_flags(tiny_study, monkeypatch):
+    from acras.cli import _cmd_train_final, build_parser
+    from acras.models import cv
+
+    seen = []
+    monkeypatch.setattr(cv, "train_final",
+                        lambda kind, cfg, make=None: seen.append((kind, cfg)) or Path("b"))
+    args = build_parser().parse_args(["train-final", "--model", "cnn", "--exp", "x22b_cnn_hn_jet"])
+    assert _cmd_train_final(args, tiny_study) == 0
+    assert seen[0][0] == "cnn" and seen[0][1].hard_negatives
+
+
+def test_promote_writes_models_final_from_a_flagged_bundle(tiny_study):
+    cfg = replace(tiny_study, cnn_max_epochs=1)
+    flagged = replace(cfg, hard_negatives=True)
+    path = train_final("cnn", flagged)
+    assert path == cfg.models_dir() / "final_cnn_hn_jet"
+    out = select_final(flagged, force="cnn", reason="R56", promote=True)
+    assert out == cfg.models_dir() / "final"
+    assert load_bundle(out).provenance["selected_by"] == {"forced": "cnn", "reason": "R56"}
+
+
+def test_promote_needs_force_and_reason(tmp_cfg):
+    with pytest.raises(ValueError, match="promote"):
+        select_final(tmp_cfg, promote=True)
+    with pytest.raises(ValueError, match="promote"):
+        select_final(tmp_cfg, force="cnn", promote=True)
+
+
+def test_select_final_cli_promote_needs_force_and_reason(tmp_cfg, caplog):
+    from acras.cli import _cmd_select_final
+
+    assert _cmd_select_final(select_final_args("--promote"), tmp_cfg) == 2
+    assert _cmd_select_final(select_final_args("--force", "cnn", "--promote"), tmp_cfg) == 2

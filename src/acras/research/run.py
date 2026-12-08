@@ -35,7 +35,7 @@ import numpy as np
 import pandas as pd
 
 from acras.aircraft_types import AircraftClass
-from acras.config import CFG, Config
+from acras.config import CFG, FLAG_FIELDS, Config
 from acras.dataset import fold_split, slot_days
 from acras.detector import ModelBundle, score_sound, scoring_config
 from acras.download import SoundSlot, assert_not_eval, load_sound
@@ -98,7 +98,31 @@ EXPERIMENTS: dict[str, Callable[[Config], Any]] = {
     "x9c_cnn3_prop_only": lambda cfg: TypedCnnModel(
         cfg, dataclasses.replace(TypedCnnSettings(), head_weights=(1.0, 0.0, 0.0))),
     **CRNN_EXPERIMENTS,
+    # X22 (hard negatives and motion spec 2026-12-08, 5.6): the CNN with one change each
+    "x22a_cnn_mo": _cnn,
+    "x22b_cnn_hn_jet": _cnn,
+    "x22c_cnn_hn_all": _cnn,
+    "x22d_cnn_nd": _cnn,
 }
+
+# The config flags each arm turns on; the arm's name carries them, so no run_suffix is added
+EXPERIMENT_FLAGS: dict[str, dict[str, Any]] = {
+    "x22a_cnn_mo": {"cnn_motion": True},
+    "x22b_cnn_hn_jet": {"hard_negatives": True, "hard_neg_pool": "jet"},
+    "x22c_cnn_hn_all": {"hard_negatives": True, "hard_neg_pool": "all"},
+    "x22d_cnn_nd": {"use_noise_density": True},
+}
+
+# The experiments `train-final --exp` can train as a final bundle -> the model kind they train as
+FINAL_EXPERIMENTS: dict[str, str] = {
+    **dict.fromkeys(CRNN_EXPERIMENTS, "crnn"),
+    **dict.fromkeys(EXPERIMENT_FLAGS, "cnn"),
+}
+
+
+def experiment_config(exp: str, cfg: Config) -> Config:
+    """`cfg` with the flags of experiment `exp` (unchanged for an experiment without any)."""
+    return dataclasses.replace(cfg, **EXPERIMENT_FLAGS.get(exp, {}))
 
 
 class _Heads:
@@ -239,6 +263,7 @@ def _fold(
     `show_test`. Mined hard negatives go to the fold's provenance.json as hard_negatives_mined."""
     cfg = study.cfg
     prov = {"git_sha": sha, "data_fp": data_fingerprint(cfg)}
+    flags = {f: getattr(cfg, f) for f in FLAG_FIELDS}
     every = cv._all_stations(cfg)
     train_groups, val, test_group = fold_split(k, cfg.n_groups)
     maps = cv._fold_maps(study, train_groups, (every,))
@@ -254,7 +279,7 @@ def _fold(
     settings = getattr(model.model, "settings", {})
     prov["settings"] = json.dumps(settings, sort_keys=True)
     cache.mkdir(parents=True, exist_ok=True)
-    meta = {"fold": k, **prov, "settings": settings,
+    meta = {"fold": k, **prov, "settings": settings, "flags": flags,
             **({"hard_negatives_mined": mined} if mined else {})}
     (cache / "provenance.json").write_text(json.dumps(meta, indent=1, sort_keys=True))
     for split in slots:
@@ -379,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = dataclasses.replace(CFG, seed=args.seed)
     name = (args.exp + ("" if args.seed == CFG.seed else f"_seed{args.seed}")
             + cv.run_suffix(cfg))
-    run_experiment(name, EXPERIMENTS[args.exp], cfg, args.folds,
+    run_experiment(name, EXPERIMENTS[args.exp], experiment_config(args.exp, cfg), args.folds,
                    seal=not args.exp.startswith("x0_"), unseal=args.unseal,
                    allow_dirty=args.allow_dirty_src)
     return 0
