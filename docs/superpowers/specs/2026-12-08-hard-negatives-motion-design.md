@@ -32,7 +32,19 @@ Matched rate vs chance: 36 % vs 4 % (jet/heli in truth), 7 % vs 2 % (no aircraft
 time-shift estimate (12.5 %), which could not see direction. 71 % (336) are explained by no tracked
 aircraft: flight data cannot say whether they are aircraft without a transponder or other sounds.
 Their median sound elevation is 28 deg (11 % below 10 deg; 6 % at ACRAS1-8, 15 % at ACRAS2-8),
-so most do not come from ground level. The CRNN's
+so most do not come from ground level. A 20 deg tolerance changes little (JET/HELI 121 -> 129,
+chance 4 % -> 9 %).
+
+Airport path (the user's concern, 2026-12-08: jets always arrive on the same axis, to and from
+Geneva airport, so hard negatives could overfit it). Absolute bearings, for analysis only: at
+ACRAS2-8, 88 of the 100 jet-matched false alarms and 128 of its 198 other false alarms come from
+one side (30-150 deg), the airport path; ACRAS1-8, far from the airport, has few jets (22) and no
+dominant direction. A cross-station check cannot test this (the user: the other station has few
+jets in range). But at ACRAS2-8, 169 of its 208 val core propeller passes (81 %) fly the same
+sector (CNN val recall 0.834 there, 0.795 outside), so the path is shared by both classes: a model
+that learned "airport path = jet" would miss most ACRAS2-8 propellers. The risk therefore shows as
+recall lost on those passes, which the airport-path guard (5.7) watches. R36 keeps the bearing out
+of every model. The CRNN's
 extra false alarms (R53) are almost all non-aircraft sounds, at ACRAS2-8 and around dawn; HGB's are
 non-aircraft sounds at night. The models are confident on them (median peak 0.996).
 
@@ -148,7 +160,10 @@ Anti-goals
    pass the W-screen, one combined arm `x22e_cnn_combo` runs with the flags of every passing arm
    (with both hard-negative arms passing, the one with the better min-rule value), and joins the
    comparison.
-   W-screen on val (both recalls up by at least 0.01, no station down by more than 0.03; the
+   W-screen on val (both recalls up by at least 0.01, no station down by more than 0.03, and the
+   airport-path guard: core recall of ACRAS2-8 propeller passes whose bearing at closest approach
+   lies in 30-150 deg not down by more than 0.03 (bearing from the tracks, used only to define
+   this slice); W-final keeps the same guard next to its station guard; the
    readout also reports false alarms per 24 h by kind, no-aircraft / jet / untracked). The best
    by the min rule is registered, read once on the test folds (W-final, six conditions). If it
    wins, `train-final` with its flags writes `models/final{suffix}` (R40 naming unchanged) and a
@@ -184,3 +199,6 @@ Anti-goals
 - Per-station quota; round 1 = the arm's own model without hard negatives.
 - Candidates with the fold sweep flag are dropped (beyond UNSURE).
 - Task 20 falls back to the R54 CNN if W-final is not read by 12 Dec evening.
+- Airport-path guard on ACRAS2-8 propeller recall instead of a cross-station check. Limit for the
+  report: with one station near an airport, transfer to another airport's geometry cannot be
+  tested.
