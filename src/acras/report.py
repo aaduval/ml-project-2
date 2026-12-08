@@ -6,7 +6,6 @@ Events use the bundle's stored threshold on raw scores (R51: calibration is for 
 Day = day_hours_utc (06:00-22:00 UTC), night = the rest.
 """
 
-import dataclasses
 import logging
 import math
 from dataclasses import dataclass
@@ -30,6 +29,7 @@ from acras.evaluate import (
     pass_outcomes,
     pool_counts,
     summarize,
+    summarize_outcomes,
     threshold_candidates,
     wilson_interval,
 )
@@ -71,11 +71,13 @@ def _score_held_out(b: ModelBundle, cfg: Config) -> list[_HeldOutDay]:
     return out
 
 
-def _in_period(seg: ScoredSegment, period: str, cfg: Config) -> ScoredSegment:
-    """seg with its seconds outside `period` unscored (NaN): they make no event, scored hour
-    or scorable pass second."""
-    keep = is_daytime(seg.ts, cfg) == (period == "day")
-    return dataclasses.replace(seg, scores=np.where(keep, seg.scores, np.float32(np.nan)))
+def _pass_time(truth: pd.DataFrame) -> np.ndarray:
+    """Sound time of each pass's closest approach, taken as the midpoint of the interval its
+    scorability is judged on (`pass_outcomes`: the core for core passes, else arrival)."""
+    core = truth["core"].to_numpy(dtype=bool)
+    a = np.where(core, truth["core_start"], truth["arr_start"]).astype(np.int64)
+    b = np.where(core, truth["core_end"], truth["arr_end"]).astype(np.int64)
+    return (a + b) // 2
 
 
 def _concat(frames: list[pd.DataFrame]) -> pd.DataFrame:
@@ -87,6 +89,11 @@ def evaluate_days(bundle_path: Path, cfg: Config, force: bool = False) -> pd.Dat
     """One row per station x held-out day x period: station, day (ISO), period (day/night),
     split (eval for cfg.eval_days, robustness for cfg.robustness_days), season, then the
     `summarize(..., bands=True)` counts and rates at the bundle's stored threshold.
+
+    Each day is scored and matched whole, so scorability and hits are judged on the whole day;
+    then each pass goes to the period of its closest approach (`_pass_time`), each event to
+    the period of its start (as `threshold_for_far` counts daytime alarms) and each scored
+    second to its own, so a station-day's two rows sum exactly to its whole-day counts.
 
     Writes, under results/ with name {kind}{run_suffix}: eval_passes_ (the scorable
     `pass_outcomes` rows of each period), eval_events_ (the matched events), curve_
@@ -108,15 +115,19 @@ def evaluate_days(bundle_path: Path, cfg: Config, force: bool = False) -> pd.Dat
         raise ValueError("no eval day has sound: run `acras download-eval`")
     rows, passes, events = [], [], []
     for d in days:
+        m = match_events(events_from_scores(d.seg, b.threshold, cfg), d.truth, [d.seg], cfg)
+        po = pass_outcomes(m, d.truth, [d.seg], cfg)
+        sec_day = is_daytime(d.seg.ts[np.isfinite(d.seg.scores)], cfg)
+        pass_day, event_day = is_daytime(_pass_time(d.truth), cfg), is_daytime(m["start_ts"], cfg)
         for period in PERIODS:
-            seg = _in_period(d.seg, period, cfg)
-            m = match_events(events_from_scores(seg, b.threshold, cfg), d.truth, [seg], cfg)
+            want = period == "day"
+            pp, mp = po[pass_day == want], m[event_day == want]
             key = {"station": d.station, "day": d.day, "period": period, "split": d.split,
                    "season": season_of(day_start(date.fromisoformat(d.day)))}
-            rows.append(key | summarize(m, d.truth, [seg], cfg, bands=True))
-            po = pass_outcomes(m, d.truth, [seg], cfg)
-            passes.append(po[po["scorable"]].assign(**key))
-            events.append(m.assign(**key))
+            hours = int((sec_day == want).sum()) / HOUR_S
+            rows.append(key | summarize_outcomes(pp, mp, hours, bands=True))
+            passes.append(pp[pp["scorable"]].assign(**key))
+            events.append(mp.assign(**key))
     truth = _concat_truth([d.truth for d in ev]).drop_duplicates(  # a pass over midnight
         ["station", "pass_id"], keep="last", ignore_index=True)
     out = {"eval_passes": _concat(passes), "eval_events": _concat(events),
@@ -257,7 +268,8 @@ def _cv_table(cfg: Config) -> pd.DataFrame | None:
 
 def make_figures(cfg: Config) -> list[Path]:
     """Aggregate figures (report/figures/) and tables (results/table_*.csv) from the results of
-    each kind that has them; returns the paths written.
+    each kind that has them; returns the paths written. Every name ends in run_suffix(cfg)
+    (empty with the default flags), like the results it reads.
 
     - detection_curve.png, the supervisors' graph (design 8.1): recall_core (%) against false
       alarms per day, log x 1-1000, one line per curve_{kind}.csv read at LEVELS, an x at the
@@ -267,14 +279,14 @@ def make_figures(cfg: Config) -> list[Path]:
       table_band (PROP passes) and table_engine (core passes).
     - table_cv: `paired_cv` CNN - baseline per CV fold, plus the energy-only reference row.
     """
-    figs = cfg.report_dir() / "figures"
+    figs, sfx = cfg.report_dir() / "figures", run_suffix(cfg)
     curves, evals = _by_kind(cfg, "curve"), _by_kind(cfg, "eval")
     passes = _by_kind(cfg, "eval_passes")
     written, tables = [], {}
     if curves or evals:
         figs.mkdir(parents=True, exist_ok=True)
     if curves:
-        png = figs / "detection_curve.png"
+        png = figs / f"detection_curve{sfx}.png"
         plot_curves({k: _at_levels(c) for k, c in curves.items()},
                     {k: _operating_point(e) for k, e in evals.items() if k in curves}, png)
         written.append(png)
@@ -288,12 +300,13 @@ def make_figures(cfg: Config) -> list[Path]:
         tables["band"] = _recall_table(prop, ["model", "split", "band"])
         tables["engine"] = _recall_table(prop[prop["core"].astype(bool)],
                                          ["model", "split", "engine"])
-        _plot_bands(tables["band"], figs / "recall_by_band.png")
-        written.append(figs / "recall_by_band.png")
+        bars = figs / f"recall_by_band{sfx}.png"
+        _plot_bands(tables["band"], bars)
+        written.append(bars)
     if (cv := _cv_table(cfg)) is not None:
         tables["cv"] = cv
     for name, t in tables.items():
-        path = cfg.results_dir() / f"table_{name}.csv"
+        path = cfg.results_dir() / f"table_{name}{sfx}.csv"
         t.to_csv(path, index=False)
         written.append(path)
     return written

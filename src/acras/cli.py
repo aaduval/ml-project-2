@@ -382,9 +382,10 @@ def _cmd_evaluate_days(args: argparse.Namespace, cfg: Config) -> int:
 
 
 def _cmd_review_list(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.models.cv import run_suffix
     from acras.report import unmatched_for_review
 
-    path = args.model_dir or cfg.models_dir() / "final"
+    path = args.model_dir or cfg.models_dir() / f"final{run_suffix(cfg)}"
     if not (path / "meta.json").is_file():
         log.error("no model bundle at %s: run `acras select-final` or give --model-dir", path)
         return 1
@@ -393,7 +394,7 @@ def _cmd_review_list(args: argparse.Namespace, cfg: Config) -> int:
     except FileNotFoundError as exc:
         log.error("%s", exc)
         return 1
-    out = cfg.results_dir() / "manual_check.csv"
+    out = cfg.results_dir() / f"manual_check{run_suffix(cfg)}.csv"
     r.to_csv(out, index=False)
     log.info("wrote %d unmatched detections to check to %s", len(r), out)
     return 0

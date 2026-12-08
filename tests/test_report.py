@@ -1,16 +1,27 @@
 import logging
 import shutil
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import numpy as np
 import pandas as pd
 import pytest
 from helpers import spy, ts
 
-from acras.evaluate import TRUTH_COLS, ScoredSegment
-from acras.models.cv import train_final
+from acras.detector import load_bundle
+from acras.download import plan_eval_slots
+from acras.evaluate import (
+    TRUTH_COLS,
+    ScoredSegment,
+    events_from_scores,
+    match_events,
+    summarize,
+)
+from acras.flights import passes_path
+from acras.labels import load_delta
+from acras.models.cv import _score_slot, train_final, truth_for_day
 from acras.report import (
+    _at_levels,
     evaluate_days,
     heldout_curve,
     make_figures,
@@ -54,15 +65,42 @@ def test_evaluate_days_rows(tiny_study_with_eval):
     assert {"engine", "band", "detected", "period", "split"} <= set(passes.columns)
 
 
-def test_periods_split_seconds_and_passes_by_utc_hour(tiny_study_with_eval):
-    cfg = tiny_study_with_eval  # sound 05:00-06:05 UTC, the aircraft at 05:05
-    df = evaluate_days(train_final("baseline", cfg), cfg).set_index(["station", "day", "period"])
-    for st in cfg.stations:
+def test_rows_use_the_stored_raw_threshold_and_periods_by_utc_hour(tiny_study_with_eval,
+                                                                    monkeypatch):
+    cfg = tiny_study_with_eval  # sound 05:00-06:05 UTC; the tone's pass straddles 06:00
+    path = train_final("baseline", cfg)
+    calls = spy(monkeypatch, "acras.report.events_from_scores")
+    df = evaluate_days(path, cfg).set_index(["station", "day", "period"])
+    n = 2 * len(cfg.eval_days)  # one whole-day call per station-day, before the curve's
+    assert [c.args[1] for c in calls[:n]] == [load_bundle(path).threshold] * n
+    cpa = {"ACRAS1-8": "night", "ACRAS2-8": "day"}  # closest at 05:59:40 and 06:00:43
+    for st, period in cpa.items():
+        other = "day" if period == "night" else "night"
         for day in cfg.eval_days:
-            night, day_ = df.loc[(st, day, "night")], df.loc[(st, day, "day")]
-            assert day_["scored_hours"] == pytest.approx(300 / 3600)  # 06:00-06:05
-            assert 0.9 < night["scored_hours"] < 1.0  # less the first seconds' missing history
-            assert (night["n_core_passes"], day_["n_core_passes"]) == (1, 0)
+            assert df.loc[(st, day, period), ["n_core_passes", "n_core_hit"]].tolist() == [1, 1]
+            assert df.loc[(st, day, other), ["n_core_passes", "n_core_hit"]].tolist() == [0, 0]
+            assert df.loc[(st, day, "day"), "scored_hours"] == pytest.approx(300 / 3600)
+            assert 0.9 < df.loc[(st, day, "night"), "scored_hours"] < 1.0  # less warm-up
+
+
+def test_day_and_night_rows_sum_to_the_whole_day(tiny_study_with_eval):
+    cfg = tiny_study_with_eval
+    path = train_final("baseline", cfg)
+    df = evaluate_days(path, cfg)
+    ev = pd.read_csv(cfg.results_dir() / "eval_events_baseline.csv")
+    hour = ev[["start_ts", "end_ts"]] % 86_400 // 3600
+    assert ((hour["start_ts"] < 6) & (hour["end_ts"] >= 6)).any()  # an event across 06:00
+    b, passes, delta = load_bundle(path), pd.read_parquet(passes_path(cfg)), load_delta(cfg)
+    counts = [c for c in df.columns if c.startswith("n_")] + ["scored_hours"]
+    for day in map(date.fromisoformat, cfg.eval_days):
+        truth = truth_for_day(cfg, day, sorted(cfg.stations), passes, delta)
+        for slot in plan_eval_slots([day], cfg):
+            seg, t = _score_slot(b, slot, cfg), truth[truth["station"] == slot.station]
+            m = match_events(events_from_scores(seg, b.threshold, cfg), t, [seg], cfg)
+            whole = summarize(m, t, [seg], cfg, bands=True)
+            rows = df[(df["station"] == slot.station) & (df["day"] == day.isoformat())]
+            assert len(rows) == 2
+            assert rows[counts].sum().to_dict() == pytest.approx({c: whole[c] for c in counts})
 
 
 def test_robustness_days_reported_separately(tiny_study_with_eval, monkeypatch):
@@ -99,6 +137,17 @@ def test_heldout_curve_counts_false_alarms_per_day(tmp_cfg):
     assert top["fa_per_day_daytime"] == pytest.approx(1 / 2 * 24)  # 06:00-08:00 only
 
 
+def test_at_levels_reads_a_non_monotone_curve_by_first_exceed():
+    curve = pd.DataFrame({"threshold": [0.1, 0.2, 0.3, 0.4, 0.5],
+                          "fa_per_day": [3.0, 0.5, 4.0, 1.5, 0.2],  # alarms merge at 0.2
+                          "recall_core": [0.9, 0.8, 0.7, 0.6, 0.5]})
+    at = _at_levels(curve).set_index("target_fa_day")
+    # from 0.5 down, 4.0 at 0.3 first exceeds 2/day: 0.4 (not 0.2, the lowest under 2)
+    assert at.loc[2, ["threshold", "fa_day", "recall_core", "reached"]].tolist() == [
+        0.4, 1.5, 60.0, True]
+    assert at.loc[1000, "threshold"] == 0.1 and at.loc[1, "threshold"] == 0.5
+
+
 def test_paired_cv_differences():
     a = cv_frame(recall_core=[0.5, 0.6], fa_per_hour=[1.0, 0.8])
     b = cv_frame(recall_core=[0.7, 0.6], fa_per_hour=[0.9, 0.9])
@@ -111,14 +160,15 @@ def test_paired_cv_differences():
 
 
 def test_review_list_only_unmatched(tiny_study_with_eval):
-    cfg = tiny_study_with_eval
+    cfg = held_out_split(tiny_study_with_eval)
     path = train_final("baseline", cfg)
     with pytest.raises(FileNotFoundError, match="acras evaluate-days --model baseline"):
         unmatched_for_review(path, cfg, n=5)  # it never scores held-out days itself
     evaluate_days(path, cfg)
     r = unmatched_for_review(path, cfg, n=5)
-    assert set(r["outcome"]) <= {"untracked", "false_alarm"} and len(r) <= 5
-    events = pd.read_csv(cfg.results_dir() / "eval_events_baseline.csv")
+    assert set(r["outcome"]) <= {"untracked", "false_alarm"} and 0 < len(r) <= 5
+    assert set(r["day"]) <= set(cfg.eval_days)  # not the robustness day
+    events = pd.read_csv(cfg.results_dir() / "eval_events_baseline.csv").query("split == 'eval'")
     assert len(r) == min(5, events["outcome"].isin(["untracked", "false_alarm"]).sum())
     assert {"station", "start_utc", "end_utc"} <= set(r.columns)
 
@@ -168,6 +218,10 @@ def test_make_figures_draws_the_supervisors_graph(tiny_study_with_eval, monkeypa
     res = cfg.results_dir()
     for name in ("eval", "eval_passes", "curve"):  # a second model; no crnn files
         shutil.copy(res / f"{name}_baseline.csv", res / f"{name}_cnn.csv")
+    rows = pd.read_csv(res / "eval_baseline.csv")
+    rob = rows["split"] == "robustness"
+    rows.loc[rob, ["n_false_alarm", "n_core_passes"]] += 100  # would move the x if pooled in
+    rows.to_csv(res / "eval_baseline.csv", index=False)
     drawn = spy(monkeypatch, "acras.report.plot_curves")
     paths = make_figures(cfg)
     [call] = drawn
@@ -202,6 +256,15 @@ def test_make_figures_writes_the_paired_cv_table(tmp_cfg):
     assert list(t.index) == ["0", "1", "mean", "std", "energy_mean"]
     assert t.loc["mean", "recall_core"] == pytest.approx(0.1)
     assert t.loc["energy_mean", "recall_core"] == 9.0  # the energy table's own mean row
+
+
+def test_figures_and_tables_carry_the_run_suffix(tmp_cfg):
+    cfg = replace(tmp_cfg, use_noise_density=True)
+    cfg.results_dir().mkdir(parents=True)
+    for kind in ("baseline", "cnn"):
+        cv_frame(recall_core=[0.5], fa_per_hour=[1.0]).to_csv(
+            cfg.results_dir() / f"cv_{kind}_nd.csv", index=False)
+    assert make_figures(cfg) == [cfg.results_dir() / "table_cv_nd.csv"]
 
 
 def test_figures_cli_with_nothing_to_draw(tmp_cfg, caplog):
