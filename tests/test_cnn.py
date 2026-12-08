@@ -213,30 +213,35 @@ def test_cnn_meta_without_motion_key_loads_as_off(tmp_path):
 
 
 ND = replace(CFG, use_noise_density=True)
+N_CELLS = N_AZ * N_EL  # a noise map's density sums to 1 over its cells: 1 / N_CELLS if uniform
 
 
 def with_nd(x, seed: int = 1):
-    """x with a random noise density per second."""
-    return replace(x, nd=np.random.default_rng(seed).random(x.nd.shape, dtype=np.float32))
+    """x with a noise density per second of a real map's order, 1 / N_CELLS (uniform) to 2e-3."""
+    rng = np.random.default_rng(seed)
+    return replace(x, nd=rng.uniform(1 / N_CELLS, 2e-3, x.nd.shape).astype(np.float32))
 
 
 def test_cnn_reads_noise_density_only_under_the_flag():
     x = random_windows(n=6)
-    busy = with_nd(x)
+    a, b = with_nd(x, seed=1), with_nd(x, seed=2)
     on = CnnModel(ND)
-    assert not np.allclose(on.predict_proba(busy), on.predict_proba(x))
+    assert not np.allclose(on.predict_proba(a), on.predict_proba(b))
     off = CnnModel(CFG)
-    assert np.array_equal(off.predict_proba(busy), off.predict_proba(x))
-    _, direction = off._inputs(busy, slice(None))  # flag off: the inputs of before, az | el
-    want = np.concatenate([rotate_azimuth(busy.az), busy.el], axis=2).astype(np.float32)
+    assert np.array_equal(off.predict_proba(a), off.predict_proba(b))
+    _, direction = off._inputs(a, slice(None))  # flag off: the inputs of before, az | el
+    want = np.concatenate([rotate_azimuth(a.az), a.el], axis=2).astype(np.float32)
     assert np.array_equal(direction.cpu().numpy(), want.transpose(0, 2, 1))
 
 
-def test_noise_density_is_the_last_direction_channel():
+def test_noise_density_is_the_last_direction_channel_scaled_to_order_one():
     x = with_nd(random_windows(n=3))
+    uniform = replace(x, nd=np.full_like(x.nd, 1 / N_CELLS))
     for cfg in (ND, replace(ND, cnn_motion=True)):
-        _, direction = CnnModel(cfg)._inputs(x, slice(None))
-        assert np.array_equal(direction[:, -1].cpu().numpy(), x.nd)
+        m = CnnModel(cfg)
+        nd = m._inputs(x, slice(None))[1][:, -1].cpu().numpy()
+        assert np.array_equal(nd, x.nd * float(N_CELLS)) and 0.5 <= nd.max() <= 20
+        assert np.allclose(m._inputs(uniform, slice(None))[1][:, -1].cpu().numpy(), 1.0)
 
 
 def test_cnn_direction_width_with_noise_density():

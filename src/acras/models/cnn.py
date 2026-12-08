@@ -25,6 +25,10 @@ _N_MOTION = 3  # motion_channels per second
 # Fixed divisor, keeps deg/s velocities near the counts' range. Saved _mo bundles depend on it:
 # changing it changes their inputs (meta.json does not record it).
 _MOTION_SCALE = 10.0
+# Fixed factor on x.nd: a noise map's density sums to 1 over its N_AZ * N_EL cells, so a uniform
+# map reads 1 (raw values, ~1e-4 to 1e-3, would vanish beside the counts). Saved _nd CNN bundles
+# depend on it: changing it changes their inputs (meta.json does not record it).
+_ND_SCALE = float(N_AZ * N_EL)
 
 
 def device() -> torch.device:
@@ -95,7 +99,8 @@ class CnnModel:
         self, x: WindowArrays, idx: np.ndarray | slice
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """One batch cast from float16: spec as a 1-channel image, az|el (then the motion
-        channels under cnn_motion, then x.nd under use_noise_density) as channels over time.
+        channels under cnn_motion, then x.nd x _ND_SCALE under use_noise_density) as channels
+        over time.
 
         Azimuth goes through `rotate_azimuth` here, so x keeps the raw arrays.
         """
@@ -104,7 +109,7 @@ class CnnModel:
         if self._cfg.cnn_motion:  # from the raw az: velocities are rotation-invariant
             parts.append(motion_channels(x.az[idx], x.el[idx]) / _MOTION_SCALE)
         if self._cfg.use_noise_density:
-            parts.append(x.nd[idx][..., None])
+            parts.append(x.nd[idx][..., None] * _ND_SCALE)
         az_el = np.concatenate(parts, axis=2).astype(np.float32)
         direction = torch.from_numpy(az_el).transpose(1, 2)
         return spec.to(self._dev), direction.to(self._dev)

@@ -189,5 +189,6 @@ def test_typed_cnn_reads_noise_density_under_the_flag():
     m = TypedCnnModel(replace(CFG, use_noise_density=True))
     assert m._net.direction[0].in_channels == 226
     x = random_windows(n=4)
-    busy = replace(x, nd=np.random.default_rng(1).random(x.nd.shape, dtype=np.float32))
-    assert not np.allclose(m.predict_proba_all(busy), m.predict_proba_all(x))
+    a, b = (replace(x, nd=np.random.default_rng(s).uniform(1 / 8100, 2e-3, x.nd.shape)
+                    .astype(np.float32)) for s in (1, 2))  # a real noise map's order
+    assert not np.allclose(m.predict_proba_all(a), m.predict_proba_all(b))
