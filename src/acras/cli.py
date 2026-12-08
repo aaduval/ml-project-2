@@ -245,6 +245,8 @@ def _cmd_build_dataset(args: argparse.Namespace, cfg: Config) -> int:
 _MODEL_KINDS = ("baseline", "cnn", "crnn", "energy")
 _FINAL_KINDS = ("baseline", "cnn", "crnn")
 _SEASONS = ("summer", "winter")
+_EXP_HELP = ("a final experiment (x22b_cnn_hn_jet): read and write the files of its flags' "
+             "suffix")
 
 
 def _folds_arg(text: str) -> list[int]:
@@ -303,23 +305,32 @@ def _cmd_transfer(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _arm_config(exp: str | None, cfg: Config, model: str | None = None) -> Config | None:
+    """cfg with the flags of the final experiment `exp` (cfg itself without one); None, with the
+    error logged, if `exp` is not in FINAL_EXPERIMENTS or (given `model`) trains as another kind."""
+    if exp is None:
+        return cfg
+    from acras.research.run import FINAL_EXPERIMENTS, experiment_config  # torch
+
+    if FINAL_EXPERIMENTS.get(exp) is None or model not in (None, FINAL_EXPERIMENTS[exp]):
+        log.error("--exp must name one of: %s", ", ".join(
+            e for e, k in FINAL_EXPERIMENTS.items() if model in (None, k)))
+        return None
+    return experiment_config(exp, cfg)
+
+
 def _cmd_train_final(args: argparse.Namespace, cfg: Config) -> int:
     from acras.models.cv import train_final
 
+    arm = _arm_config(args.exp, cfg, args.model)
+    if arm is None:
+        return 2
+    cfg = arm
     make = None
     if args.exp is not None:
-        from acras.research.run import (  # torch: experiments only
-            EXPERIMENTS,
-            FINAL_EXPERIMENTS,
-            experiment_config,
-        )
+        from acras.research.run import EXPERIMENTS  # torch: experiments only
 
-        if FINAL_EXPERIMENTS.get(args.exp) != args.model:
-            log.error("--exp must name an experiment trained as --model %s: %s", args.model,
-                      ", ".join(e for e, k in FINAL_EXPERIMENTS.items() if k == args.model))
-            return 2
         make = EXPERIMENTS[args.exp]
-        cfg = experiment_config(args.exp, cfg)
     if _model_inputs_missing(cfg):
         return 1
     log.info("final %s bundle in %s", args.model, train_final(args.model, cfg, make))
@@ -335,13 +346,10 @@ def _cmd_select_final(args: argparse.Namespace, cfg: Config) -> int:
     if args.promote and args.force is None:
         log.error("--promote needs --force and --reason")
         return 2
-    if args.exp is not None:
-        from acras.research.run import FINAL_EXPERIMENTS, experiment_config  # torch
-
-        if args.exp not in FINAL_EXPERIMENTS:
-            log.error("--exp must name one of: %s", ", ".join(FINAL_EXPERIMENTS))
-            return 2
-        cfg = experiment_config(args.exp, cfg)
+    arm = _arm_config(args.exp, cfg)
+    if arm is None:
+        return 2
+    cfg = arm
     suffix = run_suffix(cfg)
     for kind in () if args.force else FINAL_KINDS:  # a forced kind skips the CV ranking
         if _missing_stage(cfg.results_dir() / f"cv_{kind}{suffix}.csv", f"cv --model {kind}"):
@@ -378,6 +386,10 @@ def _cmd_evaluate_days(args: argparse.Namespace, cfg: Config) -> int:
     from acras.models.cv import run_suffix
     from acras.report import evaluate_days
 
+    arm = _arm_config(args.exp, cfg, args.model)
+    if arm is None:
+        return 2
+    cfg = arm
     path = cfg.models_dir() / f"final_{args.model}{run_suffix(cfg)}"
     if not (path / "meta.json").is_file():
         log.error("no %s bundle at %s: run `acras train-final --model %s` first", args.model,
@@ -400,7 +412,15 @@ def _cmd_review_list(args: argparse.Namespace, cfg: Config) -> int:
     from acras.models.cv import run_suffix
     from acras.report import unmatched_for_review
 
-    path = args.model_dir or cfg.models_dir() / f"final{run_suffix(cfg)}"
+    arm = _arm_config(args.exp, cfg)
+    if arm is None:
+        return 2
+    cfg, name = arm, "final"
+    if args.exp is not None:  # the arm's bundle, as evaluate-days --exp reads it
+        from acras.research.run import FINAL_EXPERIMENTS
+
+        name = f"final_{FINAL_EXPERIMENTS[args.exp]}"
+    path = args.model_dir or cfg.models_dir() / f"{name}{run_suffix(cfg)}"
     if not (path / "meta.json").is_file():
         log.error("no model bundle at %s: run `acras select-final` or give --model-dir", path)
         return 1
@@ -418,7 +438,10 @@ def _cmd_review_list(args: argparse.Namespace, cfg: Config) -> int:
 def _cmd_figures(args: argparse.Namespace, cfg: Config) -> int:
     from acras.report import make_figures
 
-    paths = make_figures(cfg)
+    arm = _arm_config(args.exp, cfg)
+    if arm is None:
+        return 2
+    paths = make_figures(arm)
     if not paths:
         log.error("nothing to draw: run `acras evaluate-days --model <kind>` or `acras cv` first")
         return 1
@@ -477,11 +500,15 @@ def build_parser() -> argparse.ArgumentParser:
                     help="evaluates models/final_{model}/")
     ed.add_argument("--force", action="store_true",
                     help="read the held-out days again, overwriting results/eval_{model}.csv")
+    ed.add_argument("--exp", help=_EXP_HELP)
     rl = sub.add_parser("review-list",
                         help="Random unmatched held-out detections -> results/manual_check.csv.")
     rl.add_argument("--model-dir", type=Path, default=None,
-                    help="bundle whose evaluate-days events to sample (default: models/final)")
-    sub.add_parser("figures", help="Report figures and tables -> report/figures/, results/.")
+                    help="bundle whose evaluate-days events to sample (default: models/final, "
+                         "with --exp the arm's models/final_{model}{suffix})")
+    rl.add_argument("--exp", help=_EXP_HELP)
+    fg = sub.add_parser("figures", help="Report figures and tables -> report/figures/, results/.")
+    fg.add_argument("--exp", help=_EXP_HELP)
     return parser
 
 

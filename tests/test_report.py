@@ -272,3 +272,44 @@ def test_figures_cli_with_nothing_to_draw(tmp_cfg, caplog):
 
     assert _cmd_figures(build_parser().parse_args(["figures"]), tmp_cfg) == 1
     assert "acras evaluate-days" in caplog.text
+
+
+ARM = "x22a_cnn_mo"  # cnn_motion only: no mining, so a quick final bundle
+
+
+def report_cli(cfg, *argv: str) -> int:
+    from acras import cli
+
+    handler = {"evaluate-days": cli._cmd_evaluate_days, "review-list": cli._cmd_review_list,
+               "figures": cli._cmd_figures}[argv[0]]
+    return handler(cli.build_parser().parse_args(list(argv)), cfg)
+
+
+def test_report_commands_target_an_arm(tiny_study_with_eval):
+    from acras.research.run import experiment_config
+
+    cfg = replace(held_out_split(tiny_study_with_eval), cnn_max_epochs=1)
+    assert train_final("cnn", experiment_config(ARM, cfg)) == cfg.models_dir() / "final_cnn_mo"
+    assert report_cli(cfg, "evaluate-days", "--model", "cnn") == 1  # no default-flag bundle
+    assert report_cli(cfg, "evaluate-days", "--model", "cnn", "--exp", ARM) == 0
+    res = cfg.results_dir()
+    for stem in ("eval", "eval_passes", "eval_events", "curve"):
+        assert (res / f"{stem}_cnn_mo.csv").exists() and not (res / f"{stem}_cnn.csv").exists()
+    assert report_cli(cfg, "review-list", "--exp", ARM) == 0  # the bundle evaluate-days read
+    assert (res / "manual_check_mo.csv").exists() and not (res / "manual_check.csv").exists()
+    assert report_cli(cfg, "figures", "--exp", ARM) == 0
+    figs = cfg.report_dir() / "figures"
+    assert (figs / "detection_curve_mo.png").exists() and (res / "table_band_mo.csv").exists()
+    assert not (figs / "detection_curve.png").exists()
+
+
+@pytest.mark.parametrize("argv", [
+    ("evaluate-days", "--model", "baseline", "--exp", ARM),  # the arm trains as a cnn
+    ("evaluate-days", "--model", "crnn", "--exp", ARM),
+    ("evaluate-days", "--model", "cnn", "--exp", "x0_cnn"),  # not a final experiment
+    ("review-list", "--exp", "x0_cnn"),
+    ("figures", "--exp", "x99_cnn"),  # not registered
+])
+def test_report_commands_refuse_an_unknown_or_mismatched_arm(tmp_cfg, caplog, argv):
+    assert report_cli(tmp_cfg, *argv) == 2
+    assert "--exp" in caplog.text and not tmp_cfg.results_dir().exists()
