@@ -359,6 +359,12 @@ def test_calibration_round_trips(tmp_path):
     assert load_bundle(tmp_path / "m").calibration is None
 
 
+def test_provenance_records_training_flags():
+    p = make_provenance(replace(CFG, hard_negatives=True, cnn_motion=True), [0], [1], {})
+    assert (p["hard_negatives"], p["hard_neg_pool"], p["hard_neg_ratio"], p["cnn_motion"]) == (
+        True, "jet", 1.0, True)
+
+
 @pytest.mark.parametrize("stdout,expected", [("M a.py\n", True), ("", False), (None, None)])
 def test_provenance_git_dirty(monkeypatch, stdout, expected):
     def fake_run(cmd, **kw):

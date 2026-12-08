@@ -105,6 +105,13 @@ class Config:
     # Spec 6.8: training windows get a time-reversed copy each (never early-stopping windows,
     # threshold days or test slots).
     augment_time_reverse: bool = True
+    # Hard negatives and motion inputs (spec 2026-12-08-hard-negatives-motion-design): mined
+    # false alarms join training as extra negatives (pool "jet" or "all", ratio = hard : random
+    # negatives); cnn_motion feeds the CNN the motion channels. All off by default.
+    hard_negatives: bool = False
+    hard_neg_pool: str = "jet"
+    hard_neg_ratio: float = 1.0
+    cnn_motion: bool = False
     fault_db: float = -95.0
     fault_band_hz: tuple[int, int] = (400, 800)  # inclusive; LF column k is k Hz
     fault_hours_utc: tuple[int, int] = (0, 4)
@@ -230,6 +237,14 @@ class Config:
 
 
 CFG = Config()
+
+# Training flags that make two bundles or runs different: they name outputs (cv.run_suffix) and
+# are checked by select_final. use_noise_density lives in a bundle's scoring config, the rest in
+# its provenance.
+FLAG_FIELDS: tuple[str, ...] = (
+    "use_noise_density", "augment_time_reverse", "hard_negatives", "hard_neg_pool",
+    "hard_neg_ratio", "cnn_motion",
+)
 
 
 def data_dir() -> Path:

@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from acras.background import NoiseMap, map_from_counts, none_counts_by_season
-from acras.config import Config, season_of
+from acras.config import CFG, FLAG_FIELDS, Config, season_of
 from acras.dataset import (
     WindowArrays,
     WindowSet,
@@ -273,10 +273,13 @@ def _fit_bundle(
 
 
 def run_suffix(cfg: Config) -> str:
-    """Name suffix of a run's outputs: "" for default flags, else "_nd" (use_noise_density) then
-    "_norev" (no time-reverse augmentation), so a flagged run never overwrites the default one."""
-    return ("_nd" if cfg.use_noise_density else "") + (
-        "" if cfg.augment_time_reverse else "_norev")
+    """Name suffix of a run's outputs: "" for default flags, else "_nd" (use_noise_density), "_norev"
+    (no time-reverse augmentation), "_hn_{pool}" (hard_negatives) and "_mo" (cnn_motion), in that
+    order, so a flagged run never overwrites the default one."""
+    return (("_nd" if cfg.use_noise_density else "")
+            + ("" if cfg.augment_time_reverse else "_norev")
+            + (f"_hn_{cfg.hard_neg_pool}" if cfg.hard_negatives else "")
+            + ("_mo" if cfg.cnn_motion else ""))
 
 
 def cv_table(fold_rows: list[dict[str, Any]]) -> pd.DataFrame:
@@ -426,11 +429,11 @@ def _cv_means(cfg: Config, kind: str) -> dict[str, float]:
 
 
 def _check_flags(b: ModelBundle, path: Path, cfg: Config) -> None:
-    """Raise ValueError if the bundle was trained with other site or augmentation flags than cfg."""
-    got = {"use_noise_density": b.config.get("use_noise_density"),
-           "augment_time_reverse": b.provenance.get("augment_time_reverse")}
-    want = {"use_noise_density": cfg.use_noise_density,
-            "augment_time_reverse": cfg.augment_time_reverse}
+    """Raise ValueError if the bundle was trained with other training flags than cfg. A flag the
+    bundle does not record (trained before it existed) reads as its default."""
+    got = {f: (b.config if f == "use_noise_density" else b.provenance).get(f, getattr(CFG, f))
+           for f in FLAG_FIELDS}
+    want = {f: getattr(cfg, f) for f in FLAG_FIELDS}
     if got != want:
         raise ValueError(f"{path} was trained with {got}, but select_final runs with {want}")
 

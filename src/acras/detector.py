@@ -21,7 +21,7 @@ from acras.background import (
     save_noise_map,
     sweep_mask,
 )
-from acras.config import CFG, Config, season_of
+from acras.config import CFG, FLAG_FIELDS, Config, season_of
 from acras.dataset import fill_noise_density, sliding_windows
 from acras.evaluate import ScoredSegment
 from acras.models import WindowModel
@@ -120,7 +120,7 @@ def make_provenance(
         "train_groups": list(train_groups),
         "threshold_groups": list(threshold_groups),
         "seed": cfg.seed,
-        "augment_time_reverse": cfg.augment_time_reverse,
+        **{f: getattr(cfg, f) for f in FLAG_FIELDS if f != "use_noise_density"},
         "sklearn_version": metadata.version("scikit-learn"),
         "torch_version": metadata.version("torch"),  # without importing torch
     }

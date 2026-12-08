@@ -39,6 +39,7 @@ from acras.evaluate import (
 from acras.models.crnn import CrnnSettings
 from acras.models.cv import (
     Filter,
+    _check_flags,
     cv_table,
     run_cv,
     run_suffix,
@@ -430,6 +431,26 @@ def test_run_suffix_names_the_training_flags(tmp_cfg):
     assert run_suffix(replace(tmp_cfg, augment_time_reverse=False)) == "_norev"
     both = replace(tmp_cfg, use_noise_density=True, augment_time_reverse=False)
     assert run_suffix(both) == "_nd_norev"
+
+
+@pytest.mark.parametrize("flags, suffix", [
+    ({}, ""),
+    ({"hard_negatives": True}, "_hn_jet"),
+    ({"hard_negatives": True, "hard_neg_pool": "all"}, "_hn_all"),
+    ({"hard_neg_pool": "all"}, ""),  # the pool means nothing without hard_negatives
+    ({"cnn_motion": True}, "_mo"),
+    ({"use_noise_density": True, "augment_time_reverse": False, "hard_negatives": True,
+      "hard_neg_pool": "all", "cnn_motion": True}, "_nd_norev_hn_all_mo"),
+])
+def test_run_suffix_names_every_flag(tmp_cfg, flags, suffix):
+    assert run_suffix(replace(tmp_cfg, **flags)) == suffix
+
+
+def test_check_flags_rejects_other_hard_negative_flags(tmp_cfg, tmp_path):
+    b = bundle_with(MeanModel(), provenance={"augment_time_reverse": True, "hard_negatives": False})
+    _check_flags(b, tmp_path, tmp_cfg)  # the keys a pre-flag bundle lacks read as defaults
+    with pytest.raises(ValueError, match="hard_negatives"):
+        _check_flags(b, tmp_path, replace(tmp_cfg, hard_negatives=True))
 
 
 def test_default_flags_keep_the_default_file_names(tiny_study):
