@@ -217,6 +217,12 @@ def test_pair_of_identical_arms_changes_nothing(study):
     assert set(t["paired"]["comparison"]) == {"a vs b"}
     assert (t["paired"]["p_holm"] == t["paired"]["p_boot"]).all()  # a family of one
     assert not t["paired"]["w_screen"].any()  # no gain, so no pass
+    air = t["airport_path"]
+    assert set(air["method"]) == {"a", "b"} and set(air["level"]) == {"ACRAS2-8 30-150"}
+    assert (air["d_core"].dropna() == 0).all()
+    kinds = t["fa_kinds"].set_index("method")
+    assert set(kinds.index) == {"a", "b"} and (kinds["hours"] > 0).all()
+    assert (kinds[["jet_overlap", "untracked", "no_aircraft"]] >= 0).all(axis=None)
 
 
 def test_pair_station_changes_are_read_against_the_reference(study):
@@ -240,17 +246,20 @@ def test_pair_station_changes_are_read_against_the_reference(study):
     assert not t["paired"]["w_screen"].iloc[0]
 
 
+_PATH_OK = pd.DataFrame({"level": ["ACRAS2-8 30-150"], "d_core": [0.0]})
+
+
 def test_w_screen_rule():
     paired = pd.DataFrame({"metric": ["recall_core", "recall_causal"], "delta": [0.011, 0.010]})
     ok = pd.DataFrame({"d_core": [0.02, -0.03], "d_causal": [0.0, -0.03]})
-    assert stage0.w_screen(paired, ok)
-    assert not stage0.w_screen(paired.assign(delta=[0.011, 0.009]), ok)
-    assert not stage0.w_screen(paired.assign(delta=[0.009, 0.011]), ok)
-    assert not stage0.w_screen(paired, ok.assign(d_core=[0.02, -0.031]))
-    assert not stage0.w_screen(paired, ok.assign(d_causal=[-0.031, 0.0]))
+    assert stage0.w_screen(paired, ok, _PATH_OK)
+    assert not stage0.w_screen(paired.assign(delta=[0.011, 0.009]), ok, _PATH_OK)
+    assert not stage0.w_screen(paired.assign(delta=[0.009, 0.011]), ok, _PATH_OK)
+    assert not stage0.w_screen(paired, ok.assign(d_core=[0.02, -0.031]), _PATH_OK)
+    assert not stage0.w_screen(paired, ok.assign(d_causal=[-0.031, 0.0]), _PATH_OK)
     # recalls are count ratios: a change of exactly a bound passes despite float rounding
     edge = pd.DataFrame({"d_core": [97 / 100 - 1.0], "d_causal": [0.0]})
-    assert stage0.w_screen(paired.assign(delta=[0.57 - 0.56, 0.011]), edge)
+    assert stage0.w_screen(paired.assign(delta=[0.57 - 0.56, 0.011]), edge, _PATH_OK)
 
 
 def test_pair_test_split_needs_unseal(study, monkeypatch):
@@ -263,7 +272,7 @@ def test_pair_test_split_needs_unseal(study, monkeypatch):
 def test_pair_writes_its_tables_and_the_verdict_on_val_only(study, tmp_path):
     out = ["--out", str(tmp_path)]
     stage0.main(["--pair", "--runs", "x0_hgb,x0_twin", *SMALL, *out], study)
-    for t in ("readouts", "paired", "paired_folds", "stations"):
+    for t in ("readouts", "paired", "paired_folds", "stations", "airport_path", "fa_kinds"):
         assert (tmp_path / f"pair_{t}_x0_hgb_x0_twin_val.csv").exists()
     meta = json.loads((tmp_path / "pair_x0_hgb_x0_twin_val.provenance.json").read_text())
     assert meta["tool"] == "pair" and set(meta["caches"]) == {"x0_hgb", "x0_twin"}
@@ -278,3 +287,13 @@ def test_pair_writes_its_tables_and_the_verdict_on_val_only(study, tmp_path):
     assert not list(tmp_path.glob("*_test.*"))
     with pytest.raises(SystemExit):
         stage0.main(["--pair", "--runs", "x0_hgb", *out], study)
+
+
+def test_w_screen_airport_path_guard():
+    paired = pd.DataFrame({"metric": ["recall_core", "recall_causal"], "delta": [0.02, 0.02]})
+    ok = pd.DataFrame({"d_core": [0.0], "d_causal": [0.0]})
+    path = pd.DataFrame({"level": ["ACRAS2-8 30-150"], "d_core": [-0.031]})
+    assert not stage0.w_screen(paired, ok, path)
+    assert stage0.w_screen(paired, ok, path.assign(d_core=-0.029))
+    assert not stage0.w_screen(paired, ok, path.assign(d_core=np.nan))  # no slice passes
+    assert not stage0.w_screen(paired, ok, path.iloc[:0])

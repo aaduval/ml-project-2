@@ -82,6 +82,21 @@ def fa_events(tagged: pd.DataFrame, events: list[Event], cfg: Config) -> list[Ev
             if i in fa and i not in hit and bool(is_daytime(e.start_ts, cfg))]
 
 
+def fa_kinds(events: list[Event], truth: pd.DataFrame, segs: list[ScoredSegment],
+             cfg: Config) -> dict[str, int]:
+    """False-alarm events (not rows) by kind: jet_overlap (a wrong_type row), else untracked (an
+    untracked row), else no_aircraft. An event with a hit row is not a false alarm."""
+    tagged = match_tagged(events, truth, segs, cfg)
+    out = dict.fromkeys(("jet_overlap", "untracked", "no_aircraft"), 0)
+    for _, g in tagged.groupby("event"):
+        o = set(g["outcome"])
+        if o & set(_DETECTED):
+            continue
+        out["jet_overlap" if "wrong_type" in o else "untracked" if "untracked" in o
+            else "no_aircraft"] += 1
+    return out
+
+
 def events_at(segs: list[ScoredSegment], th: float, cfg: Config) -> list[Event]:
     return [e for s in segs for e in events_from_scores(s, th, cfg)]
 

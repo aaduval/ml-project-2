@@ -17,7 +17,8 @@ row carrying the code version and data fingerprint, with a provenance.json per c
   --x5  two runs (reference first): mean probability, mean logit and rank averages
         (optionally after --transform), each against the reference with paired_stats + Holm.
   --pair two runs (reference first): each one's readout, the second against the reference with
-        paired_stats, and recall per station with its change (W-screen's station guard); on
+        paired_stats, recall per station with its change (W-screen's station guard), the airport-path
+        slice's recall change (ACRAS2-8 passes at 30-150 deg), false alarms per 24 h by kind; on
         val days the W-screen verdict.
 
 Seal: everything reads val days by default. --split test reads the test folds (X4, X5, --pair), and
@@ -29,6 +30,7 @@ import argparse
 import dataclasses
 import json
 import logging
+from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -46,12 +48,14 @@ from acras.evaluate import (
 )
 from acras.labels import inaudible_path, load_delta
 from acras.models import cv
+from acras.research.airport import airport_path_recall
 from acras.research.attribution import (
     chance_hits,
     events_at,
     excess_share,
     fa_counts,
     fa_events,
+    fa_kinds,
     fa_rate_counts,
     match_tagged,
     oracle_ceilings,
@@ -434,14 +438,31 @@ def station_recall(splits: list[FoldSplit], cfg: Config,
     return st.loc[st["stratum"] == "station", _STATION_COLS].reset_index(drop=True)
 
 
-def w_screen(paired: pd.DataFrame, stations: pd.DataFrame) -> bool:
+def w_screen(paired: pd.DataFrame, stations: pd.DataFrame, path: pd.DataFrame) -> bool:
     """W-screen: recall_core and causal recall both up by >= W_SCREEN_GAIN (`paired`'s delta)
-    and no station's `d_core` or `d_causal` below -W_SCREEN_STATION_DROP. A missing value
-    fails."""
+    and no station's `d_core` or `d_causal` below -W_SCREEN_STATION_DROP, nor the airport-path
+    slice's `d_core` (`path`, as `airport_path_recall` with d_core). A missing value fails."""
     d = paired.set_index("metric")["delta"]
     gain = d.reindex(["recall_core", "recall_causal"]) >= W_SCREEN_GAIN - _BOUND_TOL
     guard = stations[["d_core", "d_causal"]] >= -W_SCREEN_STATION_DROP - _BOUND_TOL
-    return bool(gain.all() and guard.to_numpy().all())
+    air = path["d_core"] >= -W_SCREEN_STATION_DROP - _BOUND_TOL
+    return bool(gain.all() and guard.to_numpy().all() and not path.empty and air.all())
+
+
+def _fa_kind_table(arms: list[list[FoldSplit]], rows: list[dict], names: tuple[str, str],
+                   cfg: Config) -> pd.DataFrame:
+    """Per method: false-alarm events per 24 h of each `fa_kinds` kind, each fold at the threshold
+    and over the scored hours of its `readout` row, pooled over the folds."""
+    out = []
+    for n, splits in zip(names, arms, strict=True):
+        mine = [r for r in rows if r["method"] == n]
+        counts = Counter()
+        for fs, r in zip(splits, mine, strict=True):
+            counts.update(fa_kinds(events_at(fs.segs, r["threshold"], cfg), fs.truth, fs.segs, cfg))
+        hours = sum(r["hours"] for r in mine)
+        out.append({"method": n, "hours": hours,
+                    **{k: 24 * v / hours if hours else np.nan for k, v in counts.items()}})
+    return pd.DataFrame(out)
 
 
 def pair(ref: list[Fold], other: list[Fold], names: tuple[str, str], cfg: Config,
@@ -463,12 +484,18 @@ def pair(ref: list[Fold], other: list[Fold], names: tuple[str, str], cfg: Config
     base = st[st["method"] == names[0]].set_index("level")
     st = st.assign(**{f"d_{m}": st[f"recall_{m}"] - st["level"].map(base[f"recall_{m}"])
                       for m in ("core", "causal")})
+    air = pd.concat([airport_path_recall(s, cfg, inaudible).assign(method=n)
+                     for n, s in zip(names, arms, strict=True)], ignore_index=True)
+    air = air.assign(d_core=air["recall_core"] - air["level"].map(
+        air[air["method"] == names[0]].set_index("level")["recall_core"]))
+    kinds = _fa_kind_table(arms, rows, names, cfg)
     if all(f.segs is f.val_segs for f in ref):
-        ok = w_screen(paired, st)
+        ok = w_screen(paired, st, air[air["method"] == names[1]])
         log.info("W-screen %s: %s", comparison, "pass" if ok else "fail")
         paired = paired.assign(w_screen=ok)
     return {"readouts": readouts, "paired": paired,
-            "paired_folds": per_fold.assign(comparison=comparison), "stations": st}
+            "paired_folds": per_fold.assign(comparison=comparison), "stations": st,
+            "airport_path": air, "fa_kinds": kinds}
 
 
 # --- CLI ---------------------------------------------------------------------------------------
