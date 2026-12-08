@@ -99,6 +99,7 @@ def test_rows_and_fold_cache_carry_the_provenance(runs):
     meta = json.loads((fold / "provenance.json").read_text())
     assert meta["fold"] == 0 and meta["data_fp"] == data_fingerprint(runs.cfg)
     assert meta["git_sha"] and meta["settings"] == {}
+    assert "hard_negatives_mined" not in meta  # flags off: the provenance of before
     for df in (runs.hgb, runs.typed):
         assert (df[PROV[:2]] == [meta["git_sha"], meta["data_fp"]]).all(axis=None)
     assert (runs.typed["settings"] == "{}").all()
@@ -117,6 +118,14 @@ def test_table_refuses_to_merge_rows_of_other_provenance(runs, tmp_path):
     with pytest.raises(ValueError, match="refusing to merge"):
         run._table(old_format, [{**row, "fold": "1"}])
     assert len(run._table(path, [{**row, "fold": "1"}])) == 5  # same provenance: merged
+
+
+def test_research_fold_records_mining_in_provenance(tiny_study):
+    cfg = replace(tiny_study, hard_negatives=True, hard_neg_pool="all")
+    run_experiment("mined", lambda c: MeanModel(), cfg, folds=[0])
+    fold = cfg.results_dir() / "research" / "mined" / "fold0"
+    mined = json.loads((fold / "provenance.json").read_text())["hard_negatives_mined"]
+    assert mined["pool"] == "all" and sum(mined["n_mined"].values()) > 0
 
 
 def test_a_fold_fails_if_the_data_changes_while_it_runs(tiny_study, monkeypatch):

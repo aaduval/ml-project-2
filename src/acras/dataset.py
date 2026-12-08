@@ -57,6 +57,22 @@ class WindowSet:
     group: np.ndarray  # int8 [n]
 
 
+def concat_windows(sets: list[WindowSet]) -> WindowSet:
+    """The window sets one after the other."""
+    x = WindowArrays(*(np.concatenate([getattr(s.x, k) for s in sets])
+                       for k in ("spec", "az", "el", "nd")))
+    rest = {f.name: np.concatenate([getattr(s, f.name) for s in sets])
+            for f in dataclasses.fields(WindowSet) if f.name != "x"}
+    return WindowSet(x=x, **rest)
+
+
+def empty_windows_like(ws: WindowSet) -> WindowSet:
+    """No windows, with the shapes and dtypes of `ws`."""
+    none = np.zeros(0, np.int64)
+    return WindowSet(x=ws.x.take(none), **{f.name: getattr(ws, f.name)[none]
+                                           for f in dataclasses.fields(ws) if f.name != "x"})
+
+
 def day_of(ts: int) -> date:
     return datetime.fromtimestamp(int(ts), UTC).date()
 

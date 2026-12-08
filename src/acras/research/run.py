@@ -236,16 +236,14 @@ def _fold(
 ) -> dict[str, list[dict[str, Any]]]:
     """One fold, as cv._run_folds with _fit_bundle (all stations, both seasons): its rows per
     split ("val", "test"), each carrying the run's `sha`. Test numbers reach the log only when
-    `show_test`."""
+    `show_test`. Mined hard negatives go to the fold's provenance.json as hard_negatives_mined."""
     cfg = study.cfg
     prov = {"git_sha": sha, "data_fp": data_fingerprint(cfg)}
     every = cv._all_stations(cfg)
     train_groups, val, test_group = fold_split(k, cfg.n_groups)
     maps = cv._fold_maps(study, train_groups, (every,))
-    model = _Heads(make(cfg))
-    train = cv._windows(study, train_groups, every, maps)
-    model.model.fit(cv._with_time_reversed(train) if cfg.augment_time_reverse else train,
-                    cv._windows(study, [val], every, maps))
+    fitted, mined = cv.fit_model(study, make, train_groups, val, every, maps, "research")
+    model = _Heads(fitted)
     b = ModelBundle(model, "research", maps, math.nan, scoring_config(cfg), {})
     slots = {"val": cv.val_day_slots([val], cfg), "test": cv._test_slots(study, test_group, every)}
     segs = {split: score_heads(b, s, cfg) for split, s in slots.items()}
@@ -256,8 +254,9 @@ def _fold(
     settings = getattr(model.model, "settings", {})
     prov["settings"] = json.dumps(settings, sort_keys=True)
     cache.mkdir(parents=True, exist_ok=True)
-    (cache / "provenance.json").write_text(
-        json.dumps({"fold": k, **prov, "settings": settings}, indent=1, sort_keys=True))
+    meta = {"fold": k, **prov, "settings": settings,
+            **({"hard_negatives_mined": mined} if mined else {})}
+    (cache / "provenance.json").write_text(json.dumps(meta, indent=1, sort_keys=True))
     for split in slots:
         _save_scores(cache / f"{split}_scores.parquet", segs[split])
         for h, t in truth[split].items():

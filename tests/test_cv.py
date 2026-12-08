@@ -39,8 +39,12 @@ from acras.evaluate import (
 from acras.models.crnn import CrnnSettings
 from acras.models.cv import (
     Filter,
+    _all_stations,
     _check_flags,
+    _fold_maps,
+    _Study,
     cv_table,
+    fit_model,
     run_cv,
     run_suffix,
     run_transfer,
@@ -353,6 +357,7 @@ def test_train_final_writes_bundle(tiny_study):
     assert (p / "meta.json").exists() and load_bundle(p).threshold > 0
     prov = load_bundle(p).provenance
     assert (prov["train_groups"], prov["threshold_groups"]) == ([0, 1, 2, 3], [4])
+    assert "hard_negatives_mined" not in prov  # flags off: the provenance of before
 
 
 def test_train_final_uses_the_given_factory(tiny_study):
@@ -396,6 +401,98 @@ def test_select_final_refuses_a_partial_cv_table(tmp_cfg):
     write_cv_means(tmp_cfg, {"cnn": 0.9}, folds=1)  # as left by run_cv("cnn", cfg, folds=[0])
     with pytest.raises(ValueError, match=r"cv_cnn\.csv.*\[1, 2, 3, 4\]"):
         select_final(tmp_cfg)
+
+
+# --- two-round fit with hard negatives (spec 2026-12-08-hard-negatives-motion 5.1-5.4) ---------
+
+
+class Recorder:
+    """make(cfg) -> a new MeanModel (scores by spectrum energy); `fits` holds (model, train, val)
+    of every fit, in call order."""
+
+    def __init__(self) -> None:
+        self.models: list[MeanModel] = []
+        self.fits: list[tuple[MeanModel, Any, Any]] = []
+
+    def make(self, cfg: Config) -> MeanModel:
+        m = MeanModel()
+        m.fit = lambda train, val: self.fits.append((m, train, val))  # type: ignore[method-assign]
+        self.models.append(m)
+        return m
+
+
+def fit_fold0(cfg: Config, side: Filter | None = None) -> tuple[Recorder, Any, dict, dict]:
+    """(recorder, model, mining info, maps) of `fit_model` on fold 0, with the fold's maps."""
+    study = _Study.load(cfg)
+    train_groups, val, _ = fold_split(0, cfg.n_groups)
+    side = side or _all_stations(cfg)
+    maps = _fold_maps(study, train_groups, (side,))
+    rec = Recorder()
+    model, info = fit_model(study, rec.make, train_groups, val, side, maps, "baseline")
+    return rec, model, info, maps
+
+
+def test_fit_model_without_the_flag_fits_once_as_before(tiny_study):
+    rec, model, info, _ = fit_fold0(tiny_study)
+    train_groups, val, _ = fold_split(0, tiny_study.n_groups)
+    assert len(rec.models) == 1 and model is rec.models[0] and info == {}
+    [(_, train, early)] = rec.fits
+    n = len(load_windows(tiny_study, train_groups).y)
+    assert len(train.y) == 2 * n  # R40 copies
+    assert_reversed_copies(train, n, ("spec",))
+    assert len(early.y) == len(load_windows(tiny_study, [val]).y)
+
+
+def test_fit_model_with_hard_negatives_refits_on_stored_plus_mined(tiny_study, monkeypatch):
+    cfg = replace(tiny_study, hard_negatives=True, hard_neg_pool="all")
+    scored = spy(monkeypatch, "acras.models.cv.score_slots")
+    rec, model, info, maps = fit_fold0(cfg)
+    train_groups = fold_split(0, cfg.n_groups)[0]
+    n, n_mined = len(load_windows(cfg, train_groups).y), sum(info["n_mined"].values())
+    assert len(rec.models) == 2 and n_mined > 0 and model is rec.models[1]
+    (m1, train1, early1), (m2, train2, early2) = rec.fits
+    assert m1 is rec.models[0] and m2 is rec.models[1]  # round 2 is a fresh make(cfg)
+    assert len(train2.y) == 2 * (n + n_mined) and early2 is early1  # same early-stopping windows
+    assert_reversed_copies(train2, n + n_mined, ("spec", "az"))  # mined windows reversed too
+    assert np.array_equal(train2.ts[:n], train1.ts[:n]) and not train2.y[n:n + n_mined].any()
+    [call] = scored  # round 1 scores the training groups' val days, with the fold maps (R39)
+    assert call.args[0].model is rec.models[0] and call.args[0].noise_maps is maps
+    slots = call.args[1]
+    assert {s.kind for s in slots} == {"val"}
+    assert {group_of_day(utc_day(s.start_ts), cfg) for s in slots} == set(train_groups)
+
+
+def test_fit_model_mines_only_its_sides_val_days(tiny_study, monkeypatch):
+    cfg = replace(tiny_study, hard_negatives=True, hard_neg_pool="all")
+    side = Filter(("ACRAS1-8",), "summer")
+    scored = spy(monkeypatch, "acras.models.cv.score_slots")
+    rec, _, info, _ = fit_fold0(cfg, side)
+    assert set(info["n_mined"]) == {"ACRAS1-8"} and info["n_mined"]["ACRAS1-8"] > 0
+    slots = scored[0].args[1]
+    assert slots and all(side.keeps(s.station, s.start_ts) for s in slots)
+    train2 = rec.fits[1][1]
+    assert all(side.keeps(str(st), int(t)) for st, t in zip(train2.station, train2.ts,
+                                                             strict=True))
+
+
+def test_mined_windows_get_noise_density_when_the_site_option_is_on(tiny_study):
+    cfg = replace(tiny_study, hard_negatives=True, hard_neg_pool="all", use_noise_density=True)
+    rec, _, info, _ = fit_fold0(cfg)
+    n = len(load_windows(cfg, fold_split(0, cfg.n_groups)[0]).y)
+    n_mined = sum(info["n_mined"].values())
+    assert n_mined and rec.fits[1][1].x.nd[n:n + n_mined].any()  # mined come back with nd 0
+
+
+def test_train_final_records_the_mined_hard_negatives(tiny_study, monkeypatch):
+    cfg = replace(tiny_study, hard_negatives=True, hard_neg_pool="all")
+    scored = spy(monkeypatch, "acras.models.cv.score_slots")
+    p = train_final("energy", cfg)
+    assert p == cfg.models_dir() / "final_energy_hn_all"
+    mined = load_bundle(p).provenance["hard_negatives_mined"]
+    assert mined["pool"] == "all" and sum(mined["n_mined"].values()) > 0
+    # mining reads groups 0..n-2's val days, the threshold group n-1's after it
+    assert {group_of_day(utc_day(s.start_ts), cfg) for s in scored[0].args[1]} == {0, 1, 2, 3}
+    assert {group_of_day(utc_day(s.start_ts), cfg) for s in scored[1].args[1]} == {4}
 
 
 # --- resumable tables, flag suffixes, NaN folds, pooled row --------------------------------------

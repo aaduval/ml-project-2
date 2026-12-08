@@ -12,10 +12,11 @@ import pandas as pd
 import pytest
 from helpers import SYNTH_START, features_with_ramp, labels_from_runs, spy
 
-from acras.config import CFG, Config
+from acras.config import CFG, Config, season_of
 from acras.dataset import WindowSet, day_of, fold_split, week_groups
 from acras.detector import ModelBundle, scoring_config
-from acras.labels import Label
+from acras.evaluate import ScoredSegment
+from acras.labels import Label, day_start
 from acras.models.cv import (
     _all_stations,
     _Study,
@@ -203,11 +204,34 @@ def test_mining_stops_at_eval_days(tiny_study_with_eval):
         _mine_fold(cfg, k=0, pool="all")
 
 
-def test_station_without_prop_windows_mines_nothing(tiny_study):
+def test_station_without_prop_windows_mines_nothing(tiny_study, monkeypatch):
+    read = spy(monkeypatch, "acras.models.hardneg._day_candidates")
     mined, info, train = _mine_fold(tiny_study, k=0, pool="all", drop_prop_of="ACRAS2-8")
     assert _n_prop(train, "ACRAS2-8") == 0 and _n_prop(train, "ACRAS1-8") > 0
-    assert info["n_mined"].get("ACRAS2-8", 0) == 0 and info["n_mined"]["ACRAS1-8"] > 0
+    assert info["n_mined"]["ACRAS2-8"] == 0 and info["n_mined"]["ACRAS1-8"] > 0
     assert set(mined.station.tolist()) == {"ACRAS1-8"}
+    assert read and {c.args[0].station for c in read} == {"ACRAS1-8"}  # quota 0: never read
+
+
+def test_mining_refuses_a_day_the_training_windows_do_not_cover(tiny_study):
+    """Defence in depth (anti-goal): a segment on the fold's val group, or on a training group's
+    day of a season the (one-season) training windows lack, is refused before anything is read."""
+    cfg = replace(tiny_study, hard_negatives=True, hard_neg_pool="all")
+    study = _Study.load(cfg)
+    train_groups, val, _ = fold_split(0, cfg.n_groups)
+    train = _windows(study, train_groups, _all_stations(cfg), {})
+
+    def on(day: date) -> list[ScoredSegment]:
+        t = np.arange(day_start(day), day_start(day) + 60, dtype=np.int64)
+        return [ScoredSegment("ACRAS1-8", t, np.ones(60, np.float32), np.zeros(60, bool))]
+
+    with pytest.raises(ValueError, match="no training windows"):
+        mine_hard_negatives(on(min(_val_days_of([val], cfg))), train, study, cfg)
+    summer = _take(train, np.array([season_of(int(t)) == "summer" for t in train.ts]))
+    winter = [d for d in _val_days_of(train_groups, cfg) if season_of(day_start(d)) == "winter"]
+    assert winter and set(summer.group.tolist()) == set(train_groups)  # only the season lacks
+    with pytest.raises(ValueError, match="no training windows"):
+        mine_hard_negatives(on(min(winter)), summer, study, cfg)
 
 
 def test_unknown_pool_is_refused(tiny_study):

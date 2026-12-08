@@ -11,7 +11,6 @@ cv imports this module, so `_Study` is imported for type checking only.
 """
 
 import bisect
-import dataclasses
 import logging
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
@@ -22,7 +21,7 @@ import pandas as pd
 from acras.aircraft_types import AircraftClass
 from acras.background import Features1s, preprocess
 from acras.calibrate import _merged, agreement_mask, measured_direction
-from acras.config import Config
+from acras.config import Config, season_of
 from acras.dataset import (
     WindowArrays,
     WindowSet,
@@ -30,7 +29,9 @@ from acras.dataset import (
     _day_windows,
     _valid_ends,
     _whole_none,
+    concat_windows,
     day_of,
+    empty_windows_like,
     week_groups,
 )
 from acras.download import assert_not_eval, load_sound
@@ -155,20 +156,17 @@ def _cut(cfg: Config, station: str, ends: np.ndarray) -> list[WindowSet]:
     return out
 
 
-def _concat(sets: list[WindowSet]) -> WindowSet:
-    """The window sets one after the other."""
-    x = WindowArrays(*(np.concatenate([getattr(s.x, k) for s in sets])
-                       for k in ("spec", "az", "el", "nd")))
-    rest = {f.name: np.concatenate([getattr(s, f.name) for s in sets])
-            for f in dataclasses.fields(WindowSet) if f.name != "x"}
-    return WindowSet(x=x, **rest)
-
-
-def _empty_like(ws: WindowSet) -> WindowSet:
-    """No windows, with the shapes and dtypes of `ws`."""
-    none = np.zeros(0, np.int64)
-    return WindowSet(x=ws.x.take(none), **{f.name: getattr(ws, f.name)[none]
-                                           for f in dataclasses.fields(ws) if f.name != "x"})
+def _check_training_days(segs: list[ScoredSegment], train: WindowSet, cfg: Config) -> None:
+    """Raise ValueError if a day of `segs` lies in a week group, or a season, that `train` holds
+    no window of: mining never reads the fold's val or test group (anti-goal, spec 2)."""
+    groups, kept = week_groups(cfg), set(train.group.tolist())
+    seasons = {season_of(int(d) * DAY_S) for d in np.unique(train.ts // DAY_S)}
+    for d in sorted({int(d) for s in segs for d in np.unique(s.ts // DAY_S)}):
+        day = day_of(d * DAY_S)
+        group = groups.get((day - timedelta(days=day.weekday())).isoformat())
+        if group not in kept or season_of(d * DAY_S) not in seasons:
+            raise ValueError(f"refusing to mine {day} (group {group}, {season_of(d * DAY_S)}): "
+                             "no training windows of its group and season")
 
 
 def mine_hard_negatives(
@@ -183,30 +181,37 @@ def mine_hard_negatives(
     every selected end with `assert_not_eval` (R41) and cuts the windows again from the days
     holding them. Mined windows get y 0, their end second's label (NONE or OTHER), the week and
     group of their day and nd zeros. Returns them and {"pool", "ratio", "n_mined": {station: n},
-    "labels": {station: {"NONE": n, "OTHER": n}}}. Raises ValueError for an unknown pool.
+    "labels": {station: {"NONE": n, "OTHER": n}}}; a station whose quota is 0 is never read and
+    mines 0. Raises ValueError for an unknown pool or for a segment day in a week group or season
+    with no window in `train` (`_check_training_days`).
     """
     if cfg.hard_neg_pool not in POOLS:
         raise ValueError(f"hard_neg_pool must be one of {POOLS}, got {cfg.hard_neg_pool!r}")
-    found: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
+    _check_training_days(segs, train, cfg)
+    quota = {st: round(cfg.hard_neg_ratio * int((train.y[train.station == st] == 1).sum()))
+             for st in sorted({s.station for s in segs})}
+    none = (np.zeros(0, np.int64), np.zeros(0, np.float32))
+    found: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {st: [none] for st in quota}
     for seg in segs:
+        if quota[seg.station] == 0:
+            continue  # nothing to select: skip its sound and tracks
         stored = train.ts[train.station == seg.station]
         for d in np.unique(seg.ts // DAY_S):
-            found.setdefault(seg.station, []).append(
+            found[seg.station].append(
                 _day_candidates(seg, day_of(int(d) * DAY_S), stored, study, cfg))
     parts: list[WindowSet] = []
     info: dict[str, Any] = {"pool": cfg.hard_neg_pool, "ratio": cfg.hard_neg_ratio,
                             "n_mined": {}, "labels": {}}
-    for st, cands in sorted(found.items()):
+    for st, cands in found.items():
         ends = np.concatenate([c[0] for c in cands])
         scores = np.concatenate([c[1] for c in cands])
-        quota = round(cfg.hard_neg_ratio * int((train.y[train.station == st] == 1).sum()))
-        picked = select_hard(ends, scores, quota, cfg.window_s)
+        picked = select_hard(ends, scores, quota[st], cfg.window_s)
         assert_not_eval(picked, cfg)
         mined = _cut(cfg, st, picked)
         label = np.concatenate([m.label for m in mined]) if mined else np.zeros(0, np.int8)
         info["n_mined"][st] = len(label)
         info["labels"][st] = {k.name: int((label == k).sum()) for k in (Label.NONE, Label.OTHER)}
         log.info("hard negatives %s (%s pool): %d candidates, quota %d, mined %d",
-                 st, cfg.hard_neg_pool, len(ends), quota, len(label))
+                 st, cfg.hard_neg_pool, len(ends), quota[st], len(label))
         parts += mined
-    return _concat([_empty_like(train), *parts]), info
+    return concat_windows([empty_windows_like(train), *parts]), info

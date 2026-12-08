@@ -24,6 +24,7 @@ from acras.config import CFG, FLAG_FIELDS, Config, season_of
 from acras.dataset import (
     WindowArrays,
     WindowSet,
+    concat_windows,
     day_of,
     fill_noise_density,
     fold_split,
@@ -61,6 +62,7 @@ from acras.evaluate import (
 from acras.flights import passes_path
 from acras.labels import DAY_S, TRACK_LEAD_S, day_start, load_day_inputs, load_delta
 from acras.models import WindowModel
+from acras.models.hardneg import mine_hard_negatives
 from acras.models.platt import fit_platt, second_targets
 from acras.quality import select_days
 
@@ -250,22 +252,56 @@ def _windows(
     return ws
 
 
+def _fit(model: WindowModel, train: WindowSet, val: WindowSet, cfg: Config) -> WindowModel:
+    """`model` fitted on `train` (with time-reversed copies when augment_time_reverse, R40),
+    early-stopped on `val`."""
+    model.fit(_with_time_reversed(train) if cfg.augment_time_reverse else train, val)
+    return model
+
+
+def fit_model(
+    study: _Study, make: Callable[[Config], WindowModel], train_groups: list[int], val_group: int,
+    side: Filter, maps: dict[tuple[str, str], NoiseMap], kind: str,
+) -> tuple[WindowModel, dict[str, Any]]:
+    """`make(cfg)` fitted on `side`'s windows of `train_groups`, early-stopped on its `val_group`
+    windows, and {} as mining info.
+
+    With hard_negatives (spec 2026-12-08-hard-negatives-motion 5.1-5.4) that model is round 1:
+    with the fold `maps` (R39) it scores the training groups' val days on `side`,
+    `mine_hard_negatives` mines them (nd from `maps` when use_noise_density), and a fresh
+    `make(cfg)` (same seed, so same initialisation) is fitted on the stored plus the mined
+    windows, early-stopped on the same windows. Returns it and the mining info.
+    """
+    cfg = study.cfg
+    train = _windows(study, train_groups, side, maps)
+    val = _windows(study, [val_group], side, maps)
+    model = _fit(make(cfg), train, val, cfg)
+    if not cfg.hard_negatives:
+        return model, {}
+    round1 = ModelBundle(model, kind, maps, math.nan, scoring_config(cfg), {})
+    days = [s for s in val_day_slots(train_groups, cfg) if side.keeps(s.station, s.start_ts)]
+    mined, info = mine_hard_negatives(score_slots(round1, days, cfg), train, study, cfg)
+    if cfg.use_noise_density:
+        mined = dataclasses.replace(
+            mined, x=fill_noise_density(mined.x, mined.station, mined.ts, maps))
+    return _fit(make(cfg), concat_windows([train, mined]), val, cfg), info
+
+
 def _fit_bundle(
     study: _Study, kind: str, train_groups: list[int], val_group: int, side: Filter,
     map_sides: Iterable[Filter], provenance: dict[str, Any] | None = None,
     make: Callable[[Config], WindowModel] | None = None,
 ) -> ModelBundle:
-    """Fit on `side`'s training windows (early stopping on its val-group windows), then set the
-    threshold and fit the Platt calibration on its val days of the val group. Maps cover every
-    side in `map_sides`. The model is `make(cfg)` when given (a research experiment's), else
-    `make_model(kind, cfg)`."""
+    """Fit on `side`'s training windows (`fit_model`), then set the threshold and fit the Platt
+    calibration on its val days of the val group. Maps cover every side in `map_sides`. The model
+    is `make(cfg)` when given (a research experiment's), else `make_model(kind, cfg)`; mined hard
+    negatives are recorded in the provenance as hard_negatives_mined."""
     cfg = study.cfg
     maps = _fold_maps(study, train_groups, map_sides)
-    train = _windows(study, train_groups, side, maps)
-    model = make(cfg) if make is not None else make_model(kind, cfg)  # type: ignore[arg-type]
-    model.fit(_with_time_reversed(train) if cfg.augment_time_reverse else train,
-              _windows(study, [val_group], side, maps))
-    b = ModelBundle(model, kind, maps, math.nan, scoring_config(cfg), dict(provenance or {}))
+    new = make if make is not None else (lambda c: make_model(kind, c))  # type: ignore[arg-type]
+    model, mined = fit_model(study, new, train_groups, val_group, side, maps, kind)
+    prov = {**(provenance or {}), **({"hard_negatives_mined": mined} if mined else {})}
+    b = ModelBundle(model, kind, maps, math.nan, scoring_config(cfg), prov)
     days = [s for s in val_day_slots([val_group], cfg) if side.keeps(s.station, s.start_ts)]
     segs = score_slots(b, days, cfg)
     th = threshold_for_far(segs, _truth(study, days), cfg.max_fa_per_hour, cfg)
