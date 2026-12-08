@@ -105,16 +105,22 @@ def motion_channels(az: np.ndarray, el: np.ndarray) -> np.ndarray:
 
     Channels: azimuth velocity (deg/s, step of `azimuth_peak` wrapped into [-180, 180), 0 at
     second 0 and wherever either second has no peak), elevation velocity (deg/s, step of the
-    argmax elevation, 0 at second 0), has-peak flag. Differences of bearings, so unchanged when
+    argmax elevation, 0 at second 0 and wherever either second has no elevation mass), has-peak
+    flag. Differences of bearings, so unchanged when
     every bearing is rotated (spec 6.7: no absolute bearing).
     """
     deg, peaked = azimuth_peak(az)
     step = np.round(np.diff(deg, axis=1, prepend=deg[:, :1]), _DEG_DECIMALS)
-    both = peaked & np.concatenate([np.zeros_like(peaked[:, :1]), peaked[:, :-1]], axis=1)
-    az_vel = np.where(both, (step + 180.0) % 360.0 - 180.0, 0.0)
+    az_vel = np.where(_with_previous(peaked), (step + 180.0) % 360.0 - 180.0, 0.0)
     el_deg = el.argmax(axis=2) * DEG_PER_BIN
-    el_vel = np.diff(el_deg, axis=1, prepend=el_deg[:, :1])
+    el_vel = np.where(_with_previous(el.max(axis=2) > 0),
+                      np.diff(el_deg, axis=1, prepend=el_deg[:, :1]), 0.0)
     return np.stack([az_vel, el_vel, peaked], axis=2).astype(np.float32)
+
+
+def _with_previous(has: np.ndarray) -> np.ndarray:
+    """bool [n, W]: `has` at this second and the one before (False at second 0)."""
+    return has & np.concatenate([np.zeros_like(has[:, :1]), has[:, :-1]], axis=1)
 
 
 def _circular_std_deg(deg: np.ndarray, use: np.ndarray) -> np.ndarray:

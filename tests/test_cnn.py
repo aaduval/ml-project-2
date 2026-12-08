@@ -171,6 +171,16 @@ def test_motion_zero_where_a_second_has_no_peak():
     assert m[0, 5, 2] == 0 and m[0, 5, 0] == 0 and m[0, 6, 0] == 0
 
 
+def test_elevation_velocity_zero_where_a_second_has_no_elevation_mass():
+    az, el = _moving(step_bins=0)  # elevation peak at bin 10 every second
+    el[0, 5] = 0  # a quiet second, then the peak at bin 14 for one second
+    el[0, 6] = 0
+    el[0, 6, 14] = 12
+    m = motion_channels(az, el)
+    assert m[0, 5, 1] == 0 and m[0, 6, 1] == 0  # both steps touch the quiet second
+    assert m[0, 7, 1] == -4 * DEG_PER_BIN and m[0, 0, 1] == 0
+
+
 def _first_dir_conv(model):
     return next(m for m in model._net.direction.modules() if isinstance(m, torch.nn.Conv1d))
 
