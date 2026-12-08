@@ -65,7 +65,9 @@ class CrnnModel(CnnModel):
 
     def __init__(self, cfg: Config = CFG, settings: CrnnSettings = CrnnSettings()) -> None:
         self._settings = settings  # _make_net reads it inside super().__init__
-        super().__init__(dataclasses.replace(cfg, cnn_motion=False))  # 225 inputs only
+        if cfg.cnn_motion:
+            raise ValueError("CrnnModel does not take motion inputs: set cnn_motion=False")
+        super().__init__(cfg)
 
     @property
     def settings(self) -> dict:

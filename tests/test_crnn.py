@@ -57,3 +57,8 @@ def test_same_seed_same_scores():
 
 def test_detector_resolves_crnn_kind():
     assert MODEL_TYPES["crnn"] is CrnnModel and "crnn" in BUILTIN_KINDS
+
+
+def test_crnn_refuses_motion_inputs():
+    with pytest.raises(ValueError, match="cnn_motion"):
+        CrnnModel(replace(CFG, cnn_motion=True))
