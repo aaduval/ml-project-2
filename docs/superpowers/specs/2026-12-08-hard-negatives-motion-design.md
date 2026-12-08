@@ -8,9 +8,31 @@ Date: 2026-12-08. Status: draft for the user's approval. Parent spec:
 
 A profile of every false alarm on the continuous val days (1,069 h, CNN at the R45 threshold, job
 file `fa/fa_profile.py`, 2026-12-08) found 473 false-alarm events (10.6 per 24 h): 76 % overlap a
-JET/HELI arrival window, 21 % have no tracked aircraft, 3 % are untracked sweeping sources. A
-time-shift null puts the jet-caused share at about 12.5 % (59 events): jets cover 60 % of scored
-seconds, so most jet overlaps are coincidence. ACRAS2-8 has 63 % of the false alarms. The CRNN's
+JET/HELI arrival window, 21 % have no tracked aircraft, 3 % are untracked sweeping sources.
+ACRAS2-8 has 63 % of the false alarms.
+
+Flight-data attribution (`fa/fa_aircraft.py`, 2026-12-08, at the user's request "use the aircraft
+data to determine their nature"): every tracked aircraft of any class within 15 km (including
+UNKNOWN, OTHER, GROUND, on the ground and PROP at 10-15 km, which the truth leaves out) is put in
+apparent geometry and compared second by second with the measured sound direction (calibration's
+agreement rule). An aircraft explains an alarm when it agrees on at least half its seconds; the
+chance level shifts the aircraft geometry by 10-60 min (20 draws).
+
+| Verdict | Jet/heli in truth | No aircraft in truth | Untracked | All |
+|---|---|---|---|---|
+| Sound points at a tracked JET or HELI | 119 | 2 | 0 | 121 (26 %) |
+| Sound points at an aircraft the truth leaves out (PROP 10-15 km, UNKNOWN, on ground) | 10 | 5 | 1 | 16 (3 %) |
+| Aircraft within 15 km, none in the sound's direction | 229 | 45 | 6 | 280 (59 %) |
+| No tracked aircraft within 15 km | 2 | 49 | 5 | 56 (12 %) |
+| Total | 360 | 101 | 12 | 473 |
+
+Matched rate vs chance: 36 % vs 4 % (jet/heli in truth), 7 % vs 2 % (no aircraft), 8 % vs 0.4 %
+(untracked). About a quarter of the false alarms are jets or helicopters the model really heard
+(113 of the 121 at ACRAS2-8 for jets: 100 of 113); this replaces the earlier arrival-window
+time-shift estimate (12.5 %), which could not see direction. 71 % (336) are explained by no tracked
+aircraft: flight data cannot say whether they are aircraft without a transponder or other sounds.
+Their median sound elevation is 28 deg (11 % below 10 deg; 6 % at ACRAS1-8, 15 % at ACRAS2-8),
+so most do not come from ground level. The CRNN's
 extra false alarms (R53) are almost all non-aircraft sounds, at ACRAS2-8 and around dawn; HGB's are
 non-aircraft sounds at night. The models are confident on them (median peak 0.996).
 
@@ -87,7 +109,13 @@ Anti-goals
    carries the fold's sweep flag (`sweep_mask` with the fold noise maps, R39: the seconds the
    evaluation calls "untracked"). UNSURE and the sweep flag catch only high, steady, off-map
    sweeps (elevation >= 15 deg, 0.3-8 deg/s), so a low, weak or irregular aircraft without ADS-B
-   can still be a candidate; how far to go beyond this depends on the review pack (open question).
+   can still be a candidate. Two candidate pools, one per arm (5.7):
+   - **jet pool:** candidates whose sound direction agrees with a tracked JET or HELI on at least
+     half the window's seconds (the attribution rule above). These are certainly not propellers.
+   - **all pool:** every candidate. It also holds the sounds no tracked aircraft explains (71 % of
+     false alarms), which may include aircraft without a transponder. The arm checks itself: if
+     those sounds were propellers, learning them as negatives would lower recall on the tracked
+     propellers, which sound the same, and the W-screen recall condition would reject the arm.
    The stored label of a mined window is its end second's label (NONE or OTHER), as today.
 3. **Selection.** The round-1 bundle scores the candidate days (`score_sound`, raw scores). Mined
    ends are taken in decreasing score order, at least `window_s` apart on the same station (no
@@ -95,7 +123,7 @@ Anti-goals
    before time reversal), default 1.0. The quota is per station, so ACRAS2-8 (63 % of the false
    alarms, the station that lost recall in R48 and R53) cannot take the whole budget, and the
    station mix of negatives follows the station mix of positives. Round 1 is the arm's own model
-   with `hard_negatives` off (for `x22_cnn_hn_mo` the motion CNN; for HGB, HGB).
+   with `hard_negatives` off (for a combined arm with motion, the motion CNN; for HGB, HGB).
 4. **Round 2.** A fresh model with the same seed and settings trains on the stored windows plus the
    mined ones (both time-reversed when R40 is on), early-stops on the val group's windows and is
    thresholded on the val group's val days exactly as today. The bundle provenance records the
@@ -114,8 +142,12 @@ Anti-goals
    second suffix). The by-kind false-alarm readout (no aircraft / overlapping a JET or HELI arrival
    window / untracked, per 24 h, events not rows) moves from the job script into `stage0 --pair`.
 7. **Experiments and selection.** Pre-registered research arms against the R54 `x0_cnn`:
-   `x22_cnn_hn_mo` (both), `x22b_cnn_hn` (hard negatives only), `x22c_cnn_mo` (motion only),
-   `x22d_cnn_nd` (option 2: `use_noise_density`, the existing site option, R37).
+   `x22a_cnn_mo` (motion channels), `x22b_cnn_hn_jet` (hard negatives, jet pool),
+   `x22c_cnn_hn_all` (hard negatives, all pool), `x22d_cnn_nd` (option 2: `use_noise_density`, the
+   existing site option, R37). Config `hard_neg_pool: str = "jet" | "all"`. If two or more arms
+   pass the W-screen, one combined arm `x22e_cnn_combo` runs with the flags of every passing arm
+   (with both hard-negative arms passing, the one with the better min-rule value), and joins the
+   comparison.
    W-screen on val (both recalls up by at least 0.01, no station down by more than 0.03; the
    readout also reports false alarms per 24 h by kind, no-aircraft / jet / untracked). The best
    by the min rule is registered, read once on the test folds (W-final, six conditions). If it
@@ -141,11 +173,14 @@ Anti-goals
 
 - Mining only from whole val days of training groups (not from the training slots, which round 1
   has already seen).
-- OTHER (jet) windows are minable too, since 12.5 % of false alarms are jet-caused.
+- OTHER (jet) windows are minable: about a quarter of false alarms are jets the model heard.
+- Two hard-negative pools as two arms (jet pool, all pool), the all pool guarded by the W-screen
+  recall condition.
 - Quota 1 hard negative per PROP window, non-overlapping, highest scores first.
 - Motion channels for the CNN only; HGB keeps its existing motion features (`az_slope_deg_s`,
   `az_circ_std_deg`) and gets the hard negatives through the same flag.
-- Four pre-registered arms, so the report can say which change helps.
+- Four pre-registered arms plus one pre-defined combined arm, so the report can say which change
+  helps.
 - Per-station quota; round 1 = the arm's own model without hard negatives.
 - Candidates with the fold sweep flag are dropped (beyond UNSURE).
 - Task 20 falls back to the R54 CNN if W-final is not read by 12 Dec evening.
