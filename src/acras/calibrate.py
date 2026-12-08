@@ -113,25 +113,39 @@ def _on_noise_map(m: pd.DataFrame, nm: NoiseMap, cfg: Config) -> np.ndarray:
     return noise_density(nm, az_bin, el_bin) >= cfg.noise_density_max
 
 
+def _errors(m: pd.DataFrame, cfg: Config) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per `_merged` row: azimuth error, elevation error (NaN without altitude), overhead flag."""
+    az_err = _circular_err(m["az_deg"].to_numpy(), m["azimuth_deg"].to_numpy())
+    el_err = np.abs(m["el_deg"].to_numpy() - m["elevation_deg"].to_numpy())
+    return az_err, el_err, m["elevation_deg"].to_numpy() >= cfg.overhead_elev_deg
+
+
+def agreement_mask(m: pd.DataFrame, cfg: Config) -> np.ndarray:
+    """Per `_merged` row: the measured direction agrees with the aircraft's. Below
+    overhead_elev_deg the azimuth must be within audible_az_tol_deg; overhead, the elevation
+    within audible_el_tol_deg and the level audible_level_db above its trailing median."""
+    az_err, el_err, overhead = _errors(m, cfg)
+    loud = m["level_db"].to_numpy() >= m["level_med"].to_numpy() + cfg.audible_level_db
+    with np.errstate(invalid="ignore"):
+        return np.where(overhead, (el_err <= cfg.audible_el_tol_deg) & loud,
+                        az_err <= cfg.audible_az_tol_deg).astype(bool)
+
+
 def _evaluate(m: pd.DataFrame, cfg: Config) -> tuple[PassAgreement, float]:
     """Agreement over the `_merged` rows `m`, plus a soft score: each agreeing second counts
     1 - error / tolerance."""
     if m.empty:
         return PassAgreement(0, 0, float("nan"), float("nan")), 0.0
-    az_err = _circular_err(m["az_deg"].to_numpy(), m["azimuth_deg"].to_numpy())
-    el_err = np.abs(m["el_deg"].to_numpy() - m["elevation_deg"].to_numpy())  # NaN if no altitude
-    overhead = m["elevation_deg"].to_numpy() >= cfg.overhead_elev_deg
-    loud = m["level_db"].to_numpy() >= m["level_med"].to_numpy() + cfg.audible_level_db
+    az_err, el_err, overhead = _errors(m, cfg)
+    agree = agreement_mask(m, cfg)
     with np.errstate(invalid="ignore"):
-        agree_side = ~overhead & (az_err <= cfg.audible_az_tol_deg)
-        agree_over = overhead & (el_err <= cfg.audible_el_tol_deg) & loud
         soft = np.where(
-            agree_side, 1.0 - az_err / cfg.audible_az_tol_deg,
-            np.where(agree_over, 1.0 - el_err / cfg.audible_el_tol_deg, 0.0),
+            agree & ~overhead, 1.0 - az_err / cfg.audible_az_tol_deg,
+            np.where(agree, 1.0 - el_err / cfg.audible_el_tol_deg, 0.0),
         )
     agr = PassAgreement(
         n_seconds=len(m),
-        n_agree=int((agree_side | agree_over).sum()),
+        n_agree=int(agree.sum()),
         median_az_err=float(np.median(az_err[~overhead])) if (~overhead).any() else float("nan"),
         median_el_err=_nan_median(el_err),
     )

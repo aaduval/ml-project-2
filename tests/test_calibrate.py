@@ -3,6 +3,7 @@ from dataclasses import replace
 
 import numpy as np
 import pandas as pd
+import pytest
 from helpers import (
     DAY,
     NOON,
@@ -19,6 +20,9 @@ from helpers import (
 from acras.background import N_AZ, N_EL, NoiseMap
 from acras.calibrate import (
     PassAgreement,
+    _evaluate,
+    _merged,
+    agreement_mask,
     calibrate,
     fit_delta,
     is_audible,
@@ -74,6 +78,21 @@ def test_following_pass_is_audible_and_threshold_is_inclusive():
     assert is_audible(agr, CFG)
     assert is_audible(PassAgreement(10, CFG.audible_min_seconds, 0.0, 0.0), CFG)
     assert not is_audible(PassAgreement(10, CFG.audible_min_seconds - 1, 0.0, 0.0), CFG)
+
+
+@pytest.mark.parametrize("closest_km, alt_above, speed, overhead", [
+    (1.0, 800, 60, False),  # beside the station: the azimuth rule
+    (0.0, 600, 50, True),  # overhead: the elevation and level rule
+])
+def test_agreement_mask_matches_evaluate(closest_km, alt_above, speed, overhead):
+    trk = _track(closest_km, alt_above, speed)
+    blk = block_following(trk, ST1, delta_s=0.0, temp_c=20.0, az_noise=overhead,
+                          level_rise_db=20 if overhead else 0)
+    m = _merged(apparent_geometry(trk, ST1, 20.0, 0.0), measured_direction(blk))
+    mask = agreement_mask(m, CFG)
+    assert mask.dtype == bool and mask.shape == (len(m),)
+    assert 0 < mask.sum() == _evaluate(m, CFG)[0].n_agree
+    assert agreement_mask(m.iloc[0:0], CFG).shape == (0,)
 
 
 def _store(cfg, block, station="ACRAS1-8"):
