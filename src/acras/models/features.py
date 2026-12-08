@@ -100,6 +100,23 @@ def azimuth_peak(az: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return deg, has
 
 
+def motion_channels(az: np.ndarray, el: np.ndarray) -> np.ndarray:
+    """float32 [n, W, 3] from az [n, W, bins], el [n, W, bins]: per-second motion of the source.
+
+    Channels: azimuth velocity (deg/s, step of `azimuth_peak` wrapped into [-180, 180), 0 at
+    second 0 and wherever either second has no peak), elevation velocity (deg/s, step of the
+    argmax elevation, 0 at second 0), has-peak flag. Differences of bearings, so unchanged when
+    every bearing is rotated (spec 6.7: no absolute bearing).
+    """
+    deg, peaked = azimuth_peak(az)
+    step = np.round(np.diff(deg, axis=1, prepend=deg[:, :1]), _DEG_DECIMALS)
+    both = peaked & np.concatenate([np.zeros_like(peaked[:, :1]), peaked[:, :-1]], axis=1)
+    az_vel = np.where(both, (step + 180.0) % 360.0 - 180.0, 0.0)
+    el_deg = el.argmax(axis=2) * DEG_PER_BIN
+    el_vel = np.diff(el_deg, axis=1, prepend=el_deg[:, :1])
+    return np.stack([az_vel, el_vel, peaked], axis=2).astype(np.float32)
+
+
 def _circular_std_deg(deg: np.ndarray, use: np.ndarray) -> np.ndarray:
     """Circular std per row over the seconds where `use`, sqrt(-2 ln R), in degrees; NaN if none.
 

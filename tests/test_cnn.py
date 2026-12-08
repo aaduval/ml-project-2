@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 
 import numpy as np
@@ -6,10 +7,12 @@ import torch
 from helpers import random_windows, separable_window_sets, spy, windows_with_az_ramp
 from sklearn.metrics import roc_auc_score
 
+from acras.background import DEG_PER_BIN, N_AZ, N_EL
 from acras.config import CFG
 from acras.detector import MODEL_TYPES
 from acras.models.baseline import BaselineModel
 from acras.models.cnn import CnnModel, device, rotate_azimuth
+from acras.models.features import motion_channels
 
 
 def test_forward_shape():
@@ -134,3 +137,66 @@ def test_fit_restores_the_best_epoch(monkeypatch):
     m.fit(tr, va)
     assert len(seen) == 5  # epoch 2 was best; three stale epochs stop it
     assert all((v == m._net.state_dict()[k]).all() for k, v in best.items())
+
+
+def _moving(n_s=20, step_bins=2, start=0):
+    az = np.zeros((1, n_s, N_AZ), np.float32)
+    el = np.zeros((1, n_s, N_EL), np.float32)
+    for t in range(n_s):
+        az[0, t, (start + step_bins * t) % N_AZ] = 12
+        el[0, t, 10] = 12
+    return az, el
+
+
+def test_motion_fixed_source_is_still():
+    m = motion_channels(*_moving(step_bins=0))
+    assert np.all(m[..., :2] == 0) and np.all(m[..., 2] == 1)
+
+
+def test_motion_velocity_in_deg_per_s_and_wraps_north():
+    m = motion_channels(*_moving(step_bins=2, start=170))  # crosses bin 179 -> 1
+    assert np.allclose(m[0, 1:, 0], 2 * DEG_PER_BIN) and m[0, 0, 0] == 0
+
+
+def test_motion_is_rotation_invariant_and_flips_with_time():
+    az, el = _moving(step_bins=3)
+    assert np.array_equal(motion_channels(np.roll(az, 37, axis=2), el), motion_channels(az, el))
+    assert np.allclose(motion_channels(az[:, ::-1], el[:, ::-1])[0, 1:, 0], -3 * DEG_PER_BIN)
+
+
+def test_motion_zero_where_a_second_has_no_peak():
+    az, el = _moving(step_bins=2)
+    az[0, 5] = 0
+    m = motion_channels(az, el)
+    assert m[0, 5, 2] == 0 and m[0, 5, 0] == 0 and m[0, 6, 0] == 0
+
+
+def _first_dir_conv(model):
+    return next(m for m in model._net.direction.modules() if isinstance(m, torch.nn.Conv1d))
+
+
+def test_cnn_direction_channels_follow_the_flag():
+    assert _first_dir_conv(CnnModel(CFG)).in_channels == 225
+    assert _first_dir_conv(CnnModel(replace(CFG, cnn_motion=True))).in_channels == 228
+
+
+@pytest.fixture
+def tiny_windows():
+    return separable_window_sets(n=200)[0]
+
+
+def test_cnn_motion_saves_loads_and_scores_identically(tmp_path, tiny_windows):
+    m = CnnModel(replace(CFG, cnn_motion=True, cnn_max_epochs=1))
+    m.fit(tiny_windows, tiny_windows)
+    m.save(tmp_path)
+    back = CnnModel.load(tmp_path)
+    assert json.loads((tmp_path / "meta.json").read_text())["cnn_motion"] is True
+    assert np.array_equal(back.predict_proba(tiny_windows.x), m.predict_proba(tiny_windows.x))
+
+
+def test_cnn_meta_without_motion_key_loads_as_off(tmp_path):
+    CnnModel(CFG).save(tmp_path)
+    meta = json.loads((tmp_path / "meta.json").read_text())
+    del meta["cnn_motion"]
+    (tmp_path / "meta.json").write_text(json.dumps(meta))
+    assert _first_dir_conv(CnnModel.load(tmp_path)).in_channels == 225

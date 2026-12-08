@@ -13,7 +13,7 @@ from torch import nn
 from acras.background import DEG_PER_BIN, N_AZ, N_EL
 from acras.config import CFG, Config
 from acras.dataset import WindowArrays, WindowSet
-from acras.models.features import azimuth_peak
+from acras.models.features import azimuth_peak, motion_channels
 
 log = logging.getLogger(__name__)
 
@@ -21,6 +21,8 @@ _WEIGHTS_FILE = "weights.pt"
 _META_FILE = "meta.json"
 _DIR_CHANNELS = 32  # fixed architecture (brief), not a tunable
 _HEAD_UNITS = 32
+_N_MOTION = 3  # motion_channels per second
+_MOTION_SCALE = 10.0  # fixed divisor, keeps deg/s velocities near the counts' range
 
 
 def device() -> torch.device:
@@ -48,7 +50,7 @@ def rotate_azimuth(az: np.ndarray) -> np.ndarray:
 
 
 class _Net(nn.Module):
-    def __init__(self, channels: tuple[int, ...]) -> None:
+    def __init__(self, channels: tuple[int, ...], dir_in: int = N_AZ + N_EL) -> None:
         super().__init__()
         blocks: list[nn.Module] = []
         c_in = 1
@@ -58,7 +60,7 @@ class _Net(nn.Module):
             c_in = c
         self.spectral = nn.Sequential(*blocks, nn.AdaptiveAvgPool2d(1), nn.Flatten())
         self.direction = nn.Sequential(
-            nn.Conv1d(N_AZ + N_EL, _DIR_CHANNELS, 3, padding=1), nn.ReLU(),
+            nn.Conv1d(dir_in, _DIR_CHANNELS, 3, padding=1), nn.ReLU(),
             nn.AdaptiveAvgPool1d(1), nn.Flatten(),
         )
         self.head = nn.Sequential(
@@ -67,7 +69,7 @@ class _Net(nn.Module):
         )
 
     def forward(self, spec: torch.Tensor, direction: torch.Tensor) -> torch.Tensor:
-        """spec [b, 1, W, 163], direction [b, 225, W] -> logits [b]."""
+        """spec [b, 1, W, 163], direction [b, 225 (+3 with motion), W] -> logits [b]."""
         joined = torch.cat([self.spectral(spec), self.direction(direction)], dim=1)
         return self.head(joined).squeeze(1)
 
@@ -83,7 +85,8 @@ class CnnModel:
 
     def _make_net(self) -> nn.Module:
         """The network, built right after the seed is set; subclasses swap in their own."""
-        return _Net(self._cfg.cnn_channels)
+        extra = _N_MOTION if self._cfg.cnn_motion else 0
+        return _Net(self._cfg.cnn_channels, N_AZ + N_EL + extra)
 
     def _inputs(
         self, x: WindowArrays, idx: np.ndarray | slice
@@ -93,7 +96,10 @@ class CnnModel:
         Azimuth goes through `rotate_azimuth` here, so x keeps the raw arrays.
         """
         spec = torch.from_numpy(x.spec[idx].astype(np.float32)).unsqueeze(1)
-        az_el = np.concatenate([rotate_azimuth(x.az[idx]), x.el[idx]], axis=2).astype(np.float32)
+        parts = [rotate_azimuth(x.az[idx]), x.el[idx]]
+        if self._cfg.cnn_motion:  # from the raw az: velocities are rotation-invariant
+            parts.append(motion_channels(x.az[idx], x.el[idx]) / _MOTION_SCALE)
+        az_el = np.concatenate(parts, axis=2).astype(np.float32)
         direction = torch.from_numpy(az_el).transpose(1, 2)
         return spec.to(self._dev), direction.to(self._dev)
 
@@ -148,13 +154,22 @@ class CnnModel:
         path.mkdir(parents=True, exist_ok=True)
         torch.save(self._net.state_dict(), path / _WEIGHTS_FILE)
         (path / _META_FILE).write_text(
-            json.dumps({"model": "cnn", "cnn_channels": list(self._cfg.cnn_channels)})
+            json.dumps(
+                {
+                    "model": "cnn",
+                    "cnn_channels": list(self._cfg.cnn_channels),
+                    "cnn_motion": self._cfg.cnn_motion,
+                }
+            )
         )
 
     @classmethod
     def load(cls, path: Path) -> "CnnModel":
         meta = json.loads((path / _META_FILE).read_text())
-        model = cls(replace(CFG, cnn_channels=tuple(meta["cnn_channels"])))
+        cfg = replace(
+            CFG, cnn_channels=tuple(meta["cnn_channels"]), cnn_motion=meta.get("cnn_motion", False)
+        )
+        model = cls(cfg)
         state = torch.load(path / _WEIGHTS_FILE, map_location="cpu", weights_only=True)
         model._net.load_state_dict(state)
         return model
