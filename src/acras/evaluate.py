@@ -262,11 +262,17 @@ def summarize(
     bands: bool = False,
 ) -> dict[str, float]:
     """Raw counts and the rates derived from them; band recalls only with bands=True."""
-    po = pass_outcomes(matched, truth, segs, cfg)
+    return summarize_outcomes(pass_outcomes(matched, truth, segs, cfg), matched,
+                              _scored_seconds(segs, cfg) / HOUR_S, bands)
+
+
+def summarize_outcomes(
+    po: pd.DataFrame, matched: pd.DataFrame, hours: float, bands: bool = False
+) -> dict[str, float]:
+    """`summarize` from its parts: `pass_outcomes` rows, matched events and scored hours."""
     core = po[po["core"] & po["scorable"]]
     counts = matched["outcome"].value_counts()
     n = {o: int(counts.get(o, 0)) for o in OUTCOMES}
-    hours = _scored_seconds(segs, cfg) / HOUR_S
     n_core, n_core_hit = len(core), int(core["detected"].sum())
     fa, detected = n["false_alarm"] + n["wrong_type"], n["hit"] + n["hit_at_range"]
     out: dict[str, float] = {

@@ -357,6 +357,60 @@ def _cmd_calibrate_bundle(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _cmd_evaluate_days(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.evaluate import pool_counts
+    from acras.flights import passes_path
+    from acras.models.cv import run_suffix
+    from acras.report import evaluate_days
+
+    path = cfg.models_dir() / f"final_{args.model}{run_suffix(cfg)}"
+    if not (path / "meta.json").is_file():
+        log.error("no %s bundle at %s: run `acras train-final --model %s` first", args.model,
+                  path, args.model)
+        return 1
+    if _missing_stage(passes_path(cfg), "build-passes"):
+        return 1
+    try:
+        df = evaluate_days(path, cfg, force=args.force)
+    except (FileExistsError, ValueError) as exc:
+        log.error("%s", exc)
+        return 1
+    p = pool_counts(df[df["split"] == "eval"], ["split"]).iloc[0]
+    log.info("%s on the eval days: recall_core %.3f (%d/%d) at %.2f FA/h", args.model,
+             p["recall_core"], p["n_core_hit"], p["n_core_passes"], p["fa_per_hour"])
+    return 0
+
+
+def _cmd_review_list(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.models.cv import run_suffix
+    from acras.report import unmatched_for_review
+
+    path = args.model_dir or cfg.models_dir() / f"final{run_suffix(cfg)}"
+    if not (path / "meta.json").is_file():
+        log.error("no model bundle at %s: run `acras select-final` or give --model-dir", path)
+        return 1
+    try:
+        r = unmatched_for_review(path, cfg)
+    except FileNotFoundError as exc:
+        log.error("%s", exc)
+        return 1
+    out = cfg.results_dir() / f"manual_check{run_suffix(cfg)}.csv"
+    r.to_csv(out, index=False)
+    log.info("wrote %d unmatched detections to check to %s", len(r), out)
+    return 0
+
+
+def _cmd_figures(args: argparse.Namespace, cfg: Config) -> int:
+    from acras.report import make_figures
+
+    paths = make_figures(cfg)
+    if not paths:
+        log.error("nothing to draw: run `acras evaluate-days --model <kind>` or `acras cv` first")
+        return 1
+    log.info("wrote %s", ", ".join(map(str, paths)))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acras", description="Propeller aircraft detection from ACRAS stations."
@@ -398,6 +452,17 @@ def build_parser() -> argparse.ArgumentParser:
     cb = sub.add_parser("calibrate-bundle",
                         help="Fit a bundle's 0-1 score calibration on its threshold val days.")
     cb.add_argument("--model-dir", required=True, type=Path, help="bundle to calibrate in place")
+    ed = sub.add_parser("evaluate-days",
+                        help="Score the held-out days once -> results/eval_{model}.csv, curve.")
+    ed.add_argument("--model", required=True, choices=_FINAL_KINDS,
+                    help="evaluates models/final_{model}/")
+    ed.add_argument("--force", action="store_true",
+                    help="read the held-out days again, overwriting results/eval_{model}.csv")
+    rl = sub.add_parser("review-list",
+                        help="Random unmatched held-out detections -> results/manual_check.csv.")
+    rl.add_argument("--model-dir", type=Path, default=None,
+                    help="bundle whose evaluate-days events to sample (default: models/final)")
+    sub.add_parser("figures", help="Report figures and tables -> report/figures/, results/.")
     return parser
 
 
@@ -427,6 +492,9 @@ def main(argv: list[str] | None = None) -> int:
         "train-final": _cmd_train_final,
         "select-final": _cmd_select_final,
         "calibrate-bundle": _cmd_calibrate_bundle,
+        "evaluate-days": _cmd_evaluate_days,
+        "review-list": _cmd_review_list,
+        "figures": _cmd_figures,
     }
     handler = handlers.get(args.command)
     if handler is None:

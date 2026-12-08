@@ -35,9 +35,10 @@ _SOURCE_DIR = (120, 16)  # (azimuth bin, elevation bin) of a steady background s
 
 
 def _write_day_sound(cfg: Config, station: str, day: date, kind: str, n: int, hour: int,
-                     labels: bool, tone_db: int = 0) -> None:
+                     labels: bool, tone_db: int = 0, tone_at: int = 300) -> None:
     """n seconds of sound from `hour` UTC in the whole-day file `download-eval` writes; all-NONE
-    labels for the day if `labels`. `tone_db` adds a tone 300-360 s in, as write_slot's PROP one."""
+    labels for the day if `labels`. `tone_db` adds a 60 s tone `tone_at` s in, as write_slot's
+    PROP one."""
     from acras.labels import Label, save_labels
     from acras.sound import save_sound
 
@@ -45,7 +46,7 @@ def _write_day_sound(cfg: Config, station: str, day: date, kind: str, n: int, ho
     path = slot_path(cfg, SoundSlot(station, day0, day0 + _DAY_S, kind))
     path.parent.mkdir(parents=True, exist_ok=True)
     save_sound(synthetic_block(n=n, station=station, start_ts=day0 + hour * 3600,
-                               burst=(300, 360, 100, tone_db) if tone_db else None,
+                               burst=(tone_at, tone_at + 60, 100, tone_db) if tone_db else None,
                                fixed_dir=_SOURCE_DIR), path)
     if labels:
         save_labels(cfg, station, day, pd.DataFrame({
@@ -54,9 +55,11 @@ def _write_day_sound(cfg: Config, station: str, day: date, kind: str, n: int, ho
         }))
 
 
-def _prop_track(day: date, i: int, hour: int = 10, station: str = "ACRAS1-8") -> pd.DataFrame:
-    """A PROP aircraft 1 km from `station`, closest 330 s into `hour` UTC of `day` (mid-tone)."""
-    closest = ts(day.isoformat()) + hour * 3600 + 330
+def _prop_track(day: date, i: int, hour: int = 10, station: str = "ACRAS1-8",
+                at_s: int = 330) -> pd.DataFrame:
+    """A PROP aircraft 1 km from `station`, closest `at_s` s into `hour` UTC of `day` (by
+    default mid-tone)."""
+    closest = ts(day.isoformat()) + hour * 3600 + at_s
     track = straight_track(CFG.stations[station], 1.0, 1500.0, 60.0, closest, 600,
                            icao24=f"p{i:05d}")
     return track.assign(type_code="C172", callsign="TEST1")
@@ -118,4 +121,42 @@ def tiny_study(_tiny_study_root: Path, tmp_path: Path) -> Config:
     build_dataset. Returns the study's config (data and outputs under tmp_path).
     """
     shutil.copytree(_tiny_study_root, tmp_path, dirs_exist_ok=True)
+    return tiny_cfg(tmp_path)
+
+
+# --- tiny_study_with_eval (Task 20) ------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def _tiny_study_with_eval_root(_tiny_study_root: Path, tmp_path_factory: pytest.TempPathFactory
+                               ) -> Path:
+    """tiny_study with an aircraft on each eval day, written once per session."""
+    from acras.flights import build_passes, passes_path
+
+    root = tmp_path_factory.mktemp("tiny_study_with_eval")
+    shutil.copytree(_tiny_study_root, root, dirs_exist_ok=True)
+    cfg = tiny_cfg(root)
+    days = [date.fromisoformat(d) for d in TINY_EVAL_DAYS]
+    for day in days:
+        for st in sorted(cfg.stations):  # replaces tiny_study's 900 s from 10:00
+            _write_day_sound(cfg, st, day, "eval", 3900, 5, labels=False, tone_db=30,
+                             tone_at=3530)
+    trk = pd.concat([_prop_track(d, 50_000 + i, 5, at_s=3580) for i, d in enumerate(days)],
+                    ignore_index=True)
+    write_tracks(cfg, trk)  # new hourly files: tiny_study has no tracks on eval days
+    passes = pd.concat([pd.read_parquet(passes_path(cfg)), build_passes(trk, cfg)],
+                       ignore_index=True)
+    passes.to_parquet(passes_path(cfg), index=False)
+    return root
+
+
+@pytest.fixture
+def tiny_study_with_eval(_tiny_study_with_eval_root: Path, tmp_path: Path) -> Config:
+    """tiny_study whose two eval days carry sound from 05:00 to 06:05 UTC at both stations (an
+    hour of night, then 5 min of day), a 30 dB tone from 05:58:50 to 05:59:50, and one PROP
+    aircraft flying east, closest 1 km south of ACRAS1-8 at 05:59:40 and about 1 km from
+    ACRAS2-8 63 s later (06:00:43): a core pass at each station whose core (about +-1 min)
+    straddles 06:00, its closest approach at night at ACRAS1-8 and by day at ACRAS2-8. Returns
+    the config (data and outputs under tmp_path)."""
+    shutil.copytree(_tiny_study_with_eval_root, tmp_path, dirs_exist_ok=True)
     return tiny_cfg(tmp_path)
