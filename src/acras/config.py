@@ -176,7 +176,7 @@ class Config:
         "2026-02-07",
         "2026-02-11",
         "2026-03-21",
-        "2026-05-27",  # R54 weeks (Wednesdays): May, April, September
+        "2026-05-30",  # R54 weeks: May (Saturday: the Wednesday failed at both stations), April, September
         "2026-04-15",
         "2026-09-16",
     )
