@@ -1,6 +1,7 @@
 """By-kind false alarms and the ACRAS2-8 airport-path slice (bearings from tracks, evaluation only)."""
 
 import dataclasses
+import logging
 
 import numpy as np
 import pandas as pd
@@ -44,7 +45,7 @@ def test_pass_bearing_east_of_station(tmp_cfg):
     assert pass_bearings(truth, tmp_cfg).iloc[0] == pytest.approx(90, abs=1)
 
 
-def test_pass_without_track_point_has_no_bearing_and_leaves_the_slice(tmp_cfg):
+def test_pass_without_track_point_has_no_bearing_and_leaves_the_slice(tmp_cfg, caplog):
     truth = _store(tmp_cfg, [(W8, "p", T8 + 1000, None)])
     assert np.isnan(pass_bearings(truth, tmp_cfg).iloc[0])
     scores = np.zeros(3600, dtype=np.float32)
@@ -52,9 +53,12 @@ def test_pass_without_track_point_has_no_bearing_and_leaves_the_slice(tmp_cfg):
     segs = [seg(scores, T8, W8)]
     out = airport_path_recall([FoldSplit(segs, truth, segs, truth)], tmp_cfg, None)
     assert out["n_core"].iloc[0] == 0 and np.isnan(out["recall_core"].iloc[0])
+    # the station has a core pass but the slice none: tracks or passes.parquet likely missing
+    [warn] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert LEVEL in warn.getMessage() and "1 core pass" in warn.getMessage()
 
 
-def test_airport_path_recall_counts_the_slice_passes_only(tmp_cfg):
+def test_airport_path_recall_counts_the_slice_passes_only(tmp_cfg, caplog):
     passes = [(W8, "east", T8 + 600, 2.0), (W8, "west", T8 + 1200, -2.0),
               (W8, "east_miss", T8 + 1800, 2.0), ("ACRAS1-8", "other", T8 + 600, 2.0)]
     truth = _store(tmp_cfg, passes)
@@ -63,6 +67,7 @@ def test_airport_path_recall_counts_the_slice_passes_only(tmp_cfg):
         scores[t:t + 10] = 1.0
     segs = [seg(scores, T8, W8), seg(scores, T8, "ACRAS1-8")]
     out = airport_path_recall([FoldSplit(segs, truth, segs, truth)], tmp_cfg, None)
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert out["level"].tolist() == [LEVEL] and list(AIRPORT_PATH) == [W8]
     assert out["n_core"].iloc[0] == 2 and out["n_core_hit"].iloc[0] == 1
     assert out["recall_core"].iloc[0] == 0.5

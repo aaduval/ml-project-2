@@ -19,7 +19,8 @@ row carrying the code version and data fingerprint, with a provenance.json per c
   --pair two runs (reference first): each one's readout, the second against the reference with
         paired_stats, recall per station with its change (W-screen's station guard), the airport-path
         slice's recall change (ACRAS2-8 passes at 30-150 deg), false alarms per 24 h by kind; on
-        val days the W-screen verdict.
+        val days the W-screen verdict. A run named in run.EXPERIMENT_FLAGS must carry its flags
+        in every fold's provenance.
 
 Seal: everything reads val days by default. --split test reads the test folds (X4, X5, --pair), and
 only with --unseal (X0 runs too); it is written under <out>/sealed/. X4 picks its transform on
@@ -72,7 +73,7 @@ from acras.research.postproc import (
     transform_scores,
 )
 from acras.research.provenance import code_version, data_fingerprint
-from acras.research.run import load_scores
+from acras.research.run import EXPERIMENT_FLAGS, load_scores
 from acras.research.strata import strata_recall, vlf_missing
 from acras.research.truth import (
     RECALLS,
@@ -417,6 +418,18 @@ def x5(ref: list[Fold], other: list[Fold], names: tuple[str, str], cfg: Config,
     return {"average": t, "paired": paired, "paired_folds": pd.concat(per, ignore_index=True)}
 
 
+def check_arm_flags(folds: dict[str, list[Fold]]) -> None:
+    """Raise ValueError naming the run if a run named in EXPERIMENT_FLAGS has a fold whose
+    cached provenance `flags` lack that arm's flag values (a cache from before `flags` too)."""
+    for r, fs in folds.items():
+        want = EXPERIMENT_FLAGS.get(r, {})
+        for f in fs:
+            got = f.prov.get("flags", {})
+            if any(got.get(k) != v for k, v in want.items()):
+                raise ValueError(f"run {r} fold {f.k}: its cache was run with flags {got}, not "
+                                 f"the arm's {want}; rerun the arm")
+
+
 # --- paired comparison (W-screen, W-final) -----------------------------------------------------
 
 W_SCREEN_GAIN = 0.01  # recall_core and causal recall both up by at least this (CRNN spec 5.6)
@@ -563,6 +576,8 @@ def main(argv: list[str] | None = None, cfg: Config = CFG) -> int:
     meta = {"tool": a.tool, "runs": a.runs, "split": a.split, "code_version": sha,
             "data_fp": fp, "args": {k: str(v) for k, v in vars(a).items()},
             "caches": {r: {str(f.k): f.prov for f in fs} for r, fs in folds.items()}}
+    if a.tool == "pair":
+        check_arm_flags(folds)
     if a.tool in ("x5", "pair"):
         tool = x5 if a.tool == "x5" else pair
         tables = tool(folds[a.runs[0]], folds[a.runs[1]], (a.runs[0], a.runs[1]), cfg, inaudible,

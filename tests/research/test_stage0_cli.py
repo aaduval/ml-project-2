@@ -10,6 +10,7 @@ import pytest
 from conftest import tiny_cfg
 from helpers import spy
 
+from acras.config import FLAG_FIELDS
 from acras.evaluate import threshold_for_far
 from acras.research import run, stage0
 from acras.research.provenance import data_fingerprint
@@ -297,3 +298,26 @@ def test_w_screen_airport_path_guard():
     assert stage0.w_screen(paired, ok, path.assign(d_core=-0.029))
     assert not stage0.w_screen(paired, ok, path.assign(d_core=np.nan))  # no slice passes
     assert not stage0.w_screen(paired, ok, path.iloc[:0])
+
+
+def _copy_cache(cfg, name: str, flags: dict | None) -> None:
+    """research/x0_hgb copied as run `name`, its provenance flags replaced (None: no key)."""
+    research = cfg.results_dir() / "research"
+    shutil.copytree(research / "x0_hgb", research / name, dirs_exist_ok=True)
+    for f in (research / name).glob("fold*/provenance.json"):
+        prov = json.loads(f.read_text())
+        prov.pop("flags", None)
+        f.write_text(json.dumps(prov if flags is None else {**prov, "flags": flags}))
+
+
+def test_pair_refuses_an_arm_cache_without_its_flags(study, tmp_path):
+    out = ["--out", str(tmp_path)]
+    flags = {f: getattr(study, f) for f in FLAG_FIELDS}
+    for prov in ({**flags, "cnn_motion": False}, None):  # off, or a cache from before `flags`
+        _copy_cache(study, "x22a_cnn_mo", prov)
+        with pytest.raises(ValueError, match="x22a_cnn_mo"):
+            stage0.main(["--pair", "--runs", "x0_hgb,x22a_cnn_mo", *SMALL, *out], study)
+    assert not list(tmp_path.iterdir())
+    _copy_cache(study, "x22a_cnn_mo", {**flags, "cnn_motion": True})
+    stage0.main(["--pair", "--runs", "x0_hgb,x22a_cnn_mo", *SMALL, *out], study)
+    assert (tmp_path / "pair_paired_x0_hgb_x22a_cnn_mo_val.csv").exists()
