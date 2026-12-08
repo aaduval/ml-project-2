@@ -462,6 +462,16 @@ def test_fit_model_with_hard_negatives_refits_on_stored_plus_mined(tiny_study, m
     assert {group_of_day(utc_day(s.start_ts), cfg) for s in slots} == set(train_groups)
 
 
+def test_fit_model_refuses_an_unknown_pool_before_round_1(tiny_study):
+    cfg = replace(tiny_study, hard_negatives=True, hard_neg_pool="jets")
+    study = _Study.load(cfg)
+    train_groups, val, _ = fold_split(0, cfg.n_groups)
+    rec = Recorder()
+    with pytest.raises(ValueError, match="hard_neg_pool"):
+        fit_model(study, rec.make, train_groups, val, _all_stations(cfg), {}, "baseline")
+    assert rec.models == [] and rec.fits == []
+
+
 def test_fit_model_mines_only_its_sides_val_days(tiny_study, monkeypatch):
     cfg = replace(tiny_study, hard_negatives=True, hard_neg_pool="all")
     side = Filter(("ACRAS1-8",), "summer")

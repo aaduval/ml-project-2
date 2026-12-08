@@ -62,7 +62,7 @@ from acras.evaluate import (
 from acras.flights import passes_path
 from acras.labels import DAY_S, TRACK_LEAD_S, day_start, load_day_inputs, load_delta
 from acras.models import WindowModel
-from acras.models.hardneg import mine_hard_negatives
+from acras.models.hardneg import POOLS, mine_hard_negatives
 from acras.models.platt import fit_platt, second_targets
 from acras.quality import select_days
 
@@ -270,9 +270,12 @@ def fit_model(
     with the fold `maps` (R39) it scores the training groups' val days on `side`,
     `mine_hard_negatives` mines them (nd from `maps` when use_noise_density), and a fresh
     `make(cfg)` (same seed, so same initialisation) is fitted on the stored plus the mined
-    windows, early-stopped on the same windows. Returns it and the mining info.
+    windows, early-stopped on the same windows. Returns it and the mining info. Raises
+    ValueError, before round 1 trains, for an unknown hard_neg_pool.
     """
     cfg = study.cfg
+    if cfg.hard_negatives and cfg.hard_neg_pool not in POOLS:
+        raise ValueError(f"hard_neg_pool must be one of {POOLS}, got {cfg.hard_neg_pool!r}")
     train = _windows(study, train_groups, side, maps)
     val = _windows(study, [val_group], side, maps)
     model = _fit(make(cfg), train, val, cfg)
