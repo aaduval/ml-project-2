@@ -1,0 +1,14 @@
+{
+ "delta_s": {
+  "ACRAS1-8": -1.0,
+  "ACRAS2-8": -1.0
+ },
+ "fallback": {
+  "ACRAS1-8": false,
+  "ACRAS2-8": false
+ },
+ "n_passes": {
+  "ACRAS1-8": 2853,
+  "ACRAS2-8": 22246
+ }
+}

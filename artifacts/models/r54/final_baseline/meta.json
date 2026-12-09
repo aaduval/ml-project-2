@@ -1,0 +1,54 @@
+{
+  "kind": "baseline",
+  "threshold": 0.95865398645401,
+  "config": {
+    "window_s": 20,
+    "hum_window_s": 600,
+    "hum_step_s": 10,
+    "hum_min_history_s": 60,
+    "lf_band_hz": [
+      35,
+      650
+    ],
+    "lf_bin_hz": 5,
+    "vlf_bin_hz": 1,
+    "elev_cutoff_deg": 15.0,
+    "sweep_window_s": 20,
+    "sweep_min_deg_s": 0.3,
+    "sweep_max_deg_s": 8.0,
+    "sweep_resid_deg": 5.0,
+    "sweep_min_peak": 10,
+    "noise_density_max": 0.001,
+    "use_noise_density": false
+  },
+  "provenance": {
+    "git_sha": "40503be4bb0ba66b753b48f987cc8de2c648a34b",
+    "git_dirty": false,
+    "delta_s": {
+      "ACRAS1-8": -1.0,
+      "ACRAS2-8": -1.0
+    },
+    "train_groups": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "threshold_groups": [
+      4
+    ],
+    "seed": 0,
+    "augment_time_reverse": true,
+    "hard_negatives": false,
+    "hard_neg_pool": "jet",
+    "hard_neg_ratio": 1.0,
+    "cnn_motion": false,
+    "sklearn_version": "1.9.1",
+    "torch_version": "2.14.1+cu126"
+  },
+  "calibration": [
+    1.1946924234172853,
+    -5.205105461969261
+  ],
+  "threshold_calibrated": 0.19007466733455658
+}

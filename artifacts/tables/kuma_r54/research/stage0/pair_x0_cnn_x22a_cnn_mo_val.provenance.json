@@ -1,0 +1,172 @@
+{
+ "args": {
+  "allow_dirty_src": "False",
+  "cache_root": "None",
+  "folds": "None",
+  "n_boot": "2000",
+  "n_chance": "50",
+  "n_draws": "50",
+  "n_null": "200",
+  "out": "None",
+  "runs": "['x0_cnn', 'x22a_cnn_mo']",
+  "seed": "0",
+  "split": "val",
+  "tool": "pair",
+  "transform": "none",
+  "unseal": "False"
+ },
+ "caches": {
+  "x0_cnn": {
+   "0": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": false,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 0,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   },
+   "1": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": false,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 1,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   },
+   "2": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": false,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 2,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   },
+   "3": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": false,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 3,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   },
+   "4": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": false,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 4,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   }
+  },
+  "x22a_cnn_mo": {
+   "0": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": true,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 0,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   },
+   "1": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": true,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 1,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   },
+   "2": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": true,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 2,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   },
+   "3": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": true,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 3,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   },
+   "4": {
+    "data_fp": "550e9bf2279f0b2c",
+    "flags": {
+     "augment_time_reverse": true,
+     "cnn_motion": true,
+     "hard_neg_pool": "jet",
+     "hard_neg_ratio": 1.0,
+     "hard_negatives": false,
+     "use_noise_density": false
+    },
+    "fold": 4,
+    "git_sha": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+    "settings": {}
+   }
+  }
+ },
+ "code_version": "f1b6319abd5a4de3732b7199a7170e3cea456665",
+ "data_fp": "550e9bf2279f0b2c",
+ "runs": [
+  "x0_cnn",
+  "x22a_cnn_mo"
+ ],
+ "split": "val",
+ "tool": "pair"
+}

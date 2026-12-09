@@ -1,0 +1,10 @@
+{
+ "rows": 1703,
+ "columns": [
+  "station",
+  "pass_id",
+  "icao24",
+  "start_ts",
+  "end_ts"
+ ]
+}

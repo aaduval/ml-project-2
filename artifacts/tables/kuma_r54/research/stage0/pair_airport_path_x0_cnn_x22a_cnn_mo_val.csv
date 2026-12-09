@@ -1,0 +1,3 @@
+level,n_core,n_core_hit,recall_core,method,d_core,code_version,data_fp
+ACRAS2-8 30-150,180,151,0.8388888888888889,x0_cnn,0.0,f1b6319abd5a4de3732b7199a7170e3cea456665,550e9bf2279f0b2c
+ACRAS2-8 30-150,180,144,0.8,x22a_cnn_mo,-0.03888888888888886,f1b6319abd5a4de3732b7199a7170e3cea456665,550e9bf2279f0b2c
