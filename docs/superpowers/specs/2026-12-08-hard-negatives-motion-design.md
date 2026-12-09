@@ -37,8 +37,8 @@ chance 4 % -> 9 %).
 
 Airport path (the user's concern, 2026-12-08: jets always arrive on the same axis, to and from
 Geneva airport, so hard negatives could overfit it). Absolute bearings, for analysis only: at
-ACRAS2-8, 88 of the 100 jet-matched false alarms and 128 of its 198 other false alarms come from
-one side (30-150 deg), the airport path; ACRAS1-8, far from the airport, has few jets (22) and no
+ACRAS2-8, 88 of the 100 jet-matched false alarms come from one side (30-150 deg) and 128 of its
+198 other false alarms from 30-120 deg, the airport path; ACRAS1-8, far from the airport, has few jets (22) and no
 dominant direction. A cross-station check cannot test this (the user: the other station has few
 jets in range). But at ACRAS2-8, 169 of its 208 val core propeller passes (81 %) fly the same
 sector (CNN val recall 0.834 there, 0.795 outside), so the path is shared by both classes: a model
