@@ -1,0 +1,15 @@
+13:53:43 start acras evaluate-days --model cnn
+2026-12-10 13:57:49,972 INFO acras.report: wrote /Users/anthonin/Developer/ml-project-2/results/eval_cnn.csv and its passes, events and curve
+2026-12-10 13:57:49,976 INFO acras.cli: cnn on the eval days: recall_core 0.808 (59/73) at 0.60 FA/h
+13:57:50 done acras evaluate-days --model cnn in 247 s
+13:57:50 start acras evaluate-days --model baseline
+2026-12-10 14:01:15,277 INFO acras.report: wrote /Users/anthonin/Developer/ml-project-2/results/eval_baseline.csv and its passes, events and curve
+2026-12-10 14:01:15,279 INFO acras.cli: baseline on the eval days: recall_core 0.507 (37/73) at 0.51 FA/h
+14:01:15 done acras evaluate-days --model baseline in 205 s
+14:01:15 start acras review-list
+2026-12-10 14:01:16,991 INFO acras.cli: wrote 14 unmatched detections to check to /Users/anthonin/Developer/ml-project-2/results/manual_check.csv
+14:01:17 done acras review-list in 2 s
+14:01:17 start acras figures
+2026-12-10 14:01:18,522 INFO acras.cli: wrote /Users/anthonin/Developer/ml-project-2/report/figures/detection_curve.png, /Users/anthonin/Developer/ml-project-2/report/figures/recall_by_band.png, /Users/anthonin/Developer/ml-project-2/results/table_station_season.csv, /Users/anthonin/Developer/ml-project-2/results/table_period.csv, /Users/anthonin/Developer/ml-project-2/results/table_band.csv, /Users/anthonin/Developer/ml-project-2/results/table_engine.csv
+14:01:18 done acras figures in 1 s
+ALL DONE

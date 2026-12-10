@@ -265,7 +265,7 @@ source; no data file, score cache or sealed table was opened. Dataset numbers al
 | Sealing | test-fold readouts of non-`x0_` runs written under `sealed/`, read only with `--unseal` after registration | [rp §5], [git a0a4f4f] |
 | Harness check G0b | X0 HGB must reproduce `cv_baseline.csv` exactly; X0 CNN within 0.02 | [rp §6] |
 
-### 3.5 Held-out evaluation (Task 20, not yet run)
+### 3.5 Held-out evaluation (Task 20, run 10 Dec, results §4.13)
 
 - `evaluate-days` on eval days and robustness days, rows per station x day x period; day/night partition: passes by CPA, events by start (4bf1b7e); runs once (refuses rerun without `--force`) [plan T20], [git 4bf1b7e], [L 2026-12-08].
 - Headline held-out numbers at the validation threshold; "recall at 1 FA/h read off the held-out curve" reported separately [plan T20].
@@ -521,6 +521,35 @@ W-final (test folds, once; 2,483 core passes; reference x0_cnn 2,117 / 2,483 = 0
 | Outcome | fails; R54 CNN stays (models/final 0.9642); `models/final_cnn_hn_all` (0.9830) on Kuma not promoted |
 | Val gain that did not hold | +0.041 on 342 passes |
 
+### 4.13 Task 20: held-out days (laptop, 10 Dec 13:53-14:01, once)
+
+Run on the main clone at a9ccc24 with the R54 bundles (`models/final_cnn` threshold 0.9642, `models/final_baseline` 0.9587), passes from R54 part 1, delay −1.0 / −1.0 s; `evaluate-days --model cnn` 247 s, `--model baseline` 205 s, `review-list` 2 s, `figures` 1 s [artifacts/tables/task20/task20_run.log], [R57]. Eval days 2025-07-02, 2025-07-19, 2025-12-16, 2026-02-21; robustness days 2026-07-29, 2026-08-01 (ACRAS2-8 fault), both stations, 191.4 scored hours on eval days. FA/h counts false-alarm and wrong-type events (untracked events apart).
+
+| Eval days, at the validation threshold | CNN | HGB baseline |
+|---|---|---|
+| recall_core, all hours | 0.808 (59 / 73) | 0.507 (37 / 73) |
+| recall_core, day / night | 0.800 [0.687, 0.879] (52 / 65) / 0.875 (7 / 8) | 0.538 (35 / 65) / 0.250 (2 / 8) |
+| FA/h, all hours | 0.60 | 0.51 |
+| FA/h, day / night | 0.869 [0.722, 1.046] / 0.047 | 0.564 / 0.408 |
+| Events day: false alarm / wrong type / untracked | 9 / 102 / 2 | 4 / 68 / 4 |
+| Events night: false alarm / wrong type / untracked | 3 / 0 / 0 | 25 / 1 / 14 |
+| Recall at ≤ 1 FA/h read off the held-out curve | 0.822 (60 / 73) at 0.663 FA/h, threshold 0.949 | 0.425 (31 / 73) at 0.313 FA/h (curve grid) |
+
+| Station, season (eval days) | Core passes | CNN recall_core | CNN FA/h | HGB recall_core | HGB FA/h |
+|---|---|---|---|---|---|
+| ACRAS1-8 summer | 7 | 0.857 [0.487, 0.974] | 0.335 | 0.714 | 0.272 |
+| ACRAS1-8 winter | 11 | 1.000 [0.741, 1.000] | 0.460 | 0.909 | 0.398 |
+| ACRAS2-8 summer | 30 | 0.700 [0.521, 0.833] | 0.563 | 0.267 | 0.876 |
+| ACRAS2-8 winter | 25 | 0.840 [0.653, 0.936] | 1.022 | 0.560 | 0.501 |
+
+- CNN per station-day (core hit / passes, FA events): 2025-07-02 ACRAS1-8 5/5 (1), ACRAS2-8 11/19 (4); 2025-07-19 1/2 (1), 10/11 (3); 2025-12-16 4/4 (0), 14/16 (2); 2026-02-21 7/7 (0), 7/9 (1) [eval_cnn.csv].
+- Robustness days (CNN): recall_core 23 / 28 (day 22 / 27, night 1 / 1); FA/h day 2.17, night 0.65; ACRAS2-8 2.40 FA/h (FA events 9 and 14 on 29 Jul and 1 Aug) against ACRAS1-8 0.93. HGB 19 / 28, ACRAS2-8 2.04 FA/h.
+- Distance bands, all passes (CNN / HGB): 0-3 km 0.772 (44 / 57) / 0.439; 3-5 km 0.286 (16 / 56) / 0.214; 5-10 km 0.208 (20 / 96) / 0.188.
+- Engine (core passes, CNN / HGB): turboprop 0.812 (56 / 69) / 0.507; piston 0.750 (3 / 4) / 0.500.
+- Review list: 14 unmatched CNN events on the eval days (the 12 false alarms and 2 untracked; fewer than the 50 asked) in `results/manual_check.csv` (local, carries times).
+- Figures: `report/figures/detection_curve.png` (detection rate against false alarms per day, both models, validation-threshold points marked), `report/figures/recall_by_band.png`.
+- Reference: CV test folds 0.869 [0.855, 0.881] at 0.907 FA/h (§4.1); the held-out 0.808 has Wilson interval about [0.70, 0.88].
+
 ### 4.11 Planned runs not done
 
 | Run | Status | Source |
@@ -699,7 +728,7 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 | Item | State | Source |
 |---|---|---|
 | Stage 3 (x22 arms), W-screen, registration, W-final | done: x22c registered, fails W-final; R54 CNN stays | [R56], [R57] |
-| Task 20 real run (evaluate-days, review-list, figures) | not run; 13-17 Dec, once, on `models/final` | [R54], [R55] |
+| Task 20 real run (evaluate-days, review-list, figures) | done 10 Dec on the R54 bundles (§4.13); manual check of the 14 review-list events not done | [R57] |
 | R54 Kuma bundles and caches back on the laptop | models/final* and all result CSVs copied (9 Dec, `results/kuma_r54/`); data/interim and data/processed not copied | [L 2026-12-08 ~10:50], [kuma/s2] |
 | R54 addendum for the failing Saturday val day 2026-05-30 | ledger says "record in R54 addendum"; R54 text does not contain it | [L 2026-12-08], [R54] |
 | `report/data_summary.md` | still describes 26 weeks (R43 build); R54 numbers only in the Kuma snapshots | [DS], [kuma/snapshot_after_s2] |
