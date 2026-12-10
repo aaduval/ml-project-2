@@ -488,6 +488,39 @@ Sources: [R48], [R53]. Sealed tables under `results/research/stage0/sealed/` (no
 
 - A smoke test of the month-breakdown script on pre-R54 caches failed by design (truth extras against the new passes) [L 2026-12-08, Kuma uv/limits entry].
 
+### 4.12 Stage 3: x22 arms (Kuma, 9-10 Dec)
+
+W-screen on val days, against the R54 `x0_cnn` (342 core passes; code 40503be; jobs 5245390 and 5250845) [kuma_r54/research/stage0/pair_*_val.csv], [R56], [R57]:
+
+| Arm | recall_core (change, 95 % CI, p) | Causal change | Min rule | Per fold (core) | ACRAS1-8 core / causal | ACRAS2-8 core / causal | Airport path 30-150° | W-screen |
+|---|---|---|---|---|---|---|---|---|
+| x0_cnn (reference) | 0.857 | (0.851) | | | 0.908 | 0.829 | 0.839 (151 / 180) | |
+| x22a_cnn_mo | 0.839 (−0.018 [−0.071, +0.021], p 0.32) | −0.023 | −0.023 | −0.014, +0.037, −0.161, 0.000, +0.029 | +0.008 / +0.008 | −0.032 / −0.041 | −0.039 (144) | fail |
+| x22d_cnn_nd | 0.851 (−0.006 [−0.061, +0.032], p 0.59) | −0.023 | −0.023 | −0.110, +0.061, 0.000, 0.000, +0.014 | +0.025 / +0.025 | −0.023 / −0.050 | −0.022 (147) | fail |
+| x22b_cnn_hn_jet | 0.877 (+0.020 [−0.032, +0.050], p 0.59) | +0.023 | +0.020 | +0.068, +0.024, −0.016, −0.018, +0.029 | 0.000 / 0.000 | +0.032 / +0.036 | +0.028 (156) | pass |
+| x22c_cnn_hn_all | 0.898 (+0.041 [−0.003, +0.077], p 0.07) | +0.044 | +0.041 | +0.027, +0.012, +0.048, +0.036, +0.087 | +0.025 / +0.025 | +0.050 / +0.054 | +0.044 (159) | pass |
+
+- Mined hard negatives per fold: x22b (jet pool) ACRAS1-8 full quota (1,434-1,709 of 7,932-11,803 candidates), ACRAS2-8 1,486-1,831 of quotas 3,838-5,488 (2,981-3,604 candidates); x22c (all pool) full quota at both stations (91,113-120,593 candidates) [kuma logs 17_research_x22b/x22c].
+- False alarms per 24 h on val (jet overlap / untracked / no aircraft): x0_cnn 8.10 / 0.43 / 2.46; x22b 7.89 / 0.27 / 2.77; x22c 8.02 / 0.35 / 2.44 [pair_fa_kinds_*_val.csv].
+- x22e_cnn_combo not run: only the two hard-negative arms could pass, and R55 gives x22e the better one's flags [R56].
+- Registered by the min rule: x22c_cnn_hn_all (+0.041 against +0.020) [R56], [kuma logs acras-wfinal-5250846.out].
+
+W-final (test folds, once; 2,483 core passes; reference x0_cnn 2,117 / 2,483 = 0.853) [R57]:
+
+| | x22c_cnn_hn_all |
+|---|---|
+| recall_core | 0.855 (+0.002, CI [−0.022, +0.028], p 0.72) |
+| Causal | 0.845 (+0.005, [−0.020, +0.028], p 0.63) |
+| Per fold core / causal | 0.000, −0.048, +0.017, −0.004, +0.053 (3 of 5 ≥ 0) / 0.000, −0.042, +0.019, 0.000, +0.056 (4 of 5) |
+| Test FA/h all hours (x0_cnn 0.938 [0.900, 0.978]) | 0.919 |
+| Test FA/h daytime (x0_cnn 1.063 [1.018, 1.110]) | 1.048 |
+| ACRAS1-8 / ACRAS2-8 core | +0.024 / −0.010 (causal +0.030 / −0.009) |
+| Airport path (1,251 passes) | −0.020 |
+| False alarms per 24 h, jet / untracked / no aircraft | 9.49 / 0.37 / 1.71 → 8.96 / 0.30 / 1.87 |
+| Conditions | 1 fail, 2 fail, 3 fail, 4 fail (core), 5 pass, 6 pass; airport guard pass |
+| Outcome | fails; R54 CNN stays (models/final 0.9642); `models/final_cnn_hn_all` (0.9830) on Kuma not promoted |
+| Val gain that did not hold | +0.041 on 342 passes |
+
 ### 4.11 Planned runs not done
 
 | Run | Status | Source |
@@ -498,7 +531,8 @@ Sources: [R48], [R53]. Sealed tables under `results/research/stage0/sealed/` (no
 | X9 / X9c / X10 | skipped by user ruling "skip X9/X10" (G1 "null expected"; short list closed and read; other teams build JET/HELI); typed-head code stays untested on real data; no HELI download | [R49] |
 | X19 (3-seed re-run of a winner) | not run (no winner) | [R47] |
 | Per-station threshold as an arm | not an arm (val readout only, §6.4) | [hn-spec §1] |
-| x22 arms | implemented, not run (§7) | [L 2026-12-09] |
+| x22b_cnn_hn_jet test readout | sealed: not the registered arm | [R56], [R57] |
+| x22e_cnn_combo | not run (duplicate of a hard-negative arm) | [R56] |
 
 ---
 
@@ -536,6 +570,8 @@ Sources: [R48], [R53]. Sealed tables under `results/research/stage0/sealed/` (no
 | 28 | 8 Dec | Kuma job 5234382 | no `uv` on compute nodes | binaries from `~/acras/repo/.venv/bin` | [L 2026-12-08] |
 | 29 | 8 Dec | Kuma stage 1 6 h limit | step 4 would end ~18:10 after the 17:52 limit | 5234486 cancelled 16 min into step 4; 5234935 (12 h) resumed at step 4 | [L 2026-12-08 15:36] |
 | 30 | 8 Dec | Kuma CUDA mismatch | torch 2.15.0+cu132 needs a newer driver than the nodes' CUDA 12.6: `cuda False` | Kuma venv torch 2.14.1+cu126 (checked on an L40S); laptop and uv.lock stay 2.15.0; stage scripts exit without CUDA | [L 2026-12-08 19:10] |
+| 31 | 9 Dec | Kuma home quota | stage 3 job 5245390 stopped in x22c fold 4: `OSError: [Errno 122] Disk quota exceeded` (100 GB: data 31 GB, caches 68 GB) | pip cache (20 GB) deleted; fold 4 rerun alone (job 5250845), folds 0-3 kept | [R56a] |
+| 32 | 10 Dec | x22c_cnn_hn_all | val +0.041 → test +0.002 (p 0.72) | not adopted; R54 CNN stays | [R57] |
 
 Code fixes before the first real run (2 Dec, Tasks 14-17 reviews): baseline val loss class-weighted (ae8f219); atomic bundle save (fd25d88); select-final refuses a partial CV table (3b89097); bundle save/load hardening (bb6ace9, 7078bf4, 3dfdb0a) [git].
 Label/dataset fixes 26-27 Nov: OTHER blocked near untyped aircraft (3d4e8ee, R26) and near other-class aircraft (4b94382); delay fallback without evidence (1f34177); negative windows per station-week (ec67d2c, R31) then quotas decoupled from jet windows (9a5be28, R32) [git].
@@ -598,7 +634,7 @@ Rule: every tracked aircraft of any class within 15 km put in apparent geometry;
 | Registered arms | x22a_cnn_mo, x22b_cnn_hn_jet, x22c_cnn_hn_all, x22d_cnn_nd vs the R54 x0_cnn; x22e_cnn_combo if ≥ 2 arms pass (added by a one-entry commit) | 0734cd2; [R55], [R55a (c)] |
 | Screen and guards | W-screen + airport-path guard (ACRAS2-8 core passes with CPA bearing 30-150°, not down > 0.03; missing slice fails); `airport_path` and `fa_kinds` tables reported, not gated; arm cache flag check | b5b2c55, f3a9794; [R55] |
 | Promotion path | `train-final --exp`, `select-final --exp ARM --force cnn --reason R5x --promote`, `calibrate-bundle`; Task 20 commands with `--exp` | 0734cd2, ad63139; [R55], [R55a (b)] |
-| Stage 3 job | `stage3.sbatch`: x22a, x22d, x22b, x22c (5 folds each), each followed by `stage0 --pair … --split val`; 36 h limit; checked with `sbatch --test-only`, not submitted | [kuma/stage3.sbatch], [L 2026-12-08 ~15:55] |
+| Stage 3 job | `stage3.sbatch`: x22a, x22d, x22b, x22c (5 folds each), each followed by `stage0 --pair … --split val`; run 9 Dec (§4.12) | [kuma/stage3.sbatch], [R56a] |
 | Deadlines | if no arm wins or W-final is not read by 12 Dec evening, the R54 CNN stays; Task 20 on 13-17 Dec | [R55] |
 | Task 20 code | `evaluate-days`, held-out curve (with FA/day), `review-list`, `figures`; supervisors' graph on eval days; day/night partition; refuses rerun without `--force`; 632 tests at merge | 597fbc2, 4bf1b7e, e922293; [L 2026-12-08] |
 | Typed-head research code | `x9_cnn3`, `x9c_cnn3_prop_only`, 4-class HGB; untested on real data | [R49] |
@@ -615,7 +651,7 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 | Machine | Use | Facts | Source |
 |---|---|---|---|
 | Laptop (main) | downloads (API key never leaves it), all runs to 8 Dec morning | 8 GB RAM, ~28 GB free disk; PyTorch MPS; torch 2.15.0 | [spec 3.1], [L 2026-12-08 19:10] |
-| SCITAS Kuma | R54 rebuild (stages 1-2), stage 3 planned | allowed by R50 (user: "these rules are changed"); account cs-433, partition l40s, 1 GPU, ≤ 8 cores/GPU, ≤ 5,900 MB/core (46G), data in private `~/acras` (700), never `/work/cs-433`; uv env Python 3.12.14 | [R50], [L 2026-12-08], [kuma/stage*.sbatch] |
+| SCITAS Kuma | R54 rebuild (stages 1-2), stage 3 (x22 arms) and W-final | allowed by R50 (user: "these rules are changed"); account cs-433, partition l40s, 1 GPU, ≤ 8 cores/GPU, ≤ 5,900 MB/core (46G), data in private `~/acras` (700), never `/work/cs-433`; uv env Python 3.12.14 | [R50], [L 2026-12-08], [kuma/stage*.sbatch] |
 
 ### 8.2 Kuma jobs
 
@@ -625,7 +661,10 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 | 5234486 | stage 1 (6 h) | 01_calibrate 10,063 s, 02_label 2,041 s (343 station-days), 03_noise_maps 319 s; cancelled 16 min into step 4 (6 h limit) | [L 2026-12-08 15:36] |
 | 5234935 | stage 1b (12 h), steps 4-5 + snapshot | COMPLETED 18:55 | [L 2026-12-08 19:00], [kuma/stage1b.sbatch] |
 | 5239561 | stage 2 (24 h limit) | COMPLETED 01:56 on 9 Dec, 6 h 56 min; CNN bundles record torch 2.14.1+cu126 | [L 2026-12-09] |
-| stage 3 | x22 arms (36 h limit) | not submitted (on hold) | [L 2026-12-09] |
+| 5245390 | stage 3 (36 h limit), x22a, x22d, x22b, x22c | started 10:31 on 9 Dec; x22a 5,392 s + screen 495 s, x22d 5,150 + 494 s, x22b 12,194 + 539 s; FAILED 20:18 in x22c fold 4 (disk quota) | [R56a] |
+| 5250298 | stage 4 (afterok 5245390) | never started (dependency never satisfied), cancelled | [R56a] |
+| 5250845 | stage 3c: x22c fold 4 + screen | COMPLETED 20:41-21:28 (2,308 + 488 s) | [R56a] |
+| 5250846 | stage 4: arm choice, test readout, train-final | COMPLETED 21:28-22:32 (readout 1,573 s, train-final 2,279 s) | [R57] |
 
 - Data copy: rsync dropped at 4.5 GB (ssh closed, rc 255), resumed with keepalives and 5 retries; complete ~12:20 on 8 Dec (14,479 files, apparent sizes identical); `acras.duckdb*` excluded [L 2026-12-08].
 - Code: rsync from the main clone at e922293 (excludes .env, .claude, .venv, data, results, models, logs); updated to 40503be by git bundle (deps unchanged) [L 2026-12-08].
@@ -659,9 +698,9 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 
 | Item | State | Source |
 |---|---|---|
-| Stage 3 (x22 arms), W-screen, registration, W-final | on hold for the user's go; deadline 12 Dec evening, else R54 CNN | [R55], [L 2026-12-09] |
+| Stage 3 (x22 arms), W-screen, registration, W-final | done: x22c registered, fails W-final; R54 CNN stays | [R56], [R57] |
 | Task 20 real run (evaluate-days, review-list, figures) | not run; 13-17 Dec, once, on `models/final` | [R54], [R55] |
-| R54 Kuma bundles and caches back on the laptop | planned copy-back (data/interim, data/processed, results/cv_*, models/final*); only s2 CSVs fetched so far | [L 2026-12-08 ~10:50], [kuma/s2] |
+| R54 Kuma bundles and caches back on the laptop | models/final* and all result CSVs copied (9 Dec, `results/kuma_r54/`); data/interim and data/processed not copied | [L 2026-12-08 ~10:50], [kuma/s2] |
 | R54 addendum for the failing Saturday val day 2026-05-30 | ledger says "record in R54 addendum"; R54 text does not contain it | [L 2026-12-08], [R54] |
 | `report/data_summary.md` | still describes 26 weeks (R43 build); R54 numbers only in the Kuma snapshots | [DS], [kuma/snapshot_after_s2] |
 | Transfer checks | only coarse-threshold, 26-week runs exist | §4.3 |
