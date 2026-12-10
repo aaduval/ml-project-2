@@ -2,7 +2,7 @@
 continuous val days as PNGs plus an index.html, for the user to look at on the laptop. Each image:
 hum-removed LF spectrogram, azimuth and elevation histograms over time, and the score trace, over
 the event +- PAD_S seconds. Images stay local; nothing is published. Usage:
-python review_pack.py RUN OUT_DIR"""
+python review_pack.py RUN OUT_DIR (RUN "heldout": Task 20's review list on the held-out days)"""
 
 import html
 import sys
@@ -29,37 +29,57 @@ QUOTA = {"no aircraft": 30, "untracked": 10, "jet or heli": 10, "real propeller 
 HIT = {"hit", "hit_at_range"}
 rng = np.random.default_rng(0)
 
-rows, segs_by_fold = [], {}
-for k in range(cfg.n_groups):
-    d = cfg.results_dir() / "research" / run / f"fold{k}"
-    segs = load_scores(d / "val_scores.parquet")["PROP"]
-    truth = pd.read_parquet(d / "val_truth_PROP.parquet").set_index("pass_id")
-    segs_by_fold[k] = segs
-    th = threshold_for_far(segs, truth.reset_index(), cfg.max_fa_per_hour, cfg)
-    events = [e for s in segs for e in events_from_scores(s, th, cfg)]
-    m = match_events(events, truth.reset_index(), segs, cfg)
-    for ev in events:
-        r = m[(m["station"] == ev.station) & (m["start_ts"] >= ev.start_ts) & (m["start_ts"] <= ev.end_ts)]
-        outs = set(r["outcome"])
-        if not outs:
-            continue
-        near = r[r["outcome"].isin(["hit", "wrong_type"])]["pass_id"]
-        near = truth.loc[[p for p in near if p in truth.index]].sort_values("min_slant_km")
-        if "hit" in outs:
-            kind = "real propeller (reference)"
-        elif outs & HIT:
-            continue
-        elif len(near):
-            kind = "jet or heli"
-        elif "untracked" in outs:
-            kind = "untracked"
-        else:
-            kind = "no aircraft"
-        top = near.iloc[0] if len(near) else None
-        rows.append({"fold": k, "station": ev.station, "kind": kind, "start_ts": ev.start_ts,
-                     "end_ts": ev.end_ts, "peak": ev.peak, "threshold": th,
-                     "aircraft": "" if top is None else f"{top['cls']} {top['min_slant_km']:.1f} km, "
-                                                        f"elev {top['elev_at_min_deg']:.0f} deg"})
+if run == "heldout":  # Task 20's review list, scored again around each event, plus 4 hits
+    from acras.detector import load_bundle, score_sound
+
+    b = load_bundle(cfg.models_dir() / "final")
+    mc = pd.read_csv(cfg.results_dir() / "manual_check.csv").assign(
+        kind=lambda d: d["outcome"].map({"false_alarm": "no aircraft", "untracked": "untracked"}))
+    e = pd.read_csv(cfg.results_dir() / "eval_events_cnn.csv")
+    hits = e[(e["split"] == "eval") & (e["outcome"] == "hit")].drop_duplicates(["station", "start_ts"])
+    hits = hits.sample(n=4, random_state=0).assign(kind="real propeller (reference)")
+    rows, segs_by_fold = [], {}
+    for k, r in enumerate(pd.concat([mc, hits]).itertuples()):
+        a = int(r.start_ts) - PAD_S - cfg.hum_window_s
+        seg = score_sound(b, load_sound(cfg, r.station, a, int(r.end_ts) + PAD_S + 1))
+        segs_by_fold[k] = [seg]
+        inside = (seg.ts >= r.start_ts) & (seg.ts <= r.end_ts)
+        rows.append({"fold": k, "station": r.station, "kind": r.kind, "start_ts": int(r.start_ts),
+                     "end_ts": int(r.end_ts), "peak": float(np.nanmax(seg.scores[inside])),
+                     "threshold": b.threshold, "aircraft": ""})
+    QUOTA = dict.fromkeys(("no aircraft", "untracked", "real propeller (reference)"), 50)
+else:
+    rows, segs_by_fold = [], {}
+    for k in range(cfg.n_groups):
+        d = cfg.results_dir() / "research" / run / f"fold{k}"
+        segs = load_scores(d / "val_scores.parquet")["PROP"]
+        truth = pd.read_parquet(d / "val_truth_PROP.parquet").set_index("pass_id")
+        segs_by_fold[k] = segs
+        th = threshold_for_far(segs, truth.reset_index(), cfg.max_fa_per_hour, cfg)
+        events = [e for s in segs for e in events_from_scores(s, th, cfg)]
+        m = match_events(events, truth.reset_index(), segs, cfg)
+        for ev in events:
+            r = m[(m["station"] == ev.station) & (m["start_ts"] >= ev.start_ts) & (m["start_ts"] <= ev.end_ts)]
+            outs = set(r["outcome"])
+            if not outs:
+                continue
+            near = r[r["outcome"].isin(["hit", "wrong_type"])]["pass_id"]
+            near = truth.loc[[p for p in near if p in truth.index]].sort_values("min_slant_km")
+            if "hit" in outs:
+                kind = "real propeller (reference)"
+            elif outs & HIT:
+                continue
+            elif len(near):
+                kind = "jet or heli"
+            elif "untracked" in outs:
+                kind = "untracked"
+            else:
+                kind = "no aircraft"
+            top = near.iloc[0] if len(near) else None
+            rows.append({"fold": k, "station": ev.station, "kind": kind, "start_ts": ev.start_ts,
+                         "end_ts": ev.end_ts, "peak": ev.peak, "threshold": th,
+                         "aircraft": "" if top is None else f"{top['cls']} {top['min_slant_km']:.1f} km, "
+                                                            f"elev {top['elev_at_min_deg']:.0f} deg"})
 ev = pd.DataFrame(rows)
 picked = pd.concat([g.sample(n=min(QUOTA[kind], len(g)), random_state=0)
                     for kind, g in ev.groupby("kind")]).sort_values(["kind", "station", "start_ts"])
@@ -107,9 +127,9 @@ for i, (_, r) in enumerate(picked.iterrows()):
                  f"<p>Your verdict: plane / not a plane / unsure</p><img src='{name}' width='100%'>")
 (out / "index.html").write_text(
     "<html><body style='font-family:sans-serif;max-width:1100px;margin:auto'>"
-    "<h1>False alarms to review (val days, CNN)</h1><p>Each image: 2 min before to 2 min after the "
+    "<h1>False alarms to review (" + ("held-out" if run == "heldout" else "val") + " days, CNN)</h1><p>Each image: 2 min before to 2 min after the "
     "alarm (shaded). A propeller usually shows tonal lines (with a Doppler shift as it passes) and a "
-    "direction peak that moves across azimuth and elevation. The last 6 images are real propeller "
-    "passes, for reference.</p>" + "".join(items) + "</body></html>")
+    "direction peak that moves across azimuth and elevation. The images marked real propeller "
+    "(reference) are real passes, for comparison.</p>" + "".join(items) + "</body></html>")
 picked.to_csv(out / "picked.csv", index=False)
 print(len(ev), "events;", picked["kind"].value_counts().to_dict(), "->", out / "index.html")

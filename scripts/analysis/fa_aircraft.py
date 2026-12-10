@@ -6,7 +6,8 @@ second by second (calibration's rule: azimuth within 10 deg below overhead, elev
 when overhead). An aircraft "explains" the alarm when it agrees on at least half the alarm's
 seconds. Chance level: the same alarm's sound against the aircraft geometry shifted by a random
 10-60 min (20 draws). Aggregate output; per-event CSV in the job folder.
-Usage: python fa_aircraft.py RUN"""
+RUN "heldout" reads Task 20's review list (results/manual_check.csv) instead.
+Usage: python fa_aircraft.py RUN [TOL]"""
 
 import dataclasses
 import sys
@@ -31,23 +32,28 @@ rng = np.random.default_rng(0)
 HIT = {"hit", "hit_at_range"}
 PAD, N_NULL, MIN_FRAC = 120, 20, 0.5
 
-events = []
-for k in range(cfg.n_groups):
-    d = cfg.results_dir() / "research" / run / f"fold{k}"
-    segs = load_scores(d / "val_scores.parquet")["PROP"]
-    truth = pd.read_parquet(d / "val_truth_PROP.parquet")
-    th = threshold_for_far(segs, truth, cfg.max_fa_per_hour, cfg)
-    evs = [e for s in segs for e in events_from_scores(s, th, cfg)]
-    m = match_events(evs, truth, segs, cfg)
-    for ev in evs:
-        r = m[(m["station"] == ev.station) & (m["start_ts"] >= ev.start_ts) & (m["start_ts"] <= ev.end_ts)]
-        outs = set(r["outcome"])
-        if not outs or outs & HIT:
-            continue
-        kind = ("jet/heli in truth" if "wrong_type" in outs else
-                "untracked" if "untracked" in outs else "no aircraft in truth")
-        events.append({"fold": k, "station": ev.station, "start_ts": ev.start_ts,
-                       "end_ts": ev.end_ts, "kind": kind})
+if run == "heldout":  # Task 20's review list: the CNN's unmatched events on the held-out days
+    mc = pd.read_csv(cfg.results_dir() / "manual_check.csv")
+    kinds = {"false_alarm": "no aircraft in truth", "untracked": "untracked"}
+    events = mc.assign(kind=mc["outcome"].map(kinds))[["station", "start_ts", "end_ts", "kind"]]
+else:
+    events = []
+    for k in range(cfg.n_groups):
+        d = cfg.results_dir() / "research" / run / f"fold{k}"
+        segs = load_scores(d / "val_scores.parquet")["PROP"]
+        truth = pd.read_parquet(d / "val_truth_PROP.parquet")
+        th = threshold_for_far(segs, truth, cfg.max_fa_per_hour, cfg)
+        evs = [e for s in segs for e in events_from_scores(s, th, cfg)]
+        m = match_events(evs, truth, segs, cfg)
+        for ev in evs:
+            r = m[(m["station"] == ev.station) & (m["start_ts"] >= ev.start_ts) & (m["start_ts"] <= ev.end_ts)]
+            outs = set(r["outcome"])
+            if not outs or outs & HIT:
+                continue
+            kind = ("jet/heli in truth" if "wrong_type" in outs else
+                    "untracked" if "untracked" in outs else "no aircraft in truth")
+            events.append({"fold": k, "station": ev.station, "start_ts": ev.start_ts,
+                           "end_ts": ev.end_ts, "kind": kind})
 ev = pd.DataFrame(events)
 ev["day"] = pd.to_datetime(ev["start_ts"], unit="s", utc=True).dt.date
 passes = pd.read_parquet(passes_path(cfg))

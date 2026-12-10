@@ -547,6 +547,8 @@ Run on the main clone at a9ccc24 with the R54 bundles (`models/final_cnn` thresh
 - Distance bands, all passes (CNN / HGB): 0-3 km 0.772 (44 / 57) / 0.439; 3-5 km 0.286 (16 / 56) / 0.214; 5-10 km 0.208 (20 / 96) / 0.188.
 - Engine (core passes, CNN / HGB): turboprop 0.812 (56 / 69) / 0.507; piston 0.750 (3 / 4) / 0.500.
 - Review list: 14 unmatched CNN events on the eval days (the 12 false alarms and 2 untracked; fewer than the 50 asked) in `results/manual_check.csv` (local, carries times).
+- Flight-data check of those 14 (`scripts/analysis/fa_aircraft.py heldout`, the §6.2 method: any tracked aircraft of any class within 15 km agreeing with the sound direction on at least half the seconds): 1 matches an aircraft of UNKNOWN class (1.6 km, 18° elevation, 53 % of seconds); 6 have aircraft within 15 km but none in the sound direction (median nearest 10.8 km); 7 have no aircraft within 15 km. Chance-level match rate 0.03. Median sound elevation 25° (none below 10°). By station and period: ACRAS1-8 day 2; ACRAS2-8 day 9, night 3 (all 3 night events without any aircraft within 15 km). By day: 2025-07-02 6, 07-19 4, 12-16 3, 2026-02-21 1 [results/fa_analysis/fa_aircraft_heldout_tol10.csv, local].
+- Spectrogram pack for the user's visual check: `results/review/heldout_cnn/index.html` (the 14 events and 4 real propeller hits for comparison; local, not opened by the agent); verdicts not yet given.
 - Figures: `report/figures/detection_curve.png` (detection rate against false alarms per day, both models, validation-threshold points marked), `report/figures/recall_by_band.png`.
 - Reference: CV test folds 0.869 [0.855, 0.881] at 0.907 FA/h (§4.1); the held-out 0.808 has Wilson interval about [0.70, 0.88].
 
@@ -728,10 +730,10 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 | Item | State | Source |
 |---|---|---|
 | Stage 3 (x22 arms), W-screen, registration, W-final | done: x22c registered, fails W-final; R54 CNN stays | [R56], [R57] |
-| Task 20 real run (evaluate-days, review-list, figures) | done 10 Dec on the R54 bundles (§4.13); manual check of the 14 review-list events not done | [R57] |
+| Task 20 real run (evaluate-days, review-list, figures) | done 10 Dec on the R54 bundles (§4.13); flight-data check of the 14 review-list events done; visual check in `results/review/heldout_cnn/` waits for the user | [R57] |
 | R54 Kuma bundles and caches back on the laptop | models/final* and all result CSVs copied (9 Dec, `results/kuma_r54/`); data/interim and data/processed not copied | [L 2026-12-08 ~10:50], [kuma/s2] |
 | R54 addendum for the failing Saturday val day 2026-05-30 | ledger says "record in R54 addendum"; R54 text does not contain it | [L 2026-12-08], [R54] |
-| `report/data_summary.md` | still describes 26 weeks (R43 build); R54 numbers only in the Kuma snapshots | [DS], [kuma/snapshot_after_s2] |
+| `report/data_summary.md` | updated 10 Dec to the 29-week (R54) state | [DS] |
 | Transfer checks | only coarse-threshold, 26-week runs exist | §4.3 |
 | Noise bar S on R54 data | not recomputed (5-seed S = 0.013 is from the 26-week val caches) | [R47], [hn-plan] |
 | Parked code item | per-fold CSV write not atomic, deferred to Task 20's next `cv.py` touch | [L Task 18 residuals] |
