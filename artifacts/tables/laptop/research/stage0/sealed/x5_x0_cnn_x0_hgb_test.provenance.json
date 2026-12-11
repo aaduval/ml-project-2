@@ -1,0 +1,92 @@
+{
+ "args": {
+  "allow_dirty_src": "False",
+  "cache_root": "None",
+  "folds": "None",
+  "n_boot": "2000",
+  "n_chance": "50",
+  "n_draws": "50",
+  "n_null": "200",
+  "out": "None",
+  "runs": "['x0_cnn', 'x0_hgb']",
+  "seed": "0",
+  "split": "test",
+  "tool": "x5",
+  "transform": "none",
+  "unseal": "True"
+ },
+ "caches": {
+  "x0_cnn": {
+   "0": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 0,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   },
+   "1": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 1,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   },
+   "2": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 2,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   },
+   "3": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 3,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   },
+   "4": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 4,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   }
+  },
+  "x0_hgb": {
+   "0": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 0,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   },
+   "1": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 1,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   },
+   "2": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 2,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   },
+   "3": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 3,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   },
+   "4": {
+    "data_fp": "a3409b9c61608eb7",
+    "fold": 4,
+    "git_sha": "5c58df95f48765b60b81c131159fe54c1537a0e2",
+    "settings": {}
+   }
+  }
+ },
+ "code_version": "d90ef2d932b07c71e6325d994f2404879a87364a",
+ "data_fp": "a3409b9c61608eb7",
+ "runs": [
+  "x0_cnn",
+  "x0_hgb"
+ ],
+ "split": "test",
+ "tool": "x5"
+}

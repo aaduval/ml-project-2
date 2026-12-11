@@ -13,9 +13,9 @@ and times). The full record of what each table means is `report/experiment_recor
 | `figures/` | detection rate vs false alarms per day, val and test folds (`det_val.png`, `det_test.png`) | `results/research/curves/` |
 | `models/r54/` | delivered bundles after R54: `final` (= CNN, selected by CV), `final_cnn`, `final_baseline` (HGB); each with its threshold, Platt calibration, noise maps and provenance in `meta.json` | `models/` on Kuma, code 40503be |
 
+Since 10 Dec (R58, every decision final) the test-fold tables once kept sealed are included: `*/research/sealed/` (per-arm test summaries) and `*/research/stage0/sealed/` (the W-final readouts of X5, x20b and x22c). Detection curves of every model: `laptop/research/curves_26w/` and `kuma_r54/research/curves_r54/` (`det_val.csv`, `det_test.csv`, default figures); report versions in `report/figures/curves_*.png`. The root `README.md` describes every resource for the report.
+
 Left out on purpose:
-- `sealed/` tables: test numbers of research arms are read once, by ruling (R47, R52, R55), never
-  from a copy.
 - `results/review/` (spectrogram images of false alarms) and `results/fa_analysis/` (per-event
   lists): derived from the recordings, with times and aircraft identifiers; they stay on the laptop.
 - Per-second score and truth parquet files of the research runs.

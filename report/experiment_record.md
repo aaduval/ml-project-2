@@ -552,6 +552,35 @@ Run on the main clone at a9ccc24 with the R54 bundles (`models/final_cnn` thresh
 - Figures: `report/figures/detection_curve.png` (detection rate against false alarms per day, both models, validation-threshold points marked), `report/figures/recall_by_band.png`.
 - Reference: CV test folds 0.869 [0.855, 0.881] at 0.907 FA/h (§4.1); the held-out 0.808 has Wilson interval about [0.70, 0.88].
 
+### 4.14 Detection curves of every model (R58; 10 Dec)
+
+`python -m acras.research.curves --runs ... --split val` and `--split test --unseal` (R51 first-exceed rule), drawn for the report by `scripts/analysis/plot_curves.py` into `report/figures/curves_26w.png` and `curves_r54.png` (validation left, test right). 26 weeks: laptop, code 240706f (the 26-week caches need the 26-week fold layout; at the current code the truth check stops with "480 truth passes got no extras"), val 4 min, test 79 min; the HGB, CNN and x20b rows reproduce the 8 Dec curves exactly. 29 weeks: Kuma job 5264882, code 40503be, val 807 s, test 4,609 s [artifacts/tables/laptop/research/curves_26w], [artifacts/tables/kuma_r54/research/curves_r54], [R58].
+
+Recall % at 1 / 2 / 5 / 10 / 20 / 50 / 100 false alarms per 24 h; operating point (R45 thresholds): recall % at FA per 24 h.
+
+| Data, split | Model | Curve | Operating point |
+|---|---|---|---|
+| 26 w, test (2,326) | HGB | 24.9 / 33.8 / 47.7 / 56.7 / 66.3 / 77.1 / 84.7 | 71.5 at 25.2 |
+| | CNN | 23.8 / 31.5 / 51.4 / 69.8 / 78.8 / 90.1 / 95.1 | 84.7 at 20.6 |
+| | x20_crnn | 28.7 / 39.1 / 53.3 / 64.2 / 73.3 / 86.4 / 93.5 | 81.0 at 23.4 |
+| | x20b_crnn | 29.5 / 42.0 / 57.0 / 71.1 / 79.7 / 89.6 / 94.5 | 85.4 at 23.3 |
+| | x20c_crnn | 31.6 / 39.3 / 59.2 / 69.3 / 79.2 / 88.2 / 95.2 | 84.6 at 22.7 |
+| 29 w, val (342) | HGB | 24.0 / 34.5 / 52.0 / 62.0 / 72.8 / 82.5 / 87.7 | 75.7 at 21.3 |
+| | CNN | 33.9 / 44.4 / 61.7 / 74.6 / 84.8 / 92.4 / 95.6 | 85.7 at 18.1 |
+| | x22a | 33.3 / 39.8 / 61.1 / 69.9 / 81.6 / 89.8 / 95.0 | 83.9 at 18.1 |
+| | x22b | 30.7 / 40.6 / 61.1 / 72.5 / 83.0 / 92.7 / 95.3 | 87.7 at 18.1 |
+| | x22c | 31.9 / 41.8 / 66.4 / 77.5 / 87.7 / 94.4 / 96.2 | 89.8 at 18.1 |
+| | x22d | 32.7 / 40.9 / 57.9 / 73.1 / 83.9 / 89.8 / 94.2 | 85.1 at 18.2 |
+| 29 w, test (2,483) | HGB | 23.9 / 35.0 / 49.1 / 57.8 / 66.6 / 76.7 / 83.6 | 73.2 at 25.3 |
+| | CNN | 29.8 / 38.8 / 56.9 / 71.2 / 81.4 / 89.6 / 94.8 | 85.3 at 22.5 |
+| | x22a | 25.1 / 32.6 / 49.2 / 62.2 / 77.1 / 88.9 / 93.9 | 82.9 at 21.7 |
+| | x22b | 26.9 / 35.1 / 52.5 / 66.0 / 79.1 / 88.7 / 94.4 | 84.1 at 20.9 |
+| | x22c | 29.1 / 38.0 / 57.9 / 72.0 / 81.5 / 91.1 / 94.8 | 85.5 at 22.0 |
+| | x22d | 23.6 / 32.1 / 48.5 / 65.2 / 79.3 / 88.7 / 93.6 | 82.4 at 21.5 |
+
+- 26-week val curves as §4.9 for HGB, CNN, x20b; x20 and x20c val in `curves_26w/det_val.csv`.
+- Newly unsealed test readouts (descriptive only, R58): x20_crnn 81.0 %, x20c_crnn 84.6 %, x22a 82.9 %, x22b 84.1 %, x22d 82.4 % at their operating points, all at or below their CNN reference.
+
 ### 4.11 Planned runs not done
 
 | Run | Status | Source |
@@ -562,7 +591,7 @@ Run on the main clone at a9ccc24 with the R54 bundles (`models/final_cnn` thresh
 | X9 / X9c / X10 | skipped by user ruling "skip X9/X10" (G1 "null expected"; short list closed and read; other teams build JET/HELI); typed-head code stays untested on real data; no HELI download | [R49] |
 | X19 (3-seed re-run of a winner) | not run (no winner) | [R47] |
 | Per-station threshold as an arm | not an arm (val readout only, §6.4) | [hn-spec §1] |
-| x22b_cnn_hn_jet test readout | sealed: not the registered arm | [R56], [R57] |
+| x22b_cnn_hn_jet test readout | not a W-final (not the registered arm); its test curve opened for description only (§4.14) | [R56], [R58] |
 | x22e_cnn_combo | not run (duplicate of a hard-negative arm) | [R56] |
 
 ---
