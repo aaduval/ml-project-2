@@ -328,6 +328,18 @@ Run 3 Dec in the R43 chain; not rerun after R45 or R54 (`_before_r54` copies are
 - R44 record: a threshold chosen on the quieter side (winter, Sauverny) overshoots the 1 FA/h cap 2-3x on the busier side [R44].
 - CNN ACRAS1-8 → ACRAS2-8 per fold FA/h 1.02, 0.63, 3.50, 5.76, 7.39 [res/coarse_threshold/transfer_cnn_ACRAS1-8_to_ACRAS2-8.csv].
 
+**R54 rerun (29 weeks, refined R45 threshold rule; Kuma jobs 5319051 and 5319052, code 40503be, 14 Dec, 38-45 min per direction)** [artifacts/tables/kuma_r54/transfer_*.csv]
+
+| Train → test | Core passes | CNN pooled recall [95 %] | CNN FA/h [95 %] | HGB pooled recall [95 %] | HGB FA/h [95 %] |
+|---|---|---|---|---|---|
+| summer → winter | 1,393 | 0.691 [0.667, 0.715] | 0.51 [0.47, 0.55] | 0.569 [0.543, 0.595] | 0.59 [0.55, 0.63] |
+| winter → summer | 1,090 | 0.850 [0.827, 0.870] | 2.55 [2.45, 2.65] | 0.793 [0.768, 0.816] | 2.22 [2.12, 2.31] |
+| ACRAS2-8 → ACRAS1-8 | 875 | 0.783 [0.754, 0.809] | 0.65 [0.60, 0.69] | 0.539 [0.506, 0.572] | 0.29 [0.26, 0.32] |
+| ACRAS1-8 → ACRAS2-8 | 1,608 | 0.733 [0.710, 0.754] | 8.47 [8.30, 8.65] | 0.397 [0.374, 0.422] | 1.66 [1.58, 1.74] |
+
+- Per fold FA/h, CNN winter → summer 4.22, 1.67, 1.80, 1.80, 3.55; CNN ACRAS1-8 → ACRAS2-8 4.84, 1.69, 6.98, 26.46, 5.92 (HGB 1.64, 1.31, 0.93, 1.92, 2.94).
+- In-domain reference (CV run 8): CNN 0.869 at 0.907 FA/h. A threshold set on the quieter domain (winter, Sauverny) overshoots the 1 FA/h cap on the busier one (2.5x summer, 8x Tannay for the CNN), as R44 found on 26 weeks; recall drops when training on the busier domain and testing on the quieter one.
+
 ### 4.4 Final bundles and calibration
 
 | Date | Data / threshold rule | `models/final` | CNN threshold | HGB threshold | Platt CNN (a, b) → calibrated threshold | Platt HGB (a, b) → calibrated threshold | Code | Source |
@@ -360,6 +372,7 @@ Run 3 Dec in the R43 chain; not rerun after R45 or R54 (`_before_r54` copies are
 - X3 (3 seeds, test, coarse): seed SD 0.0194, S = 0.039, 3-seed mean 0.764 [L 2026-12-03 11:59]. Caveat recorded: computed on test folds at coarse thresholds from 3 seeds; the plan wanted val and 5 seeds [L 2026-12-03].
 - Noise bar (5 seeds, val, refined thresholds): pooled recall_core 0.8585, 0.8648, 0.8616, 0.8491, 0.8522; SD 0.0065; S = 0.013; bar max(0.02, S) = 0.02; per-fold seed spread large (fold 0: 0.740-0.836) [L 2026-12-04 14:17], [R47].
 - CRNN laptop times: x20 fold 0 607 s, folds 1-4 2,205 s; x20b 3,116 s; x20c 4,257 s [L 2026-12-08].
+- **Noise bar on R54 (Kuma job 5319053, 14 Dec; `research.run --exp x0_cnn --seed 1..4`, 4,785-4,877 s each; descriptive, no decision depends on it)**: pooled val recall_core seeds 0-4 0.857, 0.839, 0.851, 0.863, 0.857 (293, 287, 291, 295, 293 of 342); SD 0.0089, S = 2 SD = 0.018 (26 weeks: 0.013). Pooled test recall_core 0.853, 0.838, 0.839, 0.847, 0.840 (2,117, 2,081, 2,084, 2,103, 2,085 of 2,483), SD 0.0062; test FA/h 0.938, 0.854, 0.836, 0.912, 0.877. The CV run 8 CNN (same settings and seed 0, another GPU training) gave 0.869, above all five; over the six trainings the test mean is 0.848 (SD 0.012). With S = 0.018 the W-final bar max(0.02, S) stays 0.02 [artifacts/tables/kuma_r54/research/x0_cnn_seed*.csv], [kuma logs 34_x0_cnn_seed*.log].
 - R54 x0_cnn bands (any elevation): 0-3 km 0.852 (1,611 / 1,891), 3-5 km 0.443 (967 / 2,184), 5-10 km 0.271 (468 / 1,724); x0_hgb 0.708, 0.411, 0.230 [kuma/s2/x0_*.csv].
 
 ### 4.6 Stage 0 analyses (val days only, no training; 318 core passes; code d90ef2d / 336d7b0)
@@ -763,8 +776,8 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 | R54 Kuma bundles and caches back on the laptop | models/final* and all result CSVs copied (9 Dec, `results/kuma_r54/`); data/interim and data/processed not copied | [L 2026-12-08 ~10:50], [kuma/s2] |
 | R54 addendum for the failing Saturday val day 2026-05-30 | written as R54a (14 Dec) | [R54a] |
 | `report/data_summary.md` | updated 10 Dec to the 29-week (R54) state | [DS] |
-| Transfer checks | R54 rerun with the current threshold rule queued 14 Dec (Kuma jobs 5319051 CNN, 5319052 HGB) | §4.3 |
-| Noise bar S on R54 data | x0_cnn seeds 1-4 queued 14 Dec (Kuma job 5319053); descriptive only | [R47], [hn-plan] |
+| Transfer checks | R54 rerun done 14 Dec with the current threshold rule (§4.3) | §4.3 |
+| Noise bar S on R54 data | done 14 Dec: S = 0.018 on val, test SD 0.006 (§4.5) | [R47] |
 | Parked code item | per-fold CSV write not atomic: closed without a fix (user, 14 Dec): no further `acras cv` run is planned, and a truncated fold row reads NaN and is refused by select-final | [L Task 18 residuals] |
 | Deferred research code | `other_cls` label column; `target=` parameter in evaluate.py | [rp §9] |
 

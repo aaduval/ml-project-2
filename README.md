@@ -24,12 +24,13 @@ Contents: [Headline numbers](#headline-numbers) · [Models](#models) · [Terms](
 | **Held-out days, CNN** (4 days x 2 stations, run once) | recall_core **0.808** (59 / 73) at **0.60** false alarms per hour (daytime 0.87 [0.72, 1.05], night 0.05); about 14 false alarms per station-day | [`artifacts/tables/task20/table_period.csv`](artifacts/tables/task20/table_period.csv) |
 | Held-out days, HGB baseline | recall_core 0.507 (37 / 73) at 0.51 false alarms per hour | same |
 | Held-out curve, read off at ≤ 1 false alarm per hour | CNN 0.822 (at 0.66 / h); HGB 0.425 | [`artifacts/tables/task20/curve_cnn.csv`](artifacts/tables/task20/curve_cnn.csv) |
-| Cross-validation, 29 weeks, test folds (2,483 core passes) | CNN 0.869 [0.855, 0.881] at 0.907 / h; HGB 0.732 [0.714, 0.749] at 1.055 / h | [`artifacts/tables/kuma_r54/cv_cnn.csv`](artifacts/tables/kuma_r54/cv_cnn.csv), [`cv_baseline.csv`](artifacts/tables/kuma_r54/cv_baseline.csv) |
+| Cross-validation, 29 weeks, test folds (2,483 core passes) | CNN 0.869 [0.855, 0.881] at 0.907 / h (the highest of six trainings of the same CNN, which range 0.838-0.869, mean 0.848); HGB 0.732 [0.714, 0.749] at 1.055 / h | [`artifacts/tables/kuma_r54/cv_cnn.csv`](artifacts/tables/kuma_r54/cv_cnn.csv), [`cv_baseline.csv`](artifacts/tables/kuma_r54/cv_baseline.csv) |
 | Cross-validation, 26 weeks (before R54, 2,326 core passes) | CNN 0.847 [0.832, 0.861] at 0.86 / h; HGB 0.715 at 1.05 / h | [`artifacts/tables/laptop/_before_r54/`](artifacts/tables/laptop/_before_r54/) |
 | Final checks of challengers (test folds, read once) | CNN + HGB average (X5) +0.009 (p 0.44); CRNN x20b +0.006 (p 0.73); CNN + all negatives x22c +0.002 (p 0.72): all fail, CNN stays | rulings R48, R53, R57 |
 | Their gains on validation days | +0.035, +0.031, +0.041 | same |
-| Noise between identical trainings | spread of 5 seeds S = 0.013 (val); 0.016 between two R54 trainings of the same CNN (test) | rulings R47; [`artifacts/tables/kuma_r54/research/x0_cnn.csv`](artifacts/tables/kuma_r54/research/x0_cnn.csv) |
+| Noise between identical trainings | 5 seeds on 29 weeks: S = 2 SD = 0.018 on val, test 0.838-0.853 (SD 0.006); on 26 weeks S = 0.013 | record §4.5; [`artifacts/tables/kuma_r54/research/x0_cnn_seed1.csv`](artifacts/tables/kuma_r54/research/x0_cnn_seed1.csv) (and seed2-4), ruling R47 |
 | Detection rate at 10 false alarms per day (R54 test folds) | CNN 71.2 %, HGB 57.8 %; the x22 arms 62.2 to 72.0 % | [`report/figures/curves_r54.png`](report/figures/curves_r54.png) |
+| Transfer (29 weeks): train on one season or station, test on the other | CNN summer → winter 0.691 at 0.51 / h; winter → summer 0.850 at 2.55 / h; Tannay → Sauverny 0.783 at 0.65 / h; Sauverny → Tannay 0.733 at 8.47 / h | [`artifacts/tables/kuma_r54/`](artifacts/tables/kuma_r54/) `transfer_*.csv` |
 | Distance (held-out, all passes) | CNN 0.77 within 3 km, 0.29 at 3-5 km, 0.21 at 5-10 km | [`artifacts/tables/task20/table_band.csv`](artifacts/tables/task20/table_band.csv) |
 | What the false alarms are (val days, 473 CNN alarms) | 76 % overlap a jet or helicopter pass; the sound points at a tracked jet for 26 %, at no aircraft within 15 km for 12 % | record §6 |
 | Data | 29 study weeks (14 summer, 15 winter), 203 days, 2 stations; 343 labelled station-days; 79,944 training windows of 20 s, 9,993 of them propeller | [`report/data_summary.md`](report/data_summary.md) |
@@ -41,7 +42,7 @@ Contents: [Headline numbers](#headline-numbers) · [Models](#models) · [Terms](
 | `final` = `final_cnn` | CNN on 20 s windows with two branches, one for the spectrum and one for the direction-of-arrival maps (convolutions of 16, 32, 64 channels) | 29 weeks | Kuma GPU | **delivered** |
 | `final_baseline` | HGB: gradient-boosted trees on hand-made features of the same windows | 29 weeks | Kuma | baseline |
 | `x0_cnn`, `x0_hgb` | the same two models in the research harness (5 folds), the reference every challenger is compared to | 26 and 29 weeks | laptop / Kuma | reference |
-| `x0_cnn_seed1`-`seed4` | the CNN with other random seeds, to measure run-to-run noise | 26 weeks | laptop | noise bar |
+| `x0_cnn_seed1`-`seed4` | the CNN with other random seeds, to measure run-to-run noise | 26 and 29 weeks | laptop / Kuma | noise bar |
 | X5 | average of the CNN and HGB scores (no training of its own) | 26 weeks | laptop | failed final check (R48) |
 | `x20_crnn` | CRNN: CNN encoder + one-way GRU over time | 26 weeks | laptop | failed screen |
 | `x20b_crnn` | CRNN with a two-way GRU (hidden 64) | 26 weeks | laptop | failed final check (R53) |
@@ -80,8 +81,9 @@ the data and the API key; "Kuma" is the EPFL SCITAS GPU cluster (account cs-433)
 ### 2. Cross-validation results
 
 - [`artifacts/tables/kuma_r54/cv_cnn.csv`](artifacts/tables/kuma_r54/cv_cnn.csv), [`cv_baseline.csv`](artifacts/tables/kuma_r54/cv_baseline.csv): per fold and pooled, recall_core with interval, FA/h, precision, counts by outcome and distance band. Made by `acras cv --model cnn|baseline` in `scripts/kuma/stage2.sbatch` (code 40503be, Kuma, 9 Dec). Main number: CNN 0.869 at 0.907 / h. Caveat: thresholds were tuned on these folds' val days; these are development numbers.
+- `artifacts/tables/kuma_r54/transfer_{cnn,baseline}_*.csv` ([folder](artifacts/tables/kuma_r54/)): train on one season or station, test on the other (4 directions x 2 models, 5 folds each). Made by `acras transfer --model cnn|baseline --train summer --test winter` (and the other directions) in `scripts/kuma/transfer_*.sbatch` (code 40503be, Kuma, 14 Dec). Main numbers: CNN 0.691 summer → winter, 0.850 winter → summer at 2.55 false alarms per hour, 0.733 Sauverny → Tannay at 8.47 per hour. Caveat: the threshold comes from the training domain, so false alarms on the other side are out of control; the per-fold rates vary widely (Sauverny → Tannay 1.7 to 26.5 per hour).
 - [`artifacts/tables/kuma_r54/research/month_breakdown_test.csv`](artifacts/tables/kuma_r54/research/month_breakdown_test.csv): recall and false alarms per month, CNN and HGB. Made by `scripts/kuma/month_breakdown.py` (Kuma). Main number: CNN between 0.77 (February) and 0.96 (October). Caveat: April and May hold 34 and 44 passes.
-- [`artifacts/tables/laptop/`](artifacts/tables/laptop/): the history on 26 weeks, one folder per version: `r3km_core/` (3 km core), `coarse_threshold/` and `_before_r45/` (first threshold rule), `_before_r54/` (current rule), with the season and station transfer runs (`transfer_*.csv`). Caveat: 3 km and 5 km runs count different passes and cannot be compared; transfer runs use the old threshold rule.
+- [`artifacts/tables/laptop/`](artifacts/tables/laptop/): the history on 26 weeks, one folder per version: `r3km_core/` (3 km core), `coarse_threshold/` and `_before_r45/` (first threshold rule), `_before_r54/` (current rule), with the season and station transfer runs (`transfer_*.csv`). Caveat: 3 km and 5 km runs count different passes and cannot be compared; the 26-week transfer runs use the old threshold rule (the 29-week ones above use the current one).
 - Record §4.1-4.4: every CV run in one table, per-fold numbers, transfer table, threshold and calibration of each delivered bundle.
 
 ### 3. Detection curves of every model (the supervisors' sketch)
@@ -147,12 +149,13 @@ Plain explanations of the results, to read and rewrite in our own words.
 
 1. **The CNN is the clear winner over the hand-made-feature baseline**, everywhere: +0.14 recall in cross-validation and +0.30 on the held-out days, at similar false-alarm rates. Learning from the direction maps matters.
 2. **Three challengers looked better on validation days and gave nothing on test folds** (+0.035 → +0.009, +0.031 → +0.006, +0.041 → +0.002). The likely reason: validation days hold about 330 passes, so the best of several arms is partly the luckiest one. The protocol (screen on validation, one fixed final check on test) caught it each time; this is a result worth reporting.
-3. **Run-to-run noise is about the size of the gains we chased**: two trainings of the same CNN differ by 0.016, five seeds by 0.013. Any gain under about 0.02 is not distinguishable from noise.
+3. **Run-to-run noise is about the size of the gains we chased**: six trainings of the same CNN on the same 29 weeks give 0.838 to 0.869 on the test folds, and five seeds spread by S = 0.018 on validation days. Any gain under about 0.02 is not distinguishable from noise, and the headline CV number (0.869) is the luckiest of the six; about 0.85 is the fairer estimate.
 4. **Most false alarms are jets.** On validation days 76 % overlap a jet or helicopter pass, mostly at Tannay on the airport approach. Teaching the CNN its own false alarms (x22c) cut jet false alarms on test only from 9.5 to 9.0 per day, with no gain in recall. On the test-fold curves every x22 arm lies on or under the CNN's line; x22b, which was never final-checked, sits at 84.1 % against the CNN's 85.3 % and would have failed too.
 5. **Distance is the main limit**: recall is high within 3 km and drops beyond. The supervisors' advice (signal-to-noise too low beyond 5 km) is why the core radius is 5 km (R43).
 6. **Tannay is harder than Sauverny** (louder background, more jets): held-out recall 0.76 against 0.94.
 7. **Held-out numbers are lower than cross-validation (0.81 against 0.87)** but within their interval: 73 passes cannot pin recall closer than about ±0.09.
-8. **Data limits to state**: truth exists only for aircraft with ADS-B; false alarms are an upper bound (aircraft without transponder count as false alarms); Tannay had a fault from July to August 2026 and in spring 2026, so the added months are mostly Sauverny data.
+8. **A threshold does not transfer between sites or seasons.** Trained and thresholded at quiet Sauverny, the CNN raises 8.5 false alarms per hour at Tannay; thresholded in winter, 2.5 per hour in summer. Recall holds up better than the false-alarm rate. A new station would need its own validation days to set its threshold.
+9. **Data limits to state**: truth exists only for aircraft with ADS-B; false alarms are an upper bound (aircraft without transponder count as false alarms); Tannay had a fault from July to August 2026 and in spring 2026, so the added months are mostly Sauverny data.
 
 ## Not in git
 
