@@ -763,9 +763,9 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 | R54 Kuma bundles and caches back on the laptop | models/final* and all result CSVs copied (9 Dec, `results/kuma_r54/`); data/interim and data/processed not copied | [L 2026-12-08 ~10:50], [kuma/s2] |
 | R54 addendum for the failing Saturday val day 2026-05-30 | written as R54a (14 Dec) | [R54a] |
 | `report/data_summary.md` | updated 10 Dec to the 29-week (R54) state | [DS] |
-| Transfer checks | only coarse-threshold, 26-week runs exist | §4.3 |
-| Noise bar S on R54 data | not recomputed (5-seed S = 0.013 is from the 26-week val caches) | [R47], [hn-plan] |
-| Parked code item | per-fold CSV write not atomic, deferred to Task 20's next `cv.py` touch | [L Task 18 residuals] |
+| Transfer checks | R54 rerun with the current threshold rule queued 14 Dec (Kuma jobs 5319051 CNN, 5319052 HGB) | §4.3 |
+| Noise bar S on R54 data | x0_cnn seeds 1-4 queued 14 Dec (Kuma job 5319053); descriptive only | [R47], [hn-plan] |
+| Parked code item | per-fold CSV write not atomic: closed without a fix (user, 14 Dec): no further `acras cv` run is planned, and a truncated fold row reads NaN and is refused by select-final | [L Task 18 residuals] |
 | Deferred research code | `other_cls` label column; `target=` parameter in evaluate.py | [rp §9] |
 
 ### Conflicts between sources

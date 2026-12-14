@@ -1,0 +1,36 @@
+#!/bin/bash
+#SBATCH --job-name=acras-seeds
+#SBATCH --account=cs-433
+#SBATCH --partition=l40s
+#SBATCH --gres=gpu:1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=46G
+#SBATCH --time=12:00:00
+#SBATCH --output=/home/aaduval/acras/logs/%x-%j.out
+# R54 noise bar: x0_cnn with seeds 1-4, all 5 folds (seed 0 is stage 2's x0_cnn).
+set -euo pipefail
+cd ~/acras/repo
+export ACRAS_DATA_DIR=$HOME/acras/data
+LOG=$HOME/acras/logs
+PY="$HOME/acras/repo/.venv/bin/python"
+step() {
+  local name=$1; shift
+  echo "$(date '+%H:%M:%S') start $name"
+  local start=$(date +%s)
+  "$HOME/acras/repo/.venv/bin/acras" "$@" > "$LOG/$name.log" 2>&1
+  echo "$(date '+%H:%M:%S') done  $name in $(( $(date +%s) - start )) s"
+}
+pystep() {
+  local name=$1; shift
+  echo "$(date '+%H:%M:%S') start $name"
+  local start=$(date +%s)
+  "$PY" "$@" > "$LOG/$name.log" 2>&1
+  echo "$(date '+%H:%M:%S') done  $name in $(( $(date +%s) - start )) s"
+}
+test "$(git rev-parse --short HEAD)" = "40503be" || { echo "repo is not at 40503be"; exit 3; }
+"$PY" -c "import torch, sys; ok = torch.cuda.is_available(); print('cuda', ok, torch.__version__); sys.exit(0 if ok else 4)"
+test -d results/research/x0_cnn || { echo "x0_cnn reference missing: run stage 2 first"; exit 3; }
+for s in 1 2 3 4; do
+  pystep 34_x0_cnn_seed$s -m acras.research.run --exp x0_cnn --seed $s --folds 0,1,2,3,4
+done
+echo "$(date '+%H:%M:%S') all done"
