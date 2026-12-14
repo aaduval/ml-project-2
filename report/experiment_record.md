@@ -761,7 +761,7 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 | Stage 3 (x22 arms), W-screen, registration, W-final | done: x22c registered, fails W-final; R54 CNN stays | [R56], [R57] |
 | Task 20 real run (evaluate-days, review-list, figures) | done 10 Dec on the R54 bundles (§4.13); flight-data check of the 14 review-list events done; visual check in `results/review/heldout_cnn/` waits for the user | [R57] |
 | R54 Kuma bundles and caches back on the laptop | models/final* and all result CSVs copied (9 Dec, `results/kuma_r54/`); data/interim and data/processed not copied | [L 2026-12-08 ~10:50], [kuma/s2] |
-| R54 addendum for the failing Saturday val day 2026-05-30 | ledger says "record in R54 addendum"; R54 text does not contain it | [L 2026-12-08], [R54] |
+| R54 addendum for the failing Saturday val day 2026-05-30 | written as R54a (14 Dec) | [R54a] |
 | `report/data_summary.md` | updated 10 Dec to the 29-week (R54) state | [DS] |
 | Transfer checks | only coarse-threshold, 26-week runs exist | §4.3 |
 | Noise bar S on R54 data | not recomputed (5-seed S = 0.013 is from the 26-week val caches) | [R47], [hn-plan] |
