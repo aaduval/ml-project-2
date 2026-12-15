@@ -26,7 +26,7 @@ import pandas as pd
 from matplotlib.figure import Figure
 
 from acras.config import CFG, Config
-from acras.evaluate import threshold_for_far
+from acras.evaluate import ScoredSegment, threshold_for_far
 from acras.labels import inaudible_path
 from acras.research.attribution import events_at
 from acras.research.paired import FoldSplit, fa_readout
@@ -41,10 +41,10 @@ _COUNTS = ("n_core", "n_core_hit", "n_fa", "hours")
 COLS = ["target_fa_day", "fa_day", "recall_core", *_COUNTS, "reached"]
 
 
-def candidates(fs: FoldSplit, n: int) -> np.ndarray:
-    """Distinct float32 quantiles of fs's finite readout scores at 1 - 10**linspace(-0.3, -5.5,
+def candidates(segs: list[ScoredSegment], n: int) -> np.ndarray:
+    """Distinct float32 quantiles of the segments' finite scores at 1 - 10**linspace(-0.3, -5.5,
     n), ascending (a Python float is compared as float32)."""
-    s = np.concatenate([x.scores for x in fs.segs]).astype(np.float64)
+    s = np.concatenate([x.scores for x in segs]).astype(np.float64)
     q = np.quantile(s[np.isfinite(s)], 1 - 10 ** np.linspace(-0.3, -5.5, n))
     return np.unique(q.astype(np.float32)).astype(np.float64)
 
@@ -69,7 +69,7 @@ def _fold_rows(fs: FoldSplit, cfg: Config, inaudible: pd.DataFrame | None,
                n: int) -> list[dict]:
     """Counts and FA per day at each candidate of one fold, ascending threshold."""
     aud, ok = is_audible(fs.truth, inaudible), scorable(fs.truth, fs.segs, cfg)
-    rows = [_counts(fs, th, cfg, aud, ok) for th in candidates(fs, n)]
+    rows = [_counts(fs, th, cfg, aud, ok) for th in candidates(fs.segs, n)]
     return [{**r, "fa_day": r["n_fa"] / r["hours"] * 24} for r in rows]
 
 

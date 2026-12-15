@@ -26,9 +26,10 @@ from acras.geometry import apparent_geometry
 from acras.labels import DAY_S, TRACK_LEAD_S, day_start, load_day_inputs
 
 EXTRA_COLS = ["icao24", "type_code", "cpa_sound_ts", "cls_core_start", "cls_core_end",
-              "in5_start", "in5_end"]
+              "in5_start", "in5_end", "c5_start", "c5_end"]
 CAUSAL_TOL_S = 15  # plan section 5: [CPA_sound - 15 s, CPA_sound + window_s + 15 s]
 NEAR_KM = 5.0  # "within 5 km": the C ceiling's passes and the concurrent JET/HELI stratum
+COMMON_ELEV_DEG = 5.0  # the common rule (research/common_rule.py): within NEAR_KM at >= 5 deg
 _TRUTH_CLASSES = (AircraftClass.PROP, AircraftClass.JET, AircraftClass.HELI)
 _KEY = ["station", "pass_id"]
 
@@ -56,9 +57,12 @@ def _extras_row(p: Any, track: pd.DataFrame | None, station: Station, temp_c: fl
     i = int(np.argmin(slant))
     cs, ce = _first_last(t, core)
     n5, x5 = _first_last(t, slant <= NEAR_KM)
+    c5, y5 = _first_last(t, (slant <= NEAR_KM)
+                         & (app["elevation_deg"].to_numpy(dtype=float) >= COMMON_ELEV_DEG))
     return {"pass_id": p.pass_id, "station": station.name, "min_slant_km": float(slant[i]),
             "icao24": p.icao24, "type_code": p.type_code, "cpa_sound_ts": int(t[i]),
-            "cls_core_start": cs, "cls_core_end": ce, "in5_start": n5, "in5_end": x5}
+            "cls_core_start": cs, "cls_core_end": ce, "in5_start": n5, "in5_end": x5,
+            "c5_start": c5, "c5_end": y5}
 
 
 def truth_extras(passes: pd.DataFrame, tracks_1s: pd.DataFrame, station: Station, temp_c: float,
@@ -67,7 +71,7 @@ def truth_extras(passes: pd.DataFrame, tracks_1s: pd.DataFrame, station: Station
     arrival radius): pass_id, station, min_slant_km and EXTRA_COLS. cpa_sound_ts is the sound
     second of minimum slant; cls_core_* the first/last sound second within core_km[cls] (PROP
     also at elevation >= elev_cutoff_deg, so its truth core; JET and HELI with no cut); in5_*
-    within NEAR_KM; -1 if never."""
+    within NEAR_KM; c5_* within NEAR_KM at elevation >= COMMON_ELEV_DEG; -1 if never."""
     own = passes[(passes["station"] == station.name) & passes["airborne"].astype(bool)
                  & passes["cls"].isin(_TRUTH_CLASSES)]
     by_icao = dict(tuple(tracks_1s.groupby("icao24")))
