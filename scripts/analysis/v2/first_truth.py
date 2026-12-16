@@ -27,10 +27,10 @@ def one(job: tuple[str, str]) -> str:
     if path.exists():
         return f"{day} already here"
     sys.path.insert(0, str(Path(repo) / "src"))
-    from acras.config import CFG
-    from acras.evaluate import truth_passes
-    from acras.flights import _resolve_types, build_passes, reduce_flight_batch
-    from acras.geometry import interpolate_tracks
+    from acras_v1.config import CFG
+    from acras_v1.evaluate import truth_passes
+    from acras_v1.flights import _resolve_types, build_passes, reduce_flight_batch
+    from acras_v1.geometry import interpolate_tracks
 
     cache, d = RawCache(), date.fromisoformat(day)
     t0 = int(day_start(d).timestamp())

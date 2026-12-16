@@ -44,8 +44,8 @@ def leakage() -> None:
 
 def first_cnn_at_own_threshold(repo: Path) -> None:
     sys.path.insert(0, str(repo / "src"))
-    from acras.config import CFG
-    from acras.evaluate import ScoredSegment, events_from_scores, match_events, summarize
+    from acras_v1.config import CFG
+    from acras_v1.evaluate import ScoredSegment, events_from_scores, match_events, summarize
 
     dets, days = load_detections()
     parts = []

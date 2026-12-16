@@ -1,5 +1,5 @@
 """The extra hours: every remaining hour with a propeller passage, for training only
-(report/directions.md, step 1).
+(report/2_what_worked_what_failed.md, step 1).
 
     uv run python -m acras_v2.cli download extra --dry-run              # the list, no network
     uv run python -m acras_v2.cli download extra --pistons-only         # about 36 GB of traffic

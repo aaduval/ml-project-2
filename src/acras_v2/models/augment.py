@@ -1,5 +1,5 @@
 """Harder training examples made from real ones, on the GPU, a new version at each pass
-(report/directions.md, step 4b).
+(report/2_what_worked_what_failed.md, step 4b).
 
     x, there, y, w = augment(x, there, y, w, settings)     # a batch of training sequences or windows
 

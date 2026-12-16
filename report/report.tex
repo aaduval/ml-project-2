@@ -29,7 +29,7 @@
 \section{Introduction}
 % The stations and why propeller aircraft matter to the lab; the task as a per-second probability;
 % the evaluation as recall at a fixed number of false alarms per day; contributions.
-% The story: a first approach that reached a ceiling, then a second one from the raw data (report/experiment_record.md, section 0).
+% The story: a first approach that reached a ceiling, then a second one from the raw data (report/3_all_experiments.md, section 0).
 TODO
 
 \section{Data and labels}
@@ -37,13 +37,13 @@ TODO
 % SONIC blocks used (LF spectrum, direction correlograms), two stations, period covered.
 % Labels from flight tracks: propeller within 5 km and at least 5 degrees of elevation; whole-day label tables.
 % Background (median of the past 10 minutes); sensor fault check; days kept and dropped.
-% Data of the two approaches: report/data_summary.md.
+% Data of the two approaches: report/4_data_and_preprocessing.md.
 % Split: 12 test days untouched until the freeze; 5 folds by day with a gap; extra hours for training only.
 TODO
 
 \section{Models and methods}
 \label{sec:methods}
-% Baseline ladder: constant, strongest narrow line, logistic regression and LightGBM on 37 features (report/data_summary.md).
+% Baseline ladder: constant, strongest narrow line, logistic regression and LightGBM on 37 features (report/4_data_and_preprocessing.md).
 % CNN on 30 s x 152 bands of 5 Hz plus 3 direction series: architecture, training draw, settings.
 % Calibration (Platt) and the Brier score. Evaluation: recall at 1, 2, 5, 10, 20 false alarms per station-day
 % heard; bootstrap over days; the keep rule.
@@ -52,11 +52,11 @@ TODO
 \section{Results}
 \label{sec:results}
 % Table: the ladder and the ablations (artifacts/tables/v2/runs.csv). Figure: detection curves.
-% The two approaches on the same days: report/figures/steps_common_days.png, artifacts/tables/v2/compare_approaches/steps.csv.
+% The two approaches on the same days: report/figures/v1_to_v2_steps_same_days.png, artifacts/tables/v2/compare_approaches/steps.csv.
 % Test-day score, once, after the freeze.
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\columnwidth]{detection_curve_v2}
+  \includegraphics[width=\columnwidth]{v2_detection_curve_test_days}
   \caption{TODO}
   \label{fig:curves}
 \end{figure}
@@ -79,7 +79,7 @@ TODO
 
 \appendix
 \section{Use of AI tools}
-% Required. From report/ai_usage.md.
+% Required. From report/6_ai_usage.md.
 TODO
 
 \end{document}

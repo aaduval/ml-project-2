@@ -1,5 +1,5 @@
-"""The CNN of the first approach (src/acras/models/cnn.py), rebuilt to be trained on the new data with the new
-procedure (crossed test, entry 26 of report/experiment_record.md). It answers one question: does the gain come from the
+"""The CNN of the first approach (src/acras_v1/models/cnn.py), rebuilt to be trained on the new data with the new
+procedure (crossed test, entry 26 of report/3_all_experiments.md). It answers one question: does the gain come from the
 data or from the network?
 
 Two branches. Spectral: 3 blocks [3×3 convolution, batch normalization, ReLU, 2×2 max pooling] with 16, 32 and 64

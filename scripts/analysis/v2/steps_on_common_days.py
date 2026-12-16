@@ -4,7 +4,7 @@
 
 Days: the 26 validation days that are more than one day away from every day the first approach used (compare_approaches.py).
 Every model is scored on the seconds that all of them scored, and no network is scored on a day it was trained on. Writes
-artifacts/tables/v2/compare_approaches/steps.csv and report/figures/steps_common_days.png. The choices of the second
+artifacts/tables/v2/compare_approaches/steps.csv and report/figures/v1_to_v2_steps_same_days.png. The choices of the second
 approach were made on validation days that hold these 26, so its last steps are a little optimistic.
 """
 
@@ -30,7 +30,7 @@ STEPS = (  # name, data and labels, what the bar says
     ("first network, new data", NEW, "Same network, new data and training"),
     ("new CNN", NEW, "New CNN, with its own inputs"),
     ("fixed reference", NEW, "Four networks at 1 Hz, 30 s mean"),
-    ("proposed final model", NEW, "New recipe, four networks, 30 s mean"),
+    ("final model", NEW, "New recipe, four networks, 30 s mean"),
 )
 SEEDS = {"first network, new data": ("first_net", "first_net_seed1"), "new CNN": ("cnn_base", "cnn_base_seed1")}
 
@@ -46,7 +46,7 @@ def run_detections(name: str) -> pd.DataFrame:
 def main() -> None:
     dets, days = load_detections()
     models = {(step, i): run_detections(run) for step, runs in SEEDS.items() for i, run in enumerate(runs)}
-    for step, runs in (("fixed reference", FIXED), ("proposed final model", RUNS)):
+    for step, runs in (("fixed reference", FIXED), ("final model", RUNS)):
         models[step, 0] = smoothed(averaged([run_detections(r) for r in runs]))
     counts: dict = {}
     for k, fold_days in enumerate(days):
@@ -101,11 +101,11 @@ def figure(table: pd.DataFrame) -> None:
     marks = [plt.Rectangle((0, 0), 1, 1, color=c) for c in (ORANGE, BLUE)]
     fig.legend(marks, ["data, labels and preprocessing of the first approach", "of the second approach"], loc="upper left",
                bbox_to_anchor=(0.0, 0.81), fontsize=8.5, frameon=False, labelcolor=INK, ncols=2, handlelength=1.1)  # fmt: skip
-    n = table.loc["proposed final model"]
+    n = table.loc["final model"]
     _titles(fig, "From the first approach to the final model, on the same days",
             f"{n['days']:.0f} common days, {n['passages']:,.0f} passages, one alarm rule, mean over 1, 2, 5, 10 and 20 false alarms per "
             "station-day.\nThe choices of the second approach were made on days that include these.", left=0.012)  # fmt: skip
-    fig.savefig(FIGURES / "steps_common_days.png", dpi=150)
+    fig.savefig(FIGURES / "v1_to_v2_steps_same_days.png", dpi=150)
     plt.close(fig)
 
 

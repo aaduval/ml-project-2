@@ -2,8 +2,8 @@
 
     uv run python scripts/analysis/v2/final_curves.py
 
-detection_curve_test_v2.png            the final model: test days against validation days, both stations together
-detection_curve_test_stations_v2.png   the final model and its two families on the test days, one panel per station
+v2_detection_curve_test_days.png            the final model: test days against validation days, both stations together
+v2_detection_curve_test_days_by_station.png   the final model and its two families on the test days, one panel per station
 """
 
 from __future__ import annotations
@@ -40,12 +40,12 @@ def main() -> None:
             color=INK, zorder=4, label="test, thresholds fixed on validation")  # fmt: skip
     ax.set_ylabel("Passages detected (%)", color=INK)
     ax.legend(frameon=False, labelcolor=INK, loc="lower right", fontsize=9)
-    fig.savefig(FIGURES / "detection_curve_test_v2.png", dpi=200)
+    fig.savefig(FIGURES / "v2_detection_curve_test_days.png", dpi=200)
 
     panels = {
         title: {NAMES[m]: detection_curve(of_station(c, st)) for m, c in test.items()} for st, title in TITLES.items()
     }
-    detection_curves(panels, FIGURES / "detection_curve_test_stations_v2.png")
+    detection_curves(panels, FIGURES / "v2_detection_curve_test_days_by_station.png")
 
 
 if __name__ == "__main__":

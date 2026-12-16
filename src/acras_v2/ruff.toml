@@ -1,4 +1,4 @@
-# Ruff settings of src/acras_v2 and tests/v2. src/acras keeps ruff's defaults.
+# Ruff settings of src/acras_v2 and tests/v2. src/acras_v1 keeps ruff's defaults.
 line-length = 120
 target-version = "py312"
 force-exclude = true  # also when pre-commit passes the files by name

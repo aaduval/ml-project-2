@@ -1,4 +1,4 @@
-# Ruff through uv, so the hooks use the ruff version pinned in uv.lock. Only src/acras_v2: src/acras has its own style.
+# Ruff through uv, so the hooks use the ruff version pinned in uv.lock. Only src/acras_v2: src/acras_v1 has its own style.
 repos:
   - repo: local
     hooks:

@@ -1,4 +1,4 @@
-"""Labels, compact files and features of the extra hours (report/directions.md, step 1).
+"""Labels, compact files and features of the extra hours (report/2_what_worked_what_failed.md, step 1).
 
     uv run python -m acras_v2.cli build-extra        # labels and compact files, then features
 

@@ -1,4 +1,4 @@
-"""Experiment 2: a basic CNN on the 5 Hz spectrogram (report/directions.md).
+"""Experiment 2: a basic CNN on the 5 Hz spectrogram (report/2_what_worked_what_failed.md).
 It trains on Kuma; the laptop scores it.
 
     uv run python -m acras_v2.cli cnn cnn     # GPU node, through Slurm

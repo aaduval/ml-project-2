@@ -1,4 +1,4 @@
-"""Does hearing the other station help, how should it be added, and is the gain real? No training (report/experiment_record.md).
+"""Does hearing the other station help, how should it be added, and is the gain real? No training (report/3_all_experiments.md).
 
     uv run python scripts/analysis/v2/two_stations.py two_stations_of_4 cnn_1hz+cnn_1hz_seed1+tcn_1hz+tcn_1hz_seed1
 

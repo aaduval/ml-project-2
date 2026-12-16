@@ -1,4 +1,4 @@
-"""A second stage on top of a trained network (report/directions.md, step 10): the first one
+"""A second stage on top of a trained network (report/2_what_worked_what_failed.md, step 10): the first one
 finds, the second one judges.
 
     uv run python -m acras_v2.cli second-stage two_stage

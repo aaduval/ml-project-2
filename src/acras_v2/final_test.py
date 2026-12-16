@@ -1,4 +1,4 @@
-"""The final scoring: the frozen model on the 12 test days, once (report/directions.md, step 5).
+"""The final scoring: the frozen model on the 12 test days, once (report/2_what_worked_what_failed.md, step 5).
 
     acras-v2 final inputs      # inputs of the test days, from the compact files (laptop)
     acras-v2 final freeze      # thresholds and calibration, from the validation days only -> final_model.json

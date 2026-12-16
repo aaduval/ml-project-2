@@ -1,5 +1,5 @@
 """Experiments: scoring a run over its folds, comparing two runs, and the results table
-(report/directions.md, step 3).
+(report/2_what_worked_what_failed.md, step 3).
 
     cfg = load_config("cnn")
     counts = [day_counts(detections_of_fold_k, *load_labels(validation_days_of_fold_k)) for k in range(5)]

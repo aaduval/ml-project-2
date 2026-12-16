@@ -1,9 +1,9 @@
-"""The final model: four networks averaged, then a mean over the past 30 s (report/experiment_record.md,
+"""The final model: four networks averaged, then a mean over the past 30 s (report/3_all_experiments.md,
 entry 47).
 
     uv run python -m acras_v2.cli detect ACRAS1-8/2025-11-21 --out detections.parquet
 
-    model = FinalModel.load()                                           # artifacts/models/v2
+    model = FinalModel.load()                                           # artifacts/models/v2_final_model
     detections = model.detections([("ACRAS1-8", "2025-11-21")])         # station, t, probability
 
 The rule, in this order: the log-odds of each run at every second, their mean over the runs, the mean over the last
@@ -42,7 +42,7 @@ from acras_v2.wide import WIDE
 
 log = logging.getLogger(__name__)
 
-BUNDLE = ROOT / "artifacts" / "models" / "v2"
+BUNDLE = ROOT / "artifacts" / "models" / "v2_final_model"
 RUNS = ("tcn_big64", "tcn_big64_seed1", "cnn_recipe64_maps", "cnn_recipe64_maps_seed1")
 FOLDS = tuple(range(5))
 PAST_S = 30  # 10 and 60 s are worse (experiment 14)

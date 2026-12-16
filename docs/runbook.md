@@ -3,25 +3,25 @@
 How to run both pipelines, from the download of the data to the use of the trained models. The two approaches share one environment (`uv sync`), but no data
 file: each one downloads and prepares its own, with a personal API key.
 
-- [Part 1. First approach](#part-1-first-approach-acras): package `acras`, command `acras`, data in `data/` (`ACRAS_DATA_DIR`). Sections 1 to 6.
+- [Part 1. First approach](#part-1-first-approach-acras-v1): package `acras_v1`, command `acras-v1`, data in `data/` (`ACRAS_DATA_DIR`). Sections 1 to 6.
 - [Part 2. Second approach](#part-2-second-approach-acras-v2): package `acras_v2`, command `acras-v2`, data in `data/v2/` (`ACRAS_V2_DATA_DIR`). Sections 2.0 to 2.10.
 
-Why each step is done this way: the [rulings](superpowers/plans/2026-11-26-acras-prop-detector-rulings.md), R1 to R58 for part 1 and R59 to R91 for part 2. Words:
+Why each step is done this way: the [rulings](../report/5_decisions.md), R1 to R58 for part 1 and R59 to R92 for part 2. Words:
 [Terms](../README.md#terms) in the root README.
 
-# Part 1. First approach (acras)
+# Part 1. First approach (acras-v1)
 
 How to download and preprocess the ACRAS dataset on a laptop (plan Task 19): download (§3),
 quality gate (§4), preprocessing into labelled training windows (§5), data summary (§6).
-Model training is in the section "Running the code" of the root README (`acras cv`, `acras train-final`) and, for the cluster, in `scripts/kuma/`.
+Model training is in the section "Running the code" of the root README (`acras-v1 cv`, `acras-v1 train-final`) and, for the cluster, in `scripts/kuma/`.
 
 ## Rules
 
 - **Your own key.** Credentials are personal (terms of use). Never share the key or the downloaded data.
 - **Not in a cloud folder.** Clone outside Desktop/Documents/iCloud/Dropbox — the data must not be uploaded.
 - **Nothing in git.** `data/`, `.env` and `logs/` are gitignored; keep it that way.
-- **Everything that needs data runs on this laptop** (download, labels, dataset, training, evaluation): data files are never copied to another machine.
-- **One download at a time per key.** Don't run two `acras download-*` commands in parallel with the same key.
+- **Everything that needs data runs on this laptop** (download, labels, dataset, training, evaluation): data files are copied nowhere else than to the private folder of the project on the EPFL cluster (R50).
+- **One download at a time per key.** Don't run two `acras-v1 download-*` commands in parallel with the same key.
 
 ## 1. Setup (once)
 
@@ -39,8 +39,8 @@ Disk: ≈ 20 GB free needed. Check `df -h .`.
 ## 2. Dress rehearsal (≈ 5 min)
 
 ```bash
-uv run acras download-flights --start 2025-08-13 --end 2025-08-14
-uv run acras build-passes
+uv run acras-v1 download-flights --start 2025-08-13 --end 2025-08-14
+uv run acras-v1 build-passes
 duckdb -c "SELECT station, count(*) FROM 'data/interim/passes.parquet' WHERE cls='PROP' AND airborne AND min_slant_km<=3 GROUP BY 1"
 ```
 
@@ -62,14 +62,14 @@ for r in "2025-06-16 2025-06-30" "2025-07-07 2025-07-14" "2025-07-21 2025-09-01"
          "2025-07-02 2025-07-03" "2025-07-19 2025-07-20" "2025-12-16 2025-12-17" "2026-02-21 2026-02-22" \
          "2026-07-29 2026-07-30" "2026-08-01 2026-08-02"; do
   set -- $r
-  uv run acras download-flights --start "$1" --end "$2" && uv run acras download-meteo --start "$1" --end "$2" || exit 1
+  uv run acras-v1 download-flights --start "$1" --end "$2" && uv run acras-v1 download-meteo --start "$1" --end "$2" || exit 1
 done
-uv run acras build-passes && uv run acras plan-slots && uv run acras download-sound && uv run acras download-eval
+uv run acras-v1 build-passes && uv run acras-v1 plan-slots && uv run acras-v1 download-sound && uv run acras-v1 download-eval
 ' 2>&1 | tee -a logs/download.log
 ```
 
 What it does: flights + meteo for the study weeks (`study_weeks_summer`, `study_weeks_winter`), the eval days
-and the robustness days (`eval_days`, `robustness_days`; all in `src/acras/config.py`; ≈ 5–8 GB transfer), then
+and the robustness days (`eval_days`, `robustness_days`; all in `src/acras_v1/config.py`; ≈ 5–8 GB transfer), then
 passes, slot planning (refuses to run if any study day's flights are incomplete), the planned sound slots, and
 the eval, robustness and validation days of sound. Sound on disk ≈ 14–16 GB. After pulling a change to those
 day lists, run this block again: only the new days are fetched. The ranges above are end-exclusive and must
@@ -84,13 +84,13 @@ retries — rerunning retries only those. A `401`/`403` (bad key) stops immediat
 ```bash
 grep -c " ERROR " logs/download.log        # failed units (0 is ideal; rerun step 3 if not)
 du -sh data/raw/*                           # flights, meteo, sound sizes
-uv run acras quality; echo "exit $?"        # quality gate on eval/validation days
+uv run acras-v1 quality; echo "exit $?"        # quality gate on eval/validation days
 ```
 
 - `quality` exit 0: done.
 - `quality` exit 1: it lists eval/validation station-days that are faulty (Tannay electrical fault, still fading
-  Jul–Sep 2026) or incomplete. Follow plan Task 19 step 3 (replace the day in `src/acras/config.py`, rerun
-  `uv run acras download-eval && uv run acras quality`), and tell the team which days changed — one person
+  Jul–Sep 2026) or incomplete. Follow plan Task 19 step 3 (replace the day in `src/acras_v1/config.py`, rerun
+  `uv run acras-v1 download-eval && uv run acras-v1 quality`), and tell the team which days changed — one person
   commits the config change. A replacement eval day must be at least one full day away from any study week: a
   sound slot crossing midnight into an eval day aborts `build-dataset` by design.
 - `quality` exit 1 listing only the unreplaceable val station-days of rulings R34 and R35 (mostly ACRAS1-8
@@ -102,7 +102,7 @@ Turns the downloaded data into labelled training windows. Runs locally, no API c
 
 ```bash
 caffeinate -i bash -c '
-uv run acras calibrate && uv run acras label && uv run acras noise-maps && uv run acras calibrate && uv run acras label && uv run acras build-dataset
+uv run acras-v1 calibrate && uv run acras-v1 label && uv run acras-v1 noise-maps && uv run acras-v1 calibrate && uv run acras-v1 label && uv run acras-v1 build-dataset
 ' 2>&1 | tee -a logs/preprocess.log
 ```
 
@@ -119,7 +119,7 @@ Check after the run (aggregate numbers only — fine to share with the team):
 | `calibrate` | `cat data/interim/calibration.json` | `delta_s` per station between −4 and +1 s, `n_passes` ≥ 50, `fallback` false | stop and report: labels would be shifted |
 | `label` | `duckdb -c "SELECT regexp_extract(filename,'labels/([^/]+)/',1) AS station, label, count(*) FROM read_parquet('data/interim/labels/*/*.parquet', filename=true) GROUP BY ALL ORDER BY ALL"` | per station: labels 0 none, 1 propeller, 2 jet/heli, 3 unsure; propeller > 0; unsure share higher at ACRAS2-8 | stop and report |
 | `noise-maps` | `ls data/interim/noise_maps/` | 4 files (2 stations × summer/winter) | a missing file means no "overhead" check for that station-season |
-| `build-dataset` | `uv run python -c "import numpy as np, collections; from acras.config import CFG; c=collections.Counter(); [c.update((p.parent.name, int(l)) for l in np.load(p)['label']) for p in (CFG.data_dir()/'processed/windows').glob('*/*.npz')]; print(sorted(c.items()))"` | `(station, label)` counts (0 none, 1 propeller, 2 jet/heli): per station none ≈ 5× and jet/heli ≤ 2× propeller; ≥ 3 000 propeller windows in total | fewer → more study days needed (plan Task 19) |
+| `build-dataset` | `uv run python -c "import numpy as np, collections; from acras_v1.config import CFG; c=collections.Counter(); [c.update((p.parent.name, int(l)) for l in np.load(p)['label']) for p in (CFG.data_dir()/'processed/windows').glob('*/*.npz')]; print(sorted(c.items()))"` | `(station, label)` counts (0 none, 1 propeller, 2 jet/heli): per station none ≈ 5× and jet/heli ≤ 2× propeller; ≥ 3 000 propeller windows in total | fewer → more study days needed (plan Task 19) |
 
 Every command can be rerun; `calibrate` must be rerun (and then `label` onwards) if flights or sound change.
 
@@ -131,17 +131,17 @@ aside first: `cv` and `transfer` merge new folds into an existing table, so old 
 ```bash
 mkdir -p results/old && mv results/cv_*.csv results/transfer_*.csv results/old/ 2>/dev/null
 caffeinate -i bash -c '
-uv run acras calibrate && uv run acras label && uv run acras noise-maps && uv run acras calibrate && uv run acras label && uv run acras build-dataset
+uv run acras-v1 calibrate && uv run acras-v1 label && uv run acras-v1 noise-maps && uv run acras-v1 calibrate && uv run acras-v1 label && uv run acras-v1 build-dataset
 ' 2>&1 | tee -a logs/preprocess.log
 ```
 
-then `uv run acras cv --model <kind>` (and `transfer`) as in plan Task 18. `plan-slots` and the sound
+then `uv run acras-v1 cv --model <kind>` (and `transfer`) as in plan Task 18. `plan-slots` and the sound
 download do not change: slots use their own radii (`slot_prop_km`, `slot_other_km`).
 
 ## 6. Data summary
 
 Write the aggregate numbers from §4 and §5 (passes per station, `delta_s`, label counts, windows per station and label,
-days replaced by the quality gate) to `report/data_summary.md`, commit it on your own branch and open a PR
+days replaced by the quality gate) to `report/4_data_and_preprocessing.md`, commit it on your own branch and open a PR
 into `development`. Never commit data files.
 
 ## Known limits
@@ -153,7 +153,7 @@ into `development`. Never commit data files.
 # Part 2. Second approach (acras-v2)
 
 How to download the data, build the labels and the inputs, train, score and use the detector of the second approach. The plan behind these steps is in
-[`report/directions.md`](../report/directions.md).
+[`report/2_what_worked_what_failed.md`](../report/2_what_worked_what_failed.md).
 
 The steps were run on one laptop, one after the other as the project grew. Nobody has run them again in one go from an empty data folder.
 
@@ -252,7 +252,7 @@ What to expect (aggregate numbers of our build):
 
 | Stage | Number |
 |---|---|
-| `build`, the 60 days chosen first | 120 station-days; their share of valid sound is in [`report/data_summary.md`](../report/data_summary.md) |
+| `build`, the 60 days chosen first | 120 station-days; their share of valid sound is in [`report/4_data_and_preprocessing.md`](../report/4_data_and_preprocessing.md) |
 | `build-extra`, hours with a propeller or a helicopter | 7,368 hours downloaded, 6,844 kept, 471 without sound, 53 faulty (28 min with 6 processes) |
 | `packs` | 32.1 million seconds |
 | Scored passages on the 61 validation days | 1,422: 331 pistons and 1,091 turboprops |
@@ -315,7 +315,7 @@ uv run acras-v2 detect ACRAS1-8/2025-11-21 --out detections.parquet
 The 12 test days were scored once with `acras-v2 final inputs`, `freeze`, `check`, `detect` and `score`, in this order (on Kuma: `scripts/kuma/v2/final.sbatch`). `score` refuses a second run: its result,
 `artifacts/tables/v2/test_days/final_test.json`, is in git. `uv run python scripts/analysis/v2/final_curves.py` draws its two figures from the saved counts.
 
-The weights are in [`artifacts/models/v2/`](../artifacts/models/v2/). `detect` reads the inputs of §2.5 (`packs`, `wide dir`, `tonal log`), so the day must be
+The weights are in [`artifacts/models/v2_final_model/`](../artifacts/models/v2_final_model/). `detect` reads the inputs of §2.5 (`packs`, `wide dir`, `tonal log`), so the day must be
 built first.
 
 ## 2.8 Make the tables and figures of the report
@@ -323,12 +323,12 @@ built first.
 None of these commands trains anything. They read the saved detections and counts of the runs (`data/v2/runs/`).
 
 ```bash
-uv run python scripts/analysis/v2/report_tables.py                  # the tables of artifacts/tables/v2/ (not runs.csv), the figures *_v2.png
+uv run python scripts/analysis/v2/report_tables.py                  # the tables of artifacts/tables/v2/ (not runs.csv), the figures v2_*.png
 uv run python scripts/analysis/v2/report_tables.py curves figures   # or only some parts of it
 uv run python scripts/analysis/v2/steps_on_common_days.py           # from the first approach to the final model on the same 26 days, about 5 min
 ```
 
-The last one writes `artifacts/tables/v2/compare_approaches/steps.csv` and `report/figures/steps_common_days.png`. It also needs the probabilities of the first approach's CNN
+The last one writes `artifacts/tables/v2/compare_approaches/steps.csv` and `report/figures/v1_to_v2_steps_same_days.png`. It also needs the probabilities of the first approach's CNN
 on these days (`data/v2/runs/first_cnn/`).
 
 ## 2.9 Data summary
@@ -337,7 +337,7 @@ on these days (`data/v2/runs/first_cnn/`).
 uv run acras-v2 report                  # writes results/data_summary_v2.md
 ```
 
-The file holds aggregate numbers only and is not in git. Its numbers are then copied by hand into the part of [`report/data_summary.md`](../report/data_summary.md) about
+The file holds aggregate numbers only and is not in git. Its numbers are then copied by hand into the part of [`report/4_data_and_preprocessing.md`](../report/4_data_and_preprocessing.md) about
 the second approach: the command does not write there, so that it cannot erase the rest of that page. Run `uv run acras-v2 audibility` before it, for the section on how far a
 propeller stands out.
 
@@ -348,4 +348,4 @@ propeller stands out.
   `artifacts/tables/v2/test_days/final_model.json`.
 - On a day that is not a validation day, the five folds of each run are averaged. This form has not been scored.
 - A few training files are older than the rule that would drop them: see
-  [`report/directions.md`](../report/directions.md#known-flaws-in-the-training-files-and-the-training).
+  [`report/2_what_worked_what_failed.md`](../report/2_what_worked_what_failed.md#known-flaws-in-the-training-files-and-the-training).

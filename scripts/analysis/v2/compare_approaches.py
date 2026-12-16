@@ -129,9 +129,9 @@ def first_rules(dets: dict, days: list[list[str]], repo: Path) -> None:
     """Events, matching and passes of the first approach. Two ways to count a false alarm: its own (one per jet or helicopter
     overlapped, plus one per piece without any aircraft) and one per alarm that touches no propeller pass."""
     sys.path.insert(0, str(repo / "src"))
-    from acras.config import CFG
-    from acras.evaluate import ScoredSegment, _match_event, events_from_scores, pass_outcomes
-    from acras.research.curves import _pick
+    from acras_v1.config import CFG
+    from acras_v1.evaluate import ScoredSegment, _match_event, events_from_scores, pass_outcomes
+    from acras_v1.research.curves import _pick
 
     rows = []
     for n in ("first_cnn", "cnn", "lightgbm_extra", "cnn and first_cnn averaged"):

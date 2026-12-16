@@ -6,7 +6,7 @@
 
 Parts: curves, groups, averages, seeds, history, two_approaches, false_alarms, audibility, experiments, figures.
 
-Writes aggregate numbers only, to artifacts/tables/v2/ (csv) and report/figures/*_v2.png. Never an aircraft
+Writes aggregate numbers only, to artifacts/tables/v2/ (csv) and report/figures/v2_*.png. Never an aircraft
 address, a single passage or alarm, a time, or a value per second. Trains nothing and writes nothing in the data folder.
 `figures` and `experiments` read only files of the repository, so the figures can be drawn again without the data.
 
@@ -20,8 +20,8 @@ Reads, in the data folder (git-ignored, on the laptop that holds the data):
 - runs/first_cnn/ and derived/first_truth/: the delivered CNN of the first approach on the 26 common days (crossed test);
 - false_alarm_audio/aircraft.parquet: the closest aircraft of each false alarm (false_alarm_aircraft.py);
 - derived/audibility.parquet: the line excess of the seconds around passages (research/audibility.py).
-Reads, in the repository: artifacts/tables/v2/runs.csv, artifacts/models/v2/<run>/cnn_meta_*.json (training
-log), report/experiment_record.md (to check experiments.csv).
+Reads, in the repository: artifacts/tables/v2/runs.csv, artifacts/models/v2_final_model/<run>/cnn_meta_*.json (training
+log), report/3_all_experiments.md (to check experiments.csv).
 
 Validation days only: nothing here reads the 12 test days (see final_test.py). Every model is scored by the functions of
 the project (research.runs.recalls, compare, of_station; final_model.averaged and smoothed through mix_and_smooth.py).
@@ -67,8 +67,8 @@ from acras_v2.research.runs import (
 )
 
 FIGURES = ROOT / "report" / "figures"
-RECORD = ROOT / "report" / "experiment_record.md"
-DECISIONS = "docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md"
+RECORD = ROOT / "report" / "3_all_experiments.md"
+DECISIONS = "report/5_decisions.md"
 CACHE = DERIVED / "smoothed_counts"  # written by compare_smoothed.py; read only here
 STATIONS = {"ACRAS1-8": "Sauverny", "ACRAS2-8": "Tannay"}
 RECALLS = [f"recall_{r:g}fa" for r in OPERATING_POINTS]  # the names of runs.csv
@@ -415,7 +415,7 @@ def seeds(checks: Checks) -> None:
 
 def history(checks: Checks) -> None:
     """Training loss at each pass of the 4 networks of the proposed model, per fold, from the log saved with the weights
-    (artifacts/models/v2/<run>/cnn_meta_<fold>.json)."""
+    (artifacts/models/v2_final_model/<run>/cnn_meta_<fold>.json)."""
     rows = []
     for run in final_model.RUNS:
         for meta in sorted((final_model.BUNDLE / run).glob("cnn_meta_*.json")):
@@ -671,9 +671,9 @@ def experiments(checks: Checks) -> None:
 INK, INK_2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
 CURVE_FIGURE = (
-    ("proposed", "proposed model: 4 networks, 30 s mean", BLUE, "o"),
+    ("proposed", "final model: 4 networks, 30 s mean", BLUE, "o"),
     ("fixed_reference", "fixed reference: 4 networks at 1 Hz, 30 s mean", ORANGE, "s"),
-    ("cnn_61days", "first CNN", AQUA, "^"),
+    ("cnn_61days", "first window CNN", AQUA, "^"),
     ("lightgbm_61days", "LightGBM, 37 features", YELLOW, "D"),
 )
 GROUP_FIGURE = (("all", ("all passages",)), ("engine", ("turboprop", "piston")), ("station", ("Sauverny", "Tannay")),
@@ -735,13 +735,13 @@ def figure_curve(plt) -> None:
             f"{n['days']:.0f} validation days, {n['passages']:,.0f} passages, both stations "
             f"({n['station_days_heard']:.0f} station-days heard). Five folds of whole days;\neach fold chooses its "
             "thresholds on its own validation days. The 12 test days are not used.")  # fmt: skip
-    fig.savefig(FIGURES / "detection_curve_v2.png", dpi=150)
+    fig.savefig(FIGURES / "v2_detection_curve_validation.png", dpi=150)
     plt.close(fig)
 
 
 def figure_groups(plt) -> None:
     t = pd.read_csv(TABLES_DIR / "groups" / "recall_by_group.csv").set_index(["group_kind", "group", "model"])
-    series = (("fixed_reference", "fixed reference", ORANGE), ("proposed", "proposed model", BLUE))
+    series = (("fixed_reference", "fixed reference", ORANGE), ("proposed", "final model", BLUE))
     columns = (GROUP_FIGURE[:4], GROUP_FIGURE[4:])  # all, engine, station, distance | elevation, duration, season
     fig, axes = plt.subplots(1, 2, figsize=(7.2, 5.0), sharex=True, gridspec_kw={"wspace": 0.78})
     fig.subplots_adjust(left=0.215, right=0.965, top=0.765, bottom=0.095)
@@ -783,7 +783,7 @@ def figure_groups(plt) -> None:
             "station-day. Right of each pair: gain in points.\nStations and seasons: thresholds chosen again on "
             "their own days. Distance and elevation: at the closest point.",
             left=0.012)  # fmt: skip
-    fig.savefig(FIGURES / "recall_by_group_v2.png", dpi=150)
+    fig.savefig(FIGURES / "v2_recall_by_group.png", dpi=150)
     plt.close(fig)
 
 
@@ -824,7 +824,7 @@ def figure_audibility(plt) -> None:
             "middle half of them.\nStrongest line of 40 to 500 Hz in a 5 s mean, above the background of the 10 min "
             "around.",
             left=0.008)  # fmt: skip
-    fig.savefig(FIGURES / "audibility_vs_distance_v2.png", dpi=150)
+    fig.savefig(FIGURES / "v2_audibility_vs_distance.png", dpi=150)
     plt.close(fig)
 
 
