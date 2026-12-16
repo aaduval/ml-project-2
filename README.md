@@ -8,8 +8,8 @@ above a threshold, and an alarm that overlaps a propeller pass within 5 km is a 
 
 This page lists every resource the report can use: what each one shows, how it was made, its main
 number and its main caveat, so that anyone in the group can use it without asking. Everything was
-produced by code; the report text is ours to write (supervisors' rule: "œuvre personnelle, pas
-d'IA"). The section [Notes for the group](#notes-for-the-group-not-report-text) explains the
+produced by code. The report is in [`report/report.tex`](report/report.tex): a full draft, written with an AI tool from
+these resources, that we review and correct (its appendix says so). The section [Notes for the group](#notes-for-the-group-not-report-text) explains the
 results in plain words; it is reading material, not text for the report.
 
 Contents: [The project in short](#the-project-in-short) · [Where to find what](#where-to-find-what) · [How to start](#how-to-start) ·
@@ -40,6 +40,7 @@ The full story, step by step, is in [section 0 of the experiment record](report/
 
 | I look for | Document |
 |---|---|
+| **The report** (draft) and **the slides** | [`report/report.tex`](report/report.tex), [`report/slides/`](report/slides/) |
 | **The best results**, on one page | [`report/1_best_results.md`](report/1_best_results.md) |
 | **What worked, what did not**, what we learned, limits | [`report/2_what_worked_what_failed.md`](report/2_what_worked_what_failed.md) |
 | **Every test, one line each**, with its verdict | [`artifacts/all_tests.csv`](artifacts/all_tests.csv) (82 lines, v1 and v2) |
@@ -60,7 +61,8 @@ report/                    what the report is written from
   5_decisions.md
   6_ai_usage.md
   figures/                   v1_*.png, v2_*.png, v1_to_v2_steps_same_days.png
-  report.tex                 skeleton of the report
+  report.tex                 the report, full draft (literature.bib, figures/steps.pdf, figures/curves.pdf)
+  slides/                    the presentation at IAV, without its pictures of ACRAS sound
 artifacts/                 results and trained models
   best_results.csv           the best of each phase
   all_tests.csv              every test of both phases with its verdict
@@ -70,7 +72,7 @@ artifacts/                 results and trained models
   figures/v1, figures/v2     earlier curves
 src/acras_v1, src/acras_v2 the code of each phase
 tests/v1, tests/v2
-scripts/analysis/v1, v2    analyses without training
+scripts/analysis/v1, v2    analyses without training; report_figures.py draws the two figures of the report
 scripts/kuma/v1, v2        jobs of the GPU cluster
 docs/runbook.md            how to run both
 docs/v1_design/            first plans and designs of v1 (working documents)
@@ -503,7 +505,8 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 
 ### 13. Report file and use of AI
 
-- [`report/report.tex`](report/report.tex) and [`report/literature.bib`](report/literature.bib): the skeleton of the report in the course template, with the length rules. The text is ours to write.
+- [`report/report.tex`](report/report.tex) and [`report/literature.bib`](report/literature.bib): the full draft of the report in the course template: 4 pages at most up to the conclusion, then ethics, references and appendix. Its two figures, [`steps.pdf`](report/figures/steps.pdf) and [`curves.pdf`](report/figures/curves.pdf), are drawn from the tables of `artifacts/tables/v2/` by [`scripts/analysis/report_figures.py`](scripts/analysis/report_figures.py). To compile it, put the folder `report/` on Overleaf. Left to do: the name of the third member, the number of pages, and the review of the text by all the authors.
+- [`report/slides/`](report/slides/): the slides of the presentation at IAV, with speaker notes.
 - [`report/6_ai_usage.md`](report/6_ai_usage.md): what was done with AI tools, step by step, with what was checked and what was not. Source for the appendix that the course requires.
 
 ## Notes for the group (not report text)

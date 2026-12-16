@@ -4,7 +4,7 @@ Source for the appendix on AI tools that the course requires. One entry per step
 Claude Code; a sub-agent is another instance of it, started for one task. The steps are in their order, without dates.
 
 **In short.** The AI wrote the code of the second approach and, from what the repository shows, much of that of the first. It ran the recorded experiments of the second one and wrote the
-working documents of this repository. It also proposed the plans and most of the rules. We chose the subject, corrected and approved the plans, the rules and the data to take, and we answer for the results. The text of the report is ours to write.
+working documents of this repository. It also proposed the plans and most of the rules. We chose the subject, corrected and approved the plans, the rules and the data to take, and we answer for the results. The AI drafted the text of the report and the slides, which we review and correct.
 
 1. [First approach](#first-approach)
 2. [Second approach](#second-approach)
@@ -281,6 +281,14 @@ This approach was built with the AI from its first day. Its commits do not name 
 - **Checked:** the detection code gives again the saved detections of a validation fold; the inputs come out identical for 4 known station-days; a separate count agrees on a validation fold; a full rehearsal
   on validation days. **Not checked:** the labels of the test days by ear or by eye.
 
+### 22. Report and slides
+
+- **We:** confirmed that the supervisors lifted their rule against AI in the text of the report, asked for a full draft of the report and for the slides of the presentation at IAV, agreed that the
+  appendix says that the text was drafted with the AI, and chose the language and the format.
+- **AI:** read the slides of the course and the result tables; wrote the draft of the report (text, two figures, tables, appendix), the slides with their speaker notes, and the scripts of the figures.
+- **Checked:** every citation and reference has its target; the numbers come from the result tables; the slides were looked at one by one. Two other agents then compared the report and the
+  slides with the record and the tables, and what differed was corrected (two shares of the two-station test came from an older model; some sentences said more than the results). **Not checked:** the report was not compiled on our side, so the limit of 4 pages is an estimate; the authors have to review the whole text.
+
 ## The two approaches in one repository
 
 - **We:** asked for one repository organized by phase (`v1`, `v2`) with the best results and every test easy to find, one story told by the group, every useful piece of information in it and the personal notes taken out. We kept the choice of
@@ -291,6 +299,6 @@ This approach was built with the AI from its first day. Its commits do not name 
 - **The dates of the work were left out of the merged documents**, at our request; the steps are given in their order. The dates are in the git history and in the tables that the runs write themselves.
 - **Wrong and corrected:** a first version of the story said that three more weeks of data had improved the CNN of the first approach. Six trainings of it average 0.848, against 0.847 for one training before: no clear gain (§4.5). A second version said that the number of passages and the labels alone explained the ceiling; a review by another agent found that
   the preprocessing and the training are in the same test, and the text was corrected.
-- **Checked:** the code of the first approach did not change, except its package name, the paths it cites and the names of two figures; every number of `experiments.csv` is written in its entry of the merged record; 200 numbers of the new tables against `runs.csv` or the record, 192 equal and 8
+- **Checked:** the code of the first approach did not change, except its package name, the paths it cites, one message and the names of two figures; every number of `experiments.csv` is written in its entry of the merged record; 200 numbers of the new tables against `runs.csv` or the record, 192 equal and 8
   explained (`checks.csv`); the step-by-step scores give back those of entry 26. **Not checked:** the commands of the runbook from an empty data folder; the jobs of the GPU cluster after the renaming; the
   merged documents, read in full by us.
