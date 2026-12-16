@@ -44,14 +44,15 @@ MAIN_S = 60  # the main direction of the sound is taken over this many past seco
 DEFAULTS = {"epochs": 8, "chunks": 30_000, "supervised": 240, "batch": 16, "lr": 1e-3, "channels": [16, 32, 32, 32],
             "width": 64, "dilations": [1, 2, 4, 8, 16, 32], "dropout": 0.1, "pos_every": 5, "neg_per_pos": 3.0,
             "drop_faint": False, "piston_weight": 1.0, "window": 30, "inputs": ["z", "d"],
-            "decay": False, "average": 0.0, "vlf_hide": 0.15, "mine": "", "mine_at": 4, "side": 0.0,
+            "decay": False, "average": 0.0, "vlf_hide": 0.15, "dir_hide": 0.0, "mine": "", "mine_at": 4, "side": 0.0,
             "closest_km": 0.0, "focal": 0.0, "late": 0, "memory": "tcn", "harmonics": []} | HARDER  # fmt: skip
 # chunks: sequences per pass; supervised: seconds of each that count in the loss; window: seconds that must be
 # complete before a second is scored, as for the CNN; decay, average: steadier training (training.Fitter).
 # inputs: one spectrogram, "z" (5 Hz bands), "log" (152 bands that grow by 2%), or finer bins read by a first
 # layer that ends on 152 bands, "log1" (1% each) and "lf1" (1 Hz); then any of "d" (3 direction series), "dir" (full
 # direction maps), "vlf", "lines" (a second channel beside z) and "comb" (families of harmonics, its own branch).
-# vlf_hide: share of the sequences where the VLF is hidden, as in cnn.py.
+# vlf_hide: share of the sequences where the VLF is hidden, as in cnn.py. dir_hide: the same for the direction maps,
+# in training only, so that the network cannot rely on them alone nor learn them by heart.
 # harmonics: multiples of each frequency shown beside it, on the log scale only (tonal.harmonic_stack): [2, 3, 4].
 # mine: before pass `mine_at`, the half-trained network listens to all its training seconds. "harder": the negatives
 # that were drawn among the loudest seconds (a quarter) now come from its worst false positives
@@ -241,7 +242,10 @@ def model_of(s: dict):
             if "comb" in inputs:
                 parts.append(per_second(self.comb(level(x["comb"])[:, None])))
             if "dir" in inputs:
-                az, el = turned_azimuth(x["dir"][:, :, :180]), x["dir"][:, :, 180:]
+                maps = x["dir"]
+                if self.training and s["dir_hide"] > 0:
+                    maps = maps * (torch.rand(len(maps), 1, 1, device=maps.device) >= s["dir_hide"])
+                az, el = turned_azimuth(maps[:, :, :180]), maps[:, :, 180:]
                 parts += [per_second(self.azimuth(az[:, None] / DIRECTION_SCALE))]
                 parts += [per_second(self.elevation(el[:, None] / DIRECTION_SCALE))]
             out = self.out(self.time(self.join(torch.cat(parts, dim=1))))

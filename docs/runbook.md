@@ -164,7 +164,7 @@ The steps were run on one laptop, one after the other as the project grew. Nobod
 - **One download at a time.** Two at once were refused (HTTP 429), even far under the limit of 60 requests per minute. A single one, at most one
   request every 1.1 s, never was.
 - **Raw sound stays on the laptop.** The eight microphones can hear voices.
-- **The 12 test days are closed.** They are in `src/acras_v2/resources/test_days.json`. The commands `features`, `packs`, `wide` and `detect`
+- **The 12 test days are used up.** They were scored once (entry 54) and no choice may follow from them. They are in `src/acras_v2/resources/test_days.json`. The commands `features`, `packs`, `wide` and `detect`
   leave them out or refuse them.
 - **The days are already chosen.** Do not run `select-days` or `add-fold-days` again: they write over the files in git.
 
@@ -303,7 +303,7 @@ uv run acras-v2 curves tcn_big64 cnn_61days lightgbm_61days --out curves.png    
 
 Without `--out`, `curves` writes over `artifacts/figures/v2/detection_curves.png`.
 
-## 2.7 Use the proposed final model
+## 2.7 Use the final model
 
 ```bash
 # its score on the validation days; needs the saved detections of the four runs
@@ -311,6 +311,9 @@ uv run python scripts/analysis/v2/mix_and_smooth.py tcn_big64+tcn_big64_seed1+cn
 # its probabilities, one per second: .parquet or .csv, columns station, t, probability
 uv run acras-v2 detect ACRAS1-8/2025-11-21 --out detections.parquet
 ```
+
+The 12 test days were scored once with `acras-v2 final inputs`, `freeze`, `check`, `detect` and `score`, in this order (on Kuma: `scripts/kuma/v2/final.sbatch`). `score` refuses a second run: its result,
+`artifacts/tables/v2/test_days/final_test.json`, is in git. `uv run python scripts/analysis/v2/final_curves.py` draws its two figures from the saved counts.
 
 The weights are in [`artifacts/models/v2/`](../artifacts/models/v2/). `detect` reads the inputs of §2.5 (`packs`, `wide dir`, `tonal log`), so the day must be
 built first.
@@ -341,8 +344,8 @@ propeller stands out.
 ## 2.10 Known limits
 
 - The detector does not run live: `detect` reads files prepared from whole hours of sound.
-- `detect` gives no alarm threshold, and its probability is too high as a chance of a propeller: no calibration was fitted on the average of the four
-  runs.
+- `detect` gives no alarm, and its probability is too high as a chance of a propeller. The thresholds of each fold and the correction of the average are in
+  `artifacts/tables/v2/test_days/final_model.json`.
 - On a day that is not a validation day, the five folds of each run are averaged. This form has not been scored.
 - A few training files are older than the rule that would drop them: see
   [`report/directions.md`](../report/directions.md#known-flaws-in-the-training-files-and-the-training).

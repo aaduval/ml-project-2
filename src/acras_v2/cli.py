@@ -379,6 +379,35 @@ def cmd_curves(args) -> None:
     print(f"wrote {out}")
 
 
+def cmd_final(args) -> None:
+    import json
+
+    from acras_v2 import final_test as ft
+
+    _setup_logging("final")
+    if args.what == "inputs":
+        ft.build_inputs(ft.load_split()["test"])
+        return
+    if args.what == "freeze":
+        ft.freeze()
+        return
+    if args.what == "score":
+        for m, r in ft.score_test_days()["models"].items():
+            logging.info("%s: curve score %.4f", m, r["curve"]["score"])
+        return
+    import torch
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    for name in ft.MODELS["final"]:
+        if args.what == "check":
+            gap = ft.check_detections(name, 0, device)
+            logging.info("%s fold 0: largest difference %.2g", name, gap)
+            if gap > 1e-3:
+                raise ValueError(f"{name}: these are not the detections that were scored on the validation days")
+        else:
+            ft.detect(name, json.loads(ft.FROZEN.read_text(encoding="utf-8")), device)
+
+
 def cmd_report(args) -> None:
     from acras_v2.reports import data_build_report
 
@@ -563,6 +592,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--out")
     p.add_argument("--pooled", action="store_true", help="one curve for both stations together")
     p.set_defaults(func=cmd_curves)
+
+    p = sub.add_parser("final", help="the final model on the 12 test days, once (inputs, freeze, check, detect, score)")
+    p.add_argument("what", choices=["inputs", "freeze", "check", "detect", "score"])
+    p.set_defaults(func=cmd_final)
 
     p = sub.add_parser("report", help="Markdown summary of feasibility, chosen days, build and D3 inputs")
     p.add_argument("--out", default="results/data_summary_v2.md")

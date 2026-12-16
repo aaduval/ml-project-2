@@ -20,7 +20,7 @@ not the same days, labels or files. The choices cited (R1 to R91) are in the [ru
 | Sound | stretches around passes, jets, helicopters and quiet moments of 29 study weeks, plus whole validation and held-out days | 60 whole days, then 6,844 hours with a propeller or a helicopter, then 17 whole winter days |
 | A propeller counts | within 5 km and at least 15° above the horizon | within 5 km and at least 5° above the horizon |
 | Positive examples | 9,993 windows of 20 s | about 8,000 passages per training fold, a new fifth of their seconds at each pass |
-| Days never used for a choice | 4 held-out days, read once | 12 test days, closed |
+| Days never used for a choice | 4 held-out days, read once | 12 test days, scored once |
 
 ---
 

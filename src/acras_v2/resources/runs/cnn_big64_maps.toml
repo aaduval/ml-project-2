@@ -1,5 +1,5 @@
 name = "cnn_big64_maps"
-question = "With the recipe of the night, does the window CNN gain from being larger, as the sequence network did?"
+question = "With the new recipe, does the window CNN gain from being larger, as the sequence network did?"
 parent = "cnn_recipe64_maps"
 change = "twice the filters (32, 64, 128, 128)"
 model = "cnn"

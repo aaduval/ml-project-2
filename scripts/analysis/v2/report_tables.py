@@ -23,7 +23,7 @@ Reads, in the data folder (git-ignored, on the laptop that holds the data):
 Reads, in the repository: artifacts/tables/v2/runs.csv, artifacts/models/v2/<run>/cnn_meta_*.json (training
 log), report/experiment_record.md (to check experiments.csv).
 
-Validation days only: the 12 test days are closed and nothing here reads them. Every model is scored by the functions of
+Validation days only: nothing here reads the 12 test days (see final_test.py). Every model is scored by the functions of
 the project (research.runs.recalls, compare, of_station; final_model.averaged and smoothed through mix_and_smooth.py).
 
 Checks, written to checks.csv. A single run must give back its line of runs.csv (4 decimals), an average of runs the

@@ -262,14 +262,28 @@ This approach was built with the AI from its first day. Its commits do not name 
   saved runs; the form of the final model was written down before its networks had finished training. One part was changed after the result was read: without the direction maps in the
   sequence networks, 0.906 became 0.910. **Not checked:** the test days, still closed; the false alarms by ear.
 
-### 20. Experiments 48 to 50
+### 20. Experiments 48 to 53, choice of the final model
 
-- **AI:** ran the three experiments and wrote their entries: are the short passages real, are some false alarms aircraft with a broken track, does a larger window CNN help.
-- **Checked:** 198 runs scored again from their saved counts give exactly their line of `runs.csv`. **Not checked:** the 17 passages that rest on one position or none, one by one.
+- **We:** approved the list of trials, asked the question of the CRNN, and chose the final model: the average of two sequence networks and two window CNNs (0.910 on the validation days), without the
+  answer 30 s later.
+- **AI:** wrote, tested and ran the trials: 6 runs of five folds (30 networks, 51 GPU hours on slices of H100), two analyses without training (short passages, broken tracks); wrote the entries of the record.
+- **Went wrong and fixed:** a scoring on the laptop was stopped for lack of memory and was done on Kuma instead. While the results were joined, the tables of experiments 52 and 53 were mixed; seen by
+  reading the result again, and rebuilt.
+- **Checked:** with the new settings off, the networks keep the same weights as before. **Not checked:** the CRNN and the hidden maps have one seed only; the 17 passages that rest on one position or none
+  were not looked at one by one.
+
+### 21. The test days, scored once
+
+- **We:** asked for the scoring, and chose to report the whole curve instead of one operating point, before the days were opened.
+- **AI:** wrote `final_test.py` and its tests, built the inputs of the test days, froze the thresholds and the calibration on validation days, ran the detections and the scoring on Kuma, drew the figures
+  and wrote experiment 54. A second agent checked the scoring code on validation days before the run; its two serious findings (the scoring could be run twice from another folder; a missing station-day
+  passed in silence) were fixed first.
+- **Checked:** the detection code gives again the saved detections of a validation fold; the inputs come out identical for 4 known station-days; a separate count agrees on a validation fold; a full rehearsal
+  on validation days. **Not checked:** the labels of the test days by ear or by eye.
 
 ## The two approaches in one repository
 
-- **We:** asked for one repository with the folders and the file names of the first approach, one story told by the group, every useful piece of information in it and the personal notes taken out. We keep the choice of
+- **We:** asked for one repository with the folders and the file names of the first approach, one story told by the group, every useful piece of information in it and the personal notes taken out. We kept the choice of
   the final model and the opening of the test days.
 - **AI (several agents at the same time):** merged the two histories; moved the second code to its package, `acras_v2`, and its folders `v2`; merged the records, the data summaries, the rulings and the runbooks; wrote
   [`directions.md`](directions.md), the second approach's parts of the root `README.md`, the comparison of the two approaches (§10 of the record), the loader of the proposed model (`src/acras_v2/final_model.py`), the tables of
@@ -279,4 +293,4 @@ This approach was built with the AI from its first day. Its commits do not name 
   the preprocessing and the training are in the same test, and the text was corrected.
 - **Checked:** the code of the first approach did not change; every number of `experiments.csv` is written in its entry of the merged record; 200 numbers of the new tables against `runs.csv` or the record, 192 equal and 8
   explained (`checks.csv`); the step-by-step scores give back those of entry 26. **Not checked:** the commands of the runbook from an empty data folder; the jobs of the GPU cluster after the renaming; the
-  12 test days, still closed; the merged documents, read in full by us.
+  merged documents, read in full by us.

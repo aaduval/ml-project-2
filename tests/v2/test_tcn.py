@@ -59,6 +59,16 @@ def test_hidden_vlf_is_the_same_as_no_vlf():
     assert torch.equal(hidden, model({**x, "vlf": torch.zeros_like(x["vlf"])}, there))
 
 
+def test_hidden_maps_are_the_same_as_no_direction_in_training_and_always_seen_in_detection():
+    torch.manual_seed(0)
+    model = tcn.model_of(SMALL | {"inputs": ["log", "d", "dir"], "dir_hide": 1.0, "dropout": 0.0}).train()
+    x, there = sequence()
+    without = {**x, "dir": torch.zeros_like(x["dir"])}
+    assert torch.equal(model(x, there), model(without, there))
+    model.eval()
+    assert not torch.equal(model(x, there), model(without, there))
+
+
 def test_an_output_depends_on_the_whole_context_and_on_nothing_before_it():
     torch.manual_seed(0)
     model = tcn.model_of(SMALL).eval()

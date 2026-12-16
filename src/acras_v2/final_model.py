@@ -1,4 +1,4 @@
-"""The proposed final model: four networks averaged, then a mean over the past 30 s (report/experiment_record.md,
+"""The final model: four networks averaged, then a mean over the past 30 s (report/experiment_record.md,
 entry 47).
 
     uv run python -m acras_v2.cli detect ACRAS1-8/2025-11-21 --out detections.parquet
@@ -13,7 +13,7 @@ Which networks answer. Each run has five networks, one per fold, and none was tr
 - Validation day: the networks of its fold, which did not train on it. This is what was scored (0.910).
 - Any other day: the mean of the log-odds of the five folds. This is a choice that has NOT been scored: every validation
   day is in the training days of four of the five networks, so no day is left to measure it.
-- Test day: refused. They are closed until the final scoring.
+- Test day: refused. They were scored once (final_test.py), each fold on its own, and are used up.
 
 The probability has the order of the detections, which is all the score uses. It is too high as a chance of a propeller
 (calibration.py says why), and no correction was fitted on this average.
@@ -120,7 +120,7 @@ class FinalModel:
         closed = _test_days() if not open_test_days else set()
         refused = sorted({day for _, day in asked} & closed)
         if refused:
-            raise ValueError(f"the test days are closed until the final scoring: {', '.join(refused)}")
+            raise ValueError(f"the test days are used up, they were scored once: {', '.join(refused)}")
         missing = [f"{station} {day}" for station, day in asked if not pack_path(station, day, packs).exists()]
         if missing:
             raise FileNotFoundError(f"no pack in {packs} for: {', '.join(missing)}")

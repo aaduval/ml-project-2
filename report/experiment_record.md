@@ -2,7 +2,7 @@
 
 Everything that was built, trained, measured and decided in this project, with its numbers. It is the master list of facts for the
 report. Aggregate numbers only. The choices and their reasons are in the
-[rulings](../docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md) (R1 to R91), the data in
+[rulings](../docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md) (R1 to R92), the data in
 [`data_summary.md`](data_summary.md), what worked, what did not and what is left in [`directions.md`](directions.md), the words in the
 [Terms](../README.md#terms) of the root README.
 
@@ -17,7 +17,7 @@ other labels, other inputs and other training examples, and led to the final mod
   [runs](#4-training-runs-and-readouts), [failures](#5-failures-and-changes-made-because-of-them), [false alarms](#6-false-alarm-investigation),
   [not run](#7-implemented-but-not-yet-run), [infrastructure](#8-infrastructure), [open items](#9-open-items))
 - **From one approach to the other:** [section 10](#10-the-two-approaches-side-by-side), their rules, the common rule, the same days
-- **Part 2, second approach:** [list of the experiments](#11-second-approach-all-the-experiments), then entries 1 to 50 in four rounds
+- **Part 2, second approach:** [list of the experiments](#11-second-approach-all-the-experiments), then entries 1 to 53 in four rounds, and entry 54, the test days
 
 **How it is cited:** "§4.13" is a section of part 1 or of the comparison, "entry 26" or "experiment 26" an experiment of the second approach.
 
@@ -41,7 +41,8 @@ other labels, other inputs and other training examples, and led to the final mod
 | 10. One alarm rule, and the two approaches on the same days | a common way to count; the first network trained on the new data | about three quarters of the lead of the first new CNN come from data, labels, preprocessing and training, one quarter from the network and its inputs | entries 12 to 17, 26; §10 |
 | 11. Experiment loop | one idea at a time; a network that reads a sequence; 1 Hz spectrograms | 0.817 to 0.829 for one network, 0.877 for an average of four | entries 18 to 31 |
 | 12. New recipe | weights on the clearest seconds, logarithmic frequencies, harder examples with a long training, direction maps | **0.910**: 85.7% of the passages at 1 false alarm per station-day | entries 32 to 47 |
-| 13. What is still missed | short passages, broken tracks, a larger CNN | limits of the labels; no further gain | entries 48 to 50 |
+| 13. What is still missed | short passages, broken tracks, four last trainings | limits of the labels; no further gain from a larger CNN, a CRNN, hidden direction maps or a longer training | entries 48 to 53 |
+| 14. Test days | model, thresholds and calibration frozen, then 12 whole days scored once | **0.889** (0.812 to 0.939), against 0.910 on validation | entry 54 |
 
 The numbers of steps 2 to 7 and those of steps 9 to 12 do not follow the same rules (§10.0). To see the progress on one scale, use the next table.
 
@@ -56,12 +57,12 @@ The numbers of steps 2 to 7 and those of steps 9 to 12 do not follow the same ru
 | Same network, with the new data, labels, preprocessing and training | 52% | 76% | 0.722 | **+0.188** |
 | New CNN, with its own inputs | 67% | 81% | 0.790 | +0.069 |
 | Four networks at 1 Hz, 30 s mean | 77% | 87% | 0.858 | +0.068 |
-| **Proposed final model** | **83%** | **91%** | **0.891** | +0.033 |
+| **Final model** | **83%** | **91%** | **0.891** | +0.033 |
 
 ![The same days for everyone](figures/steps_common_days.png)
 
 Details, intervals and limits: §10.3.4. The choices of the second approach were made on validation days that include these 26, so its scores are a little
-optimistic. It also trained on days close to them, and the first approach on few of the same months: part of the gain may be a better cover of the seasons (§10.3.6). The only numbers on days never used for a choice are those of step 7; the 12 test days of the second approach are still closed.
+optimistic. It also trained on days close to them, and the first approach on few of the same months: part of the gain may be a better cover of the seasons (§10.3.6). The only numbers on days never used for a choice are those of step 7 and step 14.
 
 ### 0.3 Where the ceiling of the first approach came from
 
@@ -901,7 +902,7 @@ rule, 0.533 under the common rule (entry 16), and 0.821 at its own threshold und
 days, three numbers.
 
 Both are development numbers. 0.869 is the highest of six trainings of the same CNN, whose mean is 0.848 (§4.5). 0.910 comes
-after 95 settings scored on the same 61 days, 65 of them in the last round, so it is a little optimistic (entry 47).
+after 98 settings scored on the same 61 days, 65 of them in one round, so it is a little optimistic (entry 47).
 
 **To compare the two approaches, use §10.3, with its limits.** The table of steps in §0.2 comes from there.
 
@@ -925,7 +926,7 @@ These are the rules behind the two numbers above. "FA" is a false alarm. A stati
 | Score | `recall_core`: share of core passes found at this threshold, with the FA per hour next to it | mean share of passages found at 1, 2, 5, 10 and 20 FA per station-day | `src/acras/evaluate.py` (`summarize_outcomes`); `src/acras_v2/research/runs.py` (`score`) |
 | Days of the headline number | 5 test folds over 29 study weeks: 203 days, 343 labelled station-days, 2,360 scored hours | 61 validation days in 5 folds, both stations, without 4 faulty Tannay station-days | §2.2, §4.1; `src/acras_v2/resources/splits.json`, `src/acras_v2/config.py` |
 | Passages of the headline number | 2,483 core passes | 1,422 passages: 331 pistons and 1,091 turboprops | `artifacts/tables/kuma_r54/cv_cnn.csv`; entry 18, entry 47 |
-| Days kept for the end | 4 held-out days, 73 core passes, read once: 0.808 at 0.60 FA per hour | 12 test days, still closed in the last entries of the record | §4.13; `src/acras_v2/resources/test_days.json`, entry 47 |
+| Days kept for the end | 4 held-out days, 73 core passes, read once: 0.808 at 0.60 FA per hour | 12 test days, 210 passages, scored once: 0.889 (entry 54) | §4.13; `src/acras_v2/resources/test_days.json`, entry 47 |
 
 Two of these rules were measured on the 26 common days of §10.3, with the models of both approaches:
 
@@ -1051,7 +1052,7 @@ Table: [`steps.csv`](../artifacts/tables/v2/compare_approaches/steps.csv), figur
 | same network, with the new data, labels, preprocessing and training (`first_net`, 2 seeds) | 52% | 64% | 76% | 82% | 87% | 0.722 | 0.796 | +0.188 (0.142 to 0.231) | +0.188 |
 | new CNN, with its own inputs (`cnn_base`, 2 seeds) | 67% | 74% | 81% | 85% | 88% | 0.790 | 0.874 | +0.257 (0.206 to 0.302) | +0.069 |
 | four networks at 1 Hz, 30 s mean (fixed reference, entry 31) | 77% | 83% | 87% | 90% | 92% | 0.858 | 0.926 | +0.324 (0.264 to 0.372) | +0.068 |
-| **proposed final model** (entry 47) | **83%** | **86%** | **91%** | **92%** | **94%** | **0.891** | **0.958** | **+0.358 (0.299 to 0.410)** | +0.033 |
+| **final model** (entry 47) | **83%** | **86%** | **91%** | **92%** | **94%** | **0.891** | **0.958** | **+0.358 (0.299 to 0.410)** | +0.033 |
 
 - **Every gain over the first approach is better on 5 folds out of 5.**
 - **A 30 s mean alone does not explain the end of the table:** on the CNN of the first approach it gives 0.547, +0.013 (-0.008 to +0.029).
@@ -1128,8 +1129,8 @@ The rest of the gap between the two codes comes from the labels (altitude, below
 - **The second approach's models on the 4 held-out days of the first approach.** Planned once the second approach's final model is frozen. No result in the
   repository. On these days the 0.910 model would answer with its five folds together, a form that was never scored
   (`src/acras_v2/final_model.py`).
-- **Any model on the second approach's 12 test days.** Six of them are inside the first approach's study weeks, so its models can only be scored on the
-  six others. The six inside are 2025-08-16, 08-27, 10-13, 11-10, 11-29 and 2026-01-08. No model of the first approach may be scored on the 12 days before the second one is frozen.
+- **The models of the first approach on the 12 test days.** Six of these days are inside its study weeks (2025-08-16, 08-27, 10-13, 11-10, 11-29 and 2026-01-08), so its models can only be scored on the
+  six others. The final model was scored on all twelve (entry 54).
 - **The first approach's research runs under the common rule.** The code can do it (`--runs x0_hgb,x0_cnn`). No result table is in
   `artifacts/`.
 - **How much each rule of §10.1 moves a score on its own,** beyond the two measured there.
@@ -1269,19 +1270,23 @@ Scores go from 0 to 1. The score is the mean share of passages found at 1, 2, 5,
 | 42 | Do ordinary hours lower the false alarms? | Not kept: +0.003, not proven |
 | 43 | What are the false alarms that are left? | Jets are not the cause. At 5 per station-day, 27 to 29% are probably aircraft that the flight data does not know. The score does not change |
 | 44 | Direction maps, again | Kept for the window CNN (+0.022), not for the larger sequence network |
-| 45 | What does an answer 30 s later give? | +0.009 to +0.015. Left to the group, not in the proposed model |
+| 45 | What does an answer 30 s later give? | +0.009 to +0.015. Not taken: the final model answers at once |
 | 46 | The recipe, trained longer | Kept: 64 passes, and twice the filters for the sequence network |
-| 47 | The proposed final model | **0.910** against 0.877 for the reference: +0.032 (0.026 to 0.041), 5 folds. 85.7% of the passages at 1 false alarm per station-day |
+| 47 | The final model | **0.910** against 0.877 for the reference: +0.032 (0.026 to 0.041), 5 folds. 85.7% of the passages at 1 false alarm per station-day |
 | 48 | Are the short passages real? | Most are. 17 of 1,422 rest on one position or none. A cleaner rule is proposed, nothing is changed |
 | 49 | Are some false alarms aircraft with a broken track? | At most a few in a hundred. The rule stays |
 | 50 | Does the window CNN gain from twice the filters, with the new recipe? | Not kept: +0.003, not proven |
+| 51 | Direction maps that are hidden half of the time | Not kept: +0.002, not proven. Hiding them cures the learning by heart |
+| 52 | A CRNN with the new recipe | Not kept: -0.013 after the 30 s mean |
+| 53 | The larger sequence network, 128 passes | Not kept: -0.008. 64 passes are enough |
+| 54 | **The test days, once** | **0.889** (0.812 to 0.939) on 12 whole days, against 0.910 on validation. The model rings 1.3 to 1.6 times more often than aimed at |
 
 - **Numbers 4, 8, 9 and 10 have no entry.** They were [planned](directions.md#experiments-planned-before-the-loop). The
   same questions were answered later: 4 (1 Hz) in entry 29, 8 (its own false alarms) in entry 35, 9 (mixed noise) in entry 34 and
   10 (logarithmic frequencies) in entry 38.
 - **The 0.910 model** is the mean of `tcn_big64`, `tcn_big64_seed1`, `cnn_recipe64_maps` and `cnn_recipe64_maps_seed1`, then a 30 s mean.
   It is an average of runs, so it has no line of its own in `runs.csv`.
-- **The 12 test days** were still closed at the last entry.
+- **The 12 test days** were scored once, in entry 54. Every other score is a validation score.
 
 ## Rules common to every run
 
@@ -2383,8 +2388,8 @@ the fixed reference (average of 4 networks, 30 s mean): 0.877.
 
 - **Reading:** at 1 false alarm per day, 14.3% of the passages are missed instead of 20.1%. Every weak group gains, the far and low pistons most (+0.10). The sequence network
   alone does nearly as well (0.899 on average over 3 seeds); the average adds 0.01.
-- **Limits:** about sixty changes were compared on the same 61 days, so this score is a little optimistic. The 12 test days will tell; they are still closed.
-- **Decision:** proposed as the final model. The late answer stays an option.
+- **Limits:** about sixty changes were compared on the same 61 days, so this score is a little optimistic. The 12 test days tell: 0.889 (entry 54).
+- **Decision:** proposed as the final model; taken as such in R92, without the late answer.
 
 # Second approach, fourth round: what is still missed
 
@@ -2429,3 +2434,81 @@ At 1 false alarm per station-day the proposed model misses 203 of the 1,422 pass
   CNNs: 0.912 instead of 0.910, and 85.6% instead of 85.7% at 1 false alarm per day.
 - **Reading:** the window CNN is not short of size. What it sees, 30 s, limits it more.
 - **Decision:** not kept: the interval holds zero.
+
+## Entry 51. Direction maps that are hidden half of the time
+
+- **Question:** the direction maps cost the larger sequence network 0.005 (experiment 44): it learns them by heart. Do they help when it cannot rely on them?
+- **Done** (setting `dir_hide`): `tcn_big64_hidden` sees the three direction numbers and the full maps; in training, the maps of half of the
+  sequences are set to zero. In detection it always sees them. 1 seed.
+- **Result:**
+
+  | Against | As it is | 30 s mean |
+  |---|---|---|
+  | `tcn_big64`, no maps | +0.002 (-0.005 to +0.010), 4/5 | +0.003 (-0.003 to +0.008), 3/5 |
+  | `tcn_big64_maps`, maps always there and no direction numbers | +0.009 (0.000 to +0.016), 5/5 | +0.008 (+0.002 to +0.014), 5/5 |
+
+  In the final average, in place of `tcn_big64`: 0.909 instead of 0.910. As a fifth network: 0.912, against 0.911 with a third seed of `tcn_big64`.
+- **Reading:** hiding them cures the learning by heart. What is left of the maps adds nothing to the three numbers for a network that hears two minutes.
+- **Decision:** not kept: the interval holds zero. The setting `dir_hide` stays in the code, off by default.
+
+## Entry 52. A CRNN with the new recipe
+
+- **Question:** can a CRNN help? With the old recipe, a recurrent memory was level with the dilated convolutions (+0.001, experiment 39). Is it better now that the
+  examples change at each pass?
+- **Done** (setting `memory = "gru"`): `crnn_big64` has the same convolutions on the frequencies as `tcn_big64`, then two recurrent layers (GRU) instead of the
+  dilated convolutions: 366,017 weights against 465,089. Same recipe, same days, same seed. 1 seed.
+- **Result** against `tcn_big64`:
+
+  | | As it is | 30 s mean |
+  |---|---|---|
+  | alone | -0.007 (-0.015 to +0.002), 1/5 | **-0.013 (-0.019 to -0.006)**, 1/5 |
+  | in the final average, in place of `tcn_big64` | 0.900 instead of 0.901 | 0.908 instead of 0.910 |
+  | in the final average, as a fifth network | 0.901 | 0.909 (a third seed of `tcn_big64`: 0.911) |
+
+- **Reading:** alone, it loses most after the 30 s mean. In the average it brings less than one more seed of the network we have, so its mistakes
+  are not different enough to help.
+- **Limits:** one seed, and no search on its own settings (learning rate, width, number of layers).
+- **Decision:** not kept, no second seed: the rule written before the run was to stop if it loses.
+
+## Entry 53. The larger sequence network, 128 passes
+
+- **Question:** 16, 32, then 64 passes were each better than the one before (experiment 46). Are 128 better still?
+- **Done**: `tcn_big128`, the same as `tcn_big64` with 128 passes instead of 64. 2 seeds, about 2 h 08 per fold. Scored on Kuma.
+- **Result** against `tcn_big64`:
+
+  | | As it is | 30 s mean |
+  |---|---|---|
+  | alone, 2 seeds | **-0.008 (-0.013 to -0.002)**, 0/5 | -0.005 (-0.009 to -0.001), 0/5 |
+  | in the final average, in place of the two `tcn_big64` | 0.899 instead of 0.901 | 0.908 instead of 0.910 |
+
+- **Reading:** the loss on the training examples goes on falling, from 0.080 after 64 passes to 0.068 after 128, while the score on the validation days goes down. Even with
+  examples that change at each pass, the network ends up learning them by heart. 64 passes are enough.
+- **Decision:** not kept. No longer training is tried.
+
+# Second approach: the final scoring
+
+## Entry 54. The test days, once
+
+- **Question:** does the score of the final model hold on days that nothing was chosen on?
+- **Done** (`final_test.py`): the final model (0.910 on validation), its thresholds and its calibration were committed first
+  (06938bb), then the 12 test days were scored once, on Kuma. The five fold models score the 24 station-days one by one. 210 passages (44 pistons, 166 turboprops); one more has no sound.
+- **Result, same score as on validation:** **0.889** (95% interval over the 12 days: 0.812 to 0.939), against 0.910. The five fold models agree: 0.886 to 0.891.
+  Sauverny 0.876, Tannay 0.895. The two sequence networks alone 0.883, the two window CNNs alone 0.880: the average is the highest here too.
+- **Result at the thresholds fixed on validation** (what a user gets):
+
+  | False alarms per station-day aimed at | Obtained (95% interval) | Passages found (95% interval) | Pistons | Turboprops |
+  |---|---|---|---|---|
+  | 1 | 1.6 (1.0 to 2.2) | 85.9% (78 to 91) | 64% | 92% |
+  | 2 | 2.8 (2.0 to 3.8) | 87.8% (81 to 93) | 71% | 92% |
+  | 5 | 6.8 (5.0 to 8.7) | 90.8% (84 to 96) | 84% | 93% |
+  | 10 | 13.3 (10.3 to 16.8) | 92.3% (85 to 97) | 88% | 93% |
+  | 20 | 26.0 (20.5 to 32.4) | 92.8% (85 to 97) | 89% | 94% |
+
+- **Calibrated probability:** Brier score 0.0040, skill 0.55 (validation 0.0049 and 0.63).
+- **Without Tannay on 2026-04-25 and 2026-04-28** (50 Hz hum, left out as planned): 0.888. The hum is not what costs.
+- **Reading:** the model holds on new days. The score is 0.021 lower; with 12 days the interval is wide enough to hold both values, so the size of the loss is not known well. The detector
+  rings 1.3 to 1.6 times more often than aimed at: thresholds read on a few validation days are a little too low for new days. Two days are weaker than the others at 1 false alarm per
+  day: 2026-08-19 (about half of 18 passages found) and 2026-04-25 (about half of 9).
+- **Figures:** [`detection_curve_test_v2.png`](figures/detection_curve_test_v2.png) (test against validation) and
+  [`detection_curve_test_stations_v2.png`](figures/detection_curve_test_stations_v2.png) (per station). Numbers: [`final_test.json`](../artifacts/tables/v2/test_days/final_test.json).
+- **Decision:** none is taken from these days. The model and its thresholds stay as they are; the weak days are described, not repaired.

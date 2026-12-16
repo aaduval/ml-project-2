@@ -1,4 +1,4 @@
-"""The final model: which networks answer, the averaging and smoothing rule, the closed test days, the shipped files."""
+"""The final model: which networks answer, averaging and smoothing rule, the refused test days, the shipped files."""
 
 from __future__ import annotations
 
@@ -166,8 +166,8 @@ def test_several_station_days_come_sorted_in_one_table(bundle, tmp_path):
 
 
 @pytest.mark.parametrize("day", json.loads((CONFIGS / "test_days.json").read_text(encoding="utf-8"))["test"])
-def test_the_test_days_are_closed(bundle, tmp_path, day):
-    with pytest.raises(ValueError, match=f"test days are closed.*{day}"):  # before looking for any file
+def test_the_test_days_are_refused(bundle, tmp_path, day):
+    with pytest.raises(ValueError, match=f"test days are used up.*{day}"):  # before looking for any file
         FinalModel.load(bundle).detections([(STATION, NEW_DAY), (STATION, day)], tmp_path, tmp_path)
 
 

@@ -1,0 +1,20 @@
+name = "crnn_big64"
+question = "Does a recurrent memory (CRNN) beat the dilated convolutions, with the new recipe?"
+parent = "tcn_big64"
+change = "two recurrent layers (GRU) after the convolutions on the frequencies, instead of the dilated convolutions"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 64
+width = 128
+channels = [32, 64, 64, 64]
+memory = "gru"

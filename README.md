@@ -26,8 +26,8 @@ We went through two approaches to the same task.
    memory and training on its own false alarms all looked better on validation days and gave no provable gain on the test folds (+0.009, +0.006, +0.002).
 2. **Second approach** (package `acras_v2`): after the first of these three failures we started again from the raw data, while the two other attempts were carried through:
    whole days, at least twice as many passages at the same elevation, lower aircraft too, other negatives, another preprocessing, and a new way to compare experiments. The network of the
-   first approach, trained this new way, already brings half of the final gain. One experiment after the other then led to the **proposed final model**: four networks averaged,
-   then a mean over the last 30 s.
+   first approach, trained this new way, already brings half of the final gain. One experiment after the other then led to the **final model**: four networks averaged,
+   then a mean over the last 30 s. On 12 whole days kept closed until it was frozen, it scores **0.889** (95 % interval 0.812 to 0.939), against 0.910 on the validation days.
 
 ![From the first approach to the final model, on the same days](report/figures/steps_common_days.png)
 
@@ -39,7 +39,7 @@ The full story, step by step, is in [section 0 of the experiment record](report/
 | I look for | Document |
 |---|---|
 | **Every experiment and its numbers** | [`report/experiment_record.md`](report/experiment_record.md) |
-| **Every choice and its reason** | [the rulings](docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md) (R1 to R91) |
+| **Every choice and its reason** | [the rulings](docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md) (R1 to R92) |
 | **What worked, what did not, limits, what is left** | [`report/directions.md`](report/directions.md) |
 | **The data and the preprocessing** | [`report/data_summary.md`](report/data_summary.md) |
 | How to run everything | [`docs/runbook.md`](docs/runbook.md) |
@@ -91,7 +91,7 @@ station-day.
 | Same network, with the new data, labels, preprocessing and training | 52 % | 76 % | 0.722 | **+0.188** |
 | New CNN, with its own inputs | 67 % | 81 % | 0.790 | +0.069 |
 | Four networks at 1 Hz, 30 s mean | 77 % | 87 % | 0.858 | +0.068 |
-| **Proposed final model** | **83 %** | **91 %** | **0.891** | +0.033 |
+| **Final model** | **83 %** | **91 %** | **0.891** | +0.033 |
 
 Source: [`steps.csv`](artifacts/tables/v2/compare_approaches/steps.csv), figure [`steps_common_days.png`](report/figures/steps_common_days.png), record
 [§10.3.4](report/experiment_record.md#1034-the-same-26-days-step-by-step-up-to-the-final-model). Caveat: the choices of the second approach were made on validation days
@@ -110,7 +110,7 @@ better:
 | Lowest aircraft counted | 15° above the horizon | 5° above the horizon |
 | Where the threshold is chosen | on other days than the scored ones | on the scored days themselves |
 | Sound that is scored | 0.869: recording slots around passes, plus background. 0.808: 4 whole days | 61 whole days |
-| Days never used for a choice | 0.808, read once for this result | **nothing yet**: the 12 test days are closed |
+| Days never used for a choice | 0.808, read once for this result | not 0.910, but **0.889 on 12 test days**, scored once with the frozen model |
 
 Section 10 of the [experiment record](report/experiment_record.md#10-the-two-approaches-side-by-side) lists every difference between the rules.
 
@@ -135,16 +135,16 @@ Section 10 of the [experiment record](report/experiment_record.md#10-the-two-app
 
 ### Numbers of the second approach
 
-Every score below is a **validation** score. 95 settings were scored on these same 61 days,
-65 of them in the last round, so the score of the proposed detector is a little optimistic.
+Every score below is a **validation** score, except the line of the test days. 98 settings were scored on these same 61 days,
+65 of them in one round, so the score of the final model is a little optimistic.
 
 | Quantity | Value | Source |
 |---|---|---|
-| Proposed final model | average of four networks (two sequence networks and two window CNNs), then a mean over the last 30 s | [record, entry 47](report/experiment_record.md#entry-47-the-proposed-final-model) |
-| **Validation score of the proposed detector** (61 whole days, 5 folds, both stations, 1,422 passages) | **0.910**: 85.7 %, 88.3 %, 92.2 %, 93.6 % and 94.9 % of the passages at 1, 2, 5, 10 and 20 false alarms per station-day | same |
-| Test days | 12 whole days, **not opened**: there is no test score | [`src/acras_v2/resources/test_days.json`](src/acras_v2/resources/test_days.json) |
+| Final model | average of four networks (two sequence networks and two window CNNs), then a mean over the last 30 s | [record, entry 47](report/experiment_record.md#entry-47-the-proposed-final-model) |
+| **Validation score of the final model** (61 whole days, 5 folds, both stations, 1,422 passages) | **0.910**: 85.7 %, 88.3 %, 92.2 %, 93.6 % and 94.9 % of the passages at 1, 2, 5, 10 and 20 false alarms per station-day | same |
+| **Test days, scored once** (12 whole days, both stations, 210 passages; model, thresholds and calibration frozen before) | **0.889** [0.812, 0.939] with the score of the validation days. At the thresholds fixed on validation: 85.9 % of the passages at 1.6 false alarms per station-day (aimed at 1), 90.8 % at 6.8 (5), 92.8 % at 26.0 (20) | [`artifacts/tables/v2/test_days/final_test.json`](artifacts/tables/v2/test_days/final_test.json), [entry 54](report/experiment_record.md#entry-54-the-test-days-once) |
 | The same detector with sequence networks that answer 30 s later | 0.916 (86.2 % at 1 false alarm per station-day); measured, not adopted | entry 47 |
-| Fixed reference (four networks on 1 Hz spectrograms, same 30 s mean) | 0.877 (79.9 % at 1 per station-day); the proposed detector is +0.032 [0.026, 0.041] above it, better on 5 folds of 5 | entries 31 and 47 |
+| Fixed reference (four networks on 1 Hz spectrograms, same 30 s mean) | 0.877 (79.9 % at 1 per station-day); the final model is +0.032 [0.026, 0.041] above it, better on 5 folds of 5 | entries 31 and 47 |
 | One network alone, without the 30 s mean | sequence network 0.884, 0.883, 0.883 (three seeds); window CNN 0.883, 0.879 (two seeds) | [`artifacts/tables/v2/runs.csv`](artifacts/tables/v2/runs.csv), runs `tcn_big64*`, `cnn_recipe64_maps*` |
 | First references on the same days, without the 30 s mean | CNN 0.814, 0.819, 0.817 (three seeds); LightGBM 0.722 | same, runs `cnn_61days*`, `lightgbm_61days` |
 | Noise between identical trainings (three seeds, highest minus lowest) | 0.005 for the first window CNN, 0.010 for the first sequence network that was kept, 0.001 for the last one | same, runs `cnn_61days*`, `tcn_average*`, `tcn_big64*` |
@@ -180,9 +180,9 @@ alone, without the 30 s mean, on the 61 validation days. Every name is a line of
 
 | Run id | Plain description | Score | Trained on | Status |
 |---|---|---|---|---|
-| average of `tcn_big64`, `tcn_big64_seed1`, `cnn_recipe64_maps`, `cnn_recipe64_maps_seed1` | mean of the four log-odds at each second, then their mean over the last 30 s | 0.910 (with the 30 s mean) | no training of its own | **proposed final model** |
-| `tcn_big64` (3 seeds) | sequence network: reads the sound second by second and looks back over about two minutes; spectrum in 152 bands that grow by 2 %, three direction numbers per second; 465,089 weights | 0.883 to 0.884 | Kuma GPU | in the proposed detector (2 seeds) |
-| `cnn_recipe64_maps` (2 seeds) | window CNN: judges each second on the last 30 s; same 152 bands, full maps of azimuth and elevation turned around the main direction; 154,817 weights | 0.879 to 0.883 | Kuma GPU | in the proposed detector |
+| average of `tcn_big64`, `tcn_big64_seed1`, `cnn_recipe64_maps`, `cnn_recipe64_maps_seed1` | mean of the four log-odds at each second, then their mean over the last 30 s | 0.910 (with the 30 s mean) | no training of its own | **final model** |
+| `tcn_big64` (3 seeds) | sequence network: reads the sound second by second and looks back over about two minutes; spectrum in 152 bands that grow by 2 %, three direction numbers per second; 465,089 weights | 0.883 to 0.884 | Kuma GPU | in the final model (2 seeds) |
+| `cnn_recipe64_maps` (2 seeds) | window CNN: judges each second on the last 30 s; same 152 bands, full maps of azimuth and elevation turned around the main direction; 154,817 weights | 0.879 to 0.883 | Kuma GPU | in the final model |
 | `cnn_big64_maps` (2 seeds) | `cnn_recipe64_maps` with twice the filters; 372,065 weights | 0.883 to 0.885 | Kuma GPU | not kept (entry 50) |
 | `tcn_big64_late30` (2 seeds) | `tcn_big64` that answers for a second 30 s later | 0.892 to 0.894 | Kuma GPU | measured, not adopted |
 | `cnn_1hz`, `tcn_1hz` (2 seeds each) | earlier window CNN and sequence network on 1 Hz spectrograms | 0.828 to 0.838 | Kuma GPU | their average (0.877 with the 30 s mean) is the fixed reference |
@@ -253,8 +253,8 @@ alone, without the 30 s mean, on the 61 validation days. Every name is a line of
 - **Run**: One model with one set of settings and one seed, trained and scored on every fold.
 - **Side task**: Something a network learns at the same time as its detection and that is not used to detect: which other aircraft are near, and how close the propeller is.
 - **Fold**: One of the five groups of days. Each group in turn is kept out of training and used to score the model.
-- **Score**: mean share of passages detected at 1, 2, 5, 10 and 20 false alarms per station-day heard (a day with half of its sound counts as half a day). **As it is**: the output of the network, as in `runs.csv`. **30 s mean**: after the mean over the last 30 s, as in the proposed final model.
-- **Validation days**: 61 whole days in 5 folds. Each fold is scored by networks that did not train on it, nor on the days next to it. **Test days**: 12 other whole days, 3 per season, still closed.
+- **Score**: mean share of passages detected at 1, 2, 5, 10 and 20 false alarms per station-day heard (a day with half of its sound counts as half a day). **As it is**: the output of the network, as in `runs.csv`. **30 s mean**: after the mean over the last 30 s, as in the final model.
+- **Validation days**: 61 whole days in 5 folds. Each fold is scored by networks that did not train on it, nor on the days next to it. **Test days**: 12 other whole days, 3 per season, scored once with the frozen final model (entry 54).
 - **Extra hours**: hours with a propeller or a helicopter on other days, used for training only.
 - **Keep rule**: a change is kept if the 95 % interval of its gain is above zero, at least 4 folds of 5 improve, and no station loses more than 0.03. Under a gain of 0.02, a second seed decides.
 - **Entry n**, experiment n: a numbered section of part 2 of the [experiment record](report/experiment_record.md).
@@ -269,10 +269,10 @@ alone, without the 30 s mean, on the 61 validation days. Every name is a line of
 | Words | First approach | Second approach |
 |---|---|---|
 | score | the output of the model at one second | the mean share of passages found at five false alarm rates |
-| "the CNN", "first CNN" | 20 s windows, two branches, 48,289 weights, one model delivered | "window CNN": 30 s windows; half of the proposed average. Its first version is the "first window CNN" |
+| "the CNN", "first CNN" | 20 s windows, two branches, 48,289 weights, one model delivered | "window CNN": 30 s windows; half of the final model. Its first version is the "first window CNN" |
 | pass, passage | **core pass**: within 5 km and at least 15° | **passage**: within 5 km and at least 5° |
 | validation days | one whole day per study week, used to set the threshold and to screen changes | the 61 days on which every run is scored |
-| days kept aside | 4 **held-out days**, read once | 12 **test days**, closed |
+| days kept aside | 4 **held-out days**, read once | 12 **test days**, scored once |
 | false alarm | one for each jet or helicopter that the alarm overlaps | one per alarm |
 
 The complete list is in §10.7 of the [experiment record](report/experiment_record.md#107-two-words-for-the-same-thing).
@@ -295,8 +295,10 @@ the data and the API key (each approach has its own); "Kuma" is the EPFL SCITAS 
 
 #### Second approach
 
-- [`src/acras_v2/resources/test_days.json`](src/acras_v2/resources/test_days.json): the 12 test days, 3 per season, drawn at random, before any model of the second approach existed (`acras-v2 select-days --test-only`). **They have not been opened, so there is no held-out number to report.** The training code and `acras-v2 detect` refuse them.
-- [`report/directions.md`](report/directions.md), step 5: how they will be scored, once, after the model, its calibration and its thresholds are fixed on the validation days. Caveat: 6 of these 12 days are in the study weeks of the first approach, so its delivered models can only be scored fairly on the 6 others.
+- [`src/acras_v2/resources/test_days.json`](src/acras_v2/resources/test_days.json): the 12 test days, 3 per season, drawn at random, before any model of the second approach existed (`acras-v2 select-days --test-only`). The training code and `acras-v2 detect` refuse them.
+- [`artifacts/tables/v2/test_days/`](artifacts/tables/v2/test_days/): `final_model.json` (thresholds of each fold, calibration and fingerprints of the weights, written before any label of these days was read) and `final_test.json` (the result). Made by `acras-v2 final freeze`, then `final score`, which refuses a second run ([`src/acras_v2/final_test.py`](src/acras_v2/final_test.py), Kuma). Main number: **0.889** [0.812, 0.939] against 0.910 on validation. Caveats: 12 days and 210 passages, so the size of the loss is not known well; the model rings 1.3 to 1.6 times more often than aimed at.
+- [`report/figures/detection_curve_test_v2.png`](report/figures/detection_curve_test_v2.png): **the figure to use for the final result**: the detection curve on the test days with its interval, next to the validation days, with the five fixed thresholds. [`detection_curve_test_stations_v2.png`](report/figures/detection_curve_test_stations_v2.png): per station, with the two families of networks alone. Made by [`scripts/analysis/v2/final_curves.py`](scripts/analysis/v2/final_curves.py).
+- [`report/directions.md`](report/directions.md), step 5: how the scoring was planned and done. **The days are used up:** no choice may follow from them. Caveat: 6 of these 12 days are in the study weeks of the first approach, so its delivered models can only be scored fairly on the 6 others.
 - The 4 held-out days of the first approach are left out of this training, with the day before and the day after each.
 
 ### 2. Cross-validation results
@@ -311,12 +313,12 @@ the data and the API key (each approach has its own); "Kuma" is the EPFL SCITAS 
 
 #### Second approach
 
-- [`artifacts/tables/v2/runs.csv`](artifacts/tables/v2/runs.csv): one line per run, 198 runs. For each: the question, the parent run and the one change, seed, code commit, minutes of training, score, share of passages found at each false alarm rate, per station and per engine type, gain over the parent with its 95 % interval, what the keep rule says, Brier score. Made by `acras-v2 score` (networks trained on Kuma) and `acras-v2 run` (laptop). Main numbers: LightGBM 0.722, first window CNN 0.814 to 0.819, last networks 0.879 to 0.884. Caveats: 23 runs were scored on 44 days and 175 on 61 days (column `split`), never compare the two; averages of networks such as 0.877 and 0.910 are in the record and not in this table; the column `verdict` is empty.
-- [`src/acras_v2/resources/runs/`](src/acras_v2/resources/runs/): the settings of each run, one file per run. Four of the 202 files have no result: `tcn_1hz_side` and `tcn_big64_maps_late30`, two seeds each.
+- [`artifacts/tables/v2/runs.csv`](artifacts/tables/v2/runs.csv): one line per run, 202 runs. For each: the question, the parent run and the one change, seed, code commit, minutes of training, score, share of passages found at each false alarm rate, per station and per engine type, gain over the parent with its 95 % interval, what the keep rule says, Brier score. Made by `acras-v2 score` (networks trained on Kuma) and `acras-v2 run` (laptop). Main numbers: LightGBM 0.722, first window CNN 0.814 to 0.819, last networks 0.879 to 0.884. Caveats: 23 runs were scored on 44 days and 179 on 61 days (column `split`), never compare the two; averages of networks such as 0.877 and 0.910 are in the record and not in this table; the column `verdict` is empty.
+- [`src/acras_v2/resources/runs/`](src/acras_v2/resources/runs/): the settings of each run, one file per run. Four of the 206 files have no result: `tcn_1hz_side` and `tcn_big64_maps_late30`, two seeds each.
 - [`artifacts/tables/v2/runs_old_alarm_rule.csv`](artifacts/tables/v2/runs_old_alarm_rule.csv): the same table before the alarm rule changed. The first window CNN (`cnn`) scores 0.740 under the old rule and 0.811 under the new one, on the same 44 days. Caveat: entries 1 to 13 of the record quote the old rule.
-- [`artifacts/tables/v2/experiments.csv`](artifacts/tables/v2/experiments.csv): **what worked and what did not, in one table**: one line per entry of the record (1 to 50) with the question, the change, the gain and its interval, the folds and the verdict. Written from the record and checked against it by `report_tables.py`. Main number: 13 kept, 24 not kept, 13 analyses, 2 left open. Caveat: one main change per entry; the others are in `runs.csv`.
-- [`artifacts/tables/v2/groups/recall_by_group.csv`](artifacts/tables/v2/groups/recall_by_group.csv): passages found in 32 groups (engine, station, distance, elevation, duration, season) for the fixed reference, the proposed detector and its late version. Figure: [`report/figures/recall_by_group_v2.png`](report/figures/recall_by_group_v2.png). Main numbers: pistons 0.691 to 0.750, elevation of 5 to 10° 0.403 to 0.483. Caveat: the intervals per group are for reading, no decision used them.
-- [`artifacts/tables/v2/averages.csv`](artifacts/tables/v2/averages.csv), [`artifacts/tables/v2/seeds.csv`](artifacts/tables/v2/seeds.csv), [`artifacts/tables/v2/training_history.csv`](artifacts/tables/v2/training_history.csv): what averaging networks and the 30 s mean bring (proposed detector: 0.901 without the mean, 0.910 with it), the spread between seeds (0.001 to 0.010 over three seeds), and the training loss per pass of the four networks. Caveat: training loss only, there is no validation loss per pass.
+- [`artifacts/tables/v2/experiments.csv`](artifacts/tables/v2/experiments.csv): **what worked and what did not, in one table**: one line per entry of the record (1 to 54) with the question, the change, the gain and its interval, the folds and the verdict. Written from the record and checked against it by `report_tables.py`. Main number: 14 kept, 28 not kept, 14 analyses. Caveat: one main change per entry; the others are in `runs.csv`.
+- [`artifacts/tables/v2/groups/recall_by_group.csv`](artifacts/tables/v2/groups/recall_by_group.csv): passages found in 32 groups (engine, station, distance, elevation, duration, season) for the fixed reference, the final model and its late version. Figure: [`report/figures/recall_by_group_v2.png`](report/figures/recall_by_group_v2.png). Main numbers: pistons 0.691 to 0.750, elevation of 5 to 10° 0.403 to 0.483. Caveat: the intervals per group are for reading, no decision used them.
+- [`artifacts/tables/v2/averages.csv`](artifacts/tables/v2/averages.csv), [`artifacts/tables/v2/seeds.csv`](artifacts/tables/v2/seeds.csv), [`artifacts/tables/v2/training_history.csv`](artifacts/tables/v2/training_history.csv): what averaging networks and the 30 s mean bring (final model: 0.901 without the mean, 0.910 with it), the spread between seeds (0.001 to 0.010 over three seeds), and the training loss per pass of the four networks. Caveat: training loss only, there is no validation loss per pass.
 - [`artifacts/tables/v2/checks.csv`](artifacts/tables/v2/checks.csv): 200 numbers of these tables next to their reference; 192 are the same, 8 differ for a written reason. A run can differ by 0.001 to 0.003 between an entry of the record and these tables: every run was scored again, when the holes in the flight data were left out. For the report, use the tables.
 - Transfer between seasons or between stations was not tested on this side.
 
@@ -333,12 +335,12 @@ Every table of this list except `runs.csv` and `runs_old_alarm_rule.csv` is made
 
 #### Second approach
 
-- [`report/figures/detection_curve_v2.png`](report/figures/detection_curve_v2.png): **the figure to use**: share of passages found against false alarms per station-day for LightGBM, the first window CNN, the fixed reference and the proposed detector, 61 validation days, both stations together. Made by `report_tables.py figures` from [`artifacts/tables/v2/curves_61days/`](artifacts/tables/v2/curves_61days/) (the same curves per station are there). Main numbers: at 1 false alarm per station-day 56.0 %, 70.0 %, 79.9 % and 85.7 %. Caveat: validation days, with thresholds chosen on the scored days.
+- [`report/figures/detection_curve_v2.png`](report/figures/detection_curve_v2.png): **the figure to use for the progress on validation days**: share of passages found against false alarms per station-day for LightGBM, the first window CNN, the fixed reference and the final model, 61 validation days, both stations together. Made by `report_tables.py figures` from [`artifacts/tables/v2/curves_61days/`](artifacts/tables/v2/curves_61days/) (the same curves per station are there). Main numbers: at 1 false alarm per station-day 56.0 %, 70.0 %, 79.9 % and 85.7 %. Caveat: validation days, with thresholds chosen on the scored days.
 - [`artifacts/tables/v2/curves_44days/`](artifacts/tables/v2/curves_44days/): the first ladder, from a constant answer to the first window CNN, on the 44 earlier days, under the common alarm rule. Never next to the curves of 61 days.
 
 The four figures below are older. They were made by `acras-v2 curves` on the laptop.
 
-- [`artifacts/figures/v2/detection_curves_loop.png`](artifacts/figures/v2/detection_curves_loop.png): 61 validation days, one panel per station; LightGBM, first window CNN, first kept sequence network, and the average of four networks that is the fixed reference (code cecfff5). Main number: the average finds 80 % of the passages at 1 false alarm per station-day and 89 % at 5. Caveat: older than the proposed detector.
+- [`artifacts/figures/v2/detection_curves_loop.png`](artifacts/figures/v2/detection_curves_loop.png): 61 validation days, one panel per station; LightGBM, first window CNN, first kept sequence network, and the average of four networks that is the fixed reference (code cecfff5). Main number: the average finds 80 % of the passages at 1 false alarm per station-day and 89 % at 5. Caveat: older than the final model.
 - [`artifacts/figures/v2/detection_curves_61days.png`](artifacts/figures/v2/detection_curves_61days.png): the first references only, LightGBM and CNN, per station (code 27ca4d9). Main number: at 5 false alarms per station-day, CNN 84 % and LightGBM 74 %.
 - [`artifacts/figures/v2/detection_curves_cnn.png`](artifacts/figures/v2/detection_curves_cnn.png): CNN and LightGBM with and without the extra hours, 44 days (code 36f2c3b). Main number: without the extra hours the CNN is no better than LightGBM. Caveat: old alarm rule.
 - [`artifacts/figures/v2/detection_curves.png`](artifacts/figures/v2/detection_curves.png): the simple models, 44 days (code 70a7d94). Main number: LightGBM finds 66 % at 5 false alarms per station-day. Caveat: old alarm rule.
@@ -382,8 +384,8 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 
 #### Second approach
 
-- Record, [entry 43](report/experiment_record.md#entry-43-what-are-the-false-alarms-that-are-left-no-training): what is left at 1 to 5 false alarms per station-day. Made by [`false_alarm_aircraft.py`](scripts/analysis/v2/false_alarm_aircraft.py) and [`untracked_aircraft.py`](scripts/analysis/v2/untracked_aircraft.py) (laptop, validation days). Main numbers, proposed detector: a jet within 5 km in 23 % of the 99 surest alarms, against 37 % of random moments of the same days and hours; 29 % [19, 38] of the alarms at 5 per station-day are estimated to be aircraft missing from the flight data. Caveats: the estimate supposes that unknown aircraft ring at the other station as often as known ones; at 1 per station-day it is not stable (19 %, and 42 % with an earlier average); nobody has listened to the alarms yet.
-- [`artifacts/tables/v2/false_alarms/`](artifacts/tables/v2/false_alarms/): the numbers behind entry 43 for the proposed detector: closest known aircraft of the false alarms and of random moments, how often the other station rings too, estimated share of unknown aircraft. Made by `report_tables.py`. Caveat: the estimate supposes that unknown aircraft ring at the other station as often as known ones.
+- Record, [entry 43](report/experiment_record.md#entry-43-what-are-the-false-alarms-that-are-left-no-training): what is left at 1 to 5 false alarms per station-day. Made by [`false_alarm_aircraft.py`](scripts/analysis/v2/false_alarm_aircraft.py) and [`untracked_aircraft.py`](scripts/analysis/v2/untracked_aircraft.py) (laptop, validation days). Main numbers, final model: a jet within 5 km in 23 % of the 99 surest alarms, against 37 % of random moments of the same days and hours; 29 % [19, 38] of the alarms at 5 per station-day are estimated to be aircraft missing from the flight data. Caveats: the estimate supposes that unknown aircraft ring at the other station as often as known ones; at 1 per station-day it is not stable (19 %, and 42 % with an earlier average); nobody has listened to the alarms yet.
+- [`artifacts/tables/v2/false_alarms/`](artifacts/tables/v2/false_alarms/): the numbers behind entry 43 for the final model: closest known aircraft of the false alarms and of random moments, how often the other station rings too, estimated share of unknown aircraft. Made by `report_tables.py`. Caveat: the estimate supposes that unknown aircraft ring at the other station as often as known ones.
 - Record, entry 12: the 358 false alarms of the first window CNN at 5 per station-day. Made by [`false_alarm_causes.py`](scripts/analysis/v2/false_alarm_causes.py) and [`false_alarm_patterns.py`](scripts/analysis/v2/false_alarm_patterns.py). Main number: 60 % have no tracked aircraft within 10 km. Caveat: old alarm rule, under which one event could count several times.
 - Record, entry 49: broken flight tracks explain at most a few false alarms in a hundred (521 alarms against 5,210 random moments; [`broken_tracks.py`](scripts/analysis/v2/broken_tracks.py)).
 - The 76 % of alarms of the first approach that overlap a jet or a helicopter pass and the 23 % above are not the same measure: the models, the days and the distance differ. Both records give what chance alone would give: 60 % by seconds in the first approach (§6.1), 37 % here.
@@ -409,13 +411,13 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 
 ### 7. Experiment record (master list of facts)
 
-- [`report/experiment_record.md`](report/experiment_record.md): everything that was trained, measured and found, in one document. [Section 0](report/experiment_record.md#0-the-project-in-steps): the project in steps, on one page. **Part 1** (§1 to §9), first approach: every preprocessing version, training run, readout, failure and change, each with its source: data (§2), methods (§3), runs (§4, incl. §4.12 x22 arms, §4.13 Task 20), failures and fixes (§5), false alarms (§6), infrastructure and compute times (§8), open items (§9). **§10**: the two approaches side by side, and the same days for both. **Part 2**, second approach: one line per experiment, the common rules, then entries 1 to 50; read entry 31 (the fixed reference), 34 to 46 (the changes) and 47 (the proposed final model) first. Start here for any number not listed above. Caveat: entries 1 to 13 use an older alarm rule.
+- [`report/experiment_record.md`](report/experiment_record.md): everything that was trained, measured and found, in one document. [Section 0](report/experiment_record.md#0-the-project-in-steps): the project in steps, on one page. **Part 1** (§1 to §9), first approach: every preprocessing version, training run, readout, failure and change, each with its source: data (§2), methods (§3), runs (§4, incl. §4.12 x22 arms, §4.13 Task 20), failures and fixes (§5), false alarms (§6), infrastructure and compute times (§8), open items (§9). **§10**: the two approaches side by side, and the same days for both. **Part 2**, second approach: one line per experiment, the common rules, then entries 1 to 54; read entry 31 (the fixed reference), 34 to 46 (the changes), 47 (the final model) and 54 (the test days) first. Start here for any number not listed above. Caveat: entries 1 to 13 use an older alarm rule.
 - [`report/directions.md`](report/directions.md): **what worked, what did not, what we learned**, for both approaches, then the plan of the experiments, the known limits, what is left to do and the ideas not tried.
 - Compute times of the second approach: column `minutes` of [`runs.csv`](artifacts/tables/v2/runs.csv). A `tcn_big64` run takes about 5 h 20 min for its five folds on a slice of an H100.
 
 ### 8. Rulings (why each decision was made)
 
-- [`docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md`](docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md): every decision with what was decided, why, and for the first approach what it would cost if wrong. **R1 to R58**, first approach. Key ones: R33-R35 (quality gate, study weeks), R43 (5 km radius, from the supervisors' meeting), R45 (threshold rule), R47 (noise bar), R54 (three more months), R55-R58 (hard negatives, final checks, curves). **R59 to R91**, second approach. Key ones: R73 (minimum elevation of 5°), R75 (preprocessing), R77 (how experiments are compared), R81 (the output is a probability), R84 to R86 (common scoring, common alarm rule, keep rule), R88 (holes in the flight data), R90 (the fixed reference), R91 (the new recipe and the form of the final model).
+- [`docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md`](docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md): every decision with what was decided, why, and for the first approach what it would cost if wrong. **R1 to R58**, first approach. Key ones: R33-R35 (quality gate, study weeks), R43 (5 km radius, from the supervisors' meeting), R45 (threshold rule), R47 (noise bar), R54 (three more months), R55-R58 (hard negatives, final checks, curves). **R59 to R92**, second approach. Key ones: R73 (minimum elevation of 5°), R75 (preprocessing), R77 (how experiments are compared), R81 (the output is a probability), R84 to R86 (common scoring, common alarm rule, keep rule), R88 (holes in the flight data), R90 (the fixed reference), R91 (the new recipe and the form of the final model), R92 (the model frozen, and how the test days are scored).
 
 ### 9. Design documents (methods)
 
@@ -446,15 +448,15 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 
 #### Second approach
 
-- [`artifacts/models/v2/`](artifacts/models/v2/): the four runs of the proposed detector, `tcn_big64`, `tcn_big64_seed1`, `cnn_recipe64_maps` and `cnn_recipe64_maps_seed1`. Each folder holds the weights of its five folds (`fold0.pt` to `fold4.pt`), its settings (`<run>.toml`) and the training log of each fold (`cnn_meta_*.json`). Trained on Kuma (code 3d60e10 and 5ec2f29 of the separate repository). Loaded by [`src/acras_v2/final_model.py`](src/acras_v2/final_model.py):
+- [`artifacts/models/v2/`](artifacts/models/v2/): the four runs of the final model, `tcn_big64`, `tcn_big64_seed1`, `cnn_recipe64_maps` and `cnn_recipe64_maps_seed1`. Each folder holds the weights of its five folds (`fold0.pt` to `fold4.pt`), its settings (`<run>.toml`) and the training log of each fold (`cnn_meta_*.json`). Trained on Kuma (code 3d60e10 and 5ec2f29 of the separate repository). Loaded by [`src/acras_v2/final_model.py`](src/acras_v2/final_model.py):
 
   ```bash
   uv run acras-v2 detect ACRAS1-8/2025-11-21 --out detections.parquet   # station, second, probability
   ```
 
   Main number: 0.910 on the validation days. Caveats:
-  - no alarm threshold goes with it: the operating point is still to be decided;
-  - the probability ranks the seconds, but it is too high as a chance of a propeller: no calibration was fitted on the average;
+  - `detect` gives probabilities and no alarm: the thresholds of each fold for 1, 2, 5, 10 and 20 false alarms per station-day are in `artifacts/tables/v2/test_days/final_model.json`, and the result is reported as the whole curve, without one operating point;
+  - its probability is too high as a chance of a propeller; the correction fitted on validation is in the same file (Platt, after the 30 s mean), and `detect` does not apply it;
   - on a validation day, the networks that did not train on it answer, and this is what gives 0.910. On any other day the five folds are averaged, and that has not been scored;
   - test days are refused;
   - the command reads prepared inputs (the packs and the `log` and `dir` blocks), so it needs the data of that day ([Running the code](#running-the-code)).
@@ -473,7 +475,7 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 
 ### 12. Both approaches on common ground
 
-- [`artifacts/tables/v2/compare_approaches/`](artifacts/tables/v2/compare_approaches/): the 26 common days. `steps.csv` (from the first approach to the proposed final model, figure [`steps_common_days.png`](report/figures/steps_common_days.png)), `common_rule.csv` (common alarm rule), `first_rules.csv` (rules of the first approach), `crossed_test.csv` (the first network on the new data), `groups.csv`, `smoothed.csv`, `hit_rules.csv`, `gate.csv`. Made by [`steps_on_common_days.py`](scripts/analysis/v2/steps_on_common_days.py), [`compare_approaches.py`](scripts/analysis/v2/compare_approaches.py), [`common_rule.py`](scripts/analysis/v2/common_rule.py) and [`crossed_test.py`](scripts/analysis/v2/crossed_test.py) (laptop, no training). Main numbers: 0.533, 0.722, 0.790, 0.858, 0.891. Caveat: validation days of the second approach.
+- [`artifacts/tables/v2/compare_approaches/`](artifacts/tables/v2/compare_approaches/): the 26 common days. `steps.csv` (from the first approach to the final model, figure [`steps_common_days.png`](report/figures/steps_common_days.png)), `common_rule.csv` (common alarm rule), `first_rules.csv` (rules of the first approach), `crossed_test.csv` (the first network on the new data), `groups.csv`, `smoothed.csv`, `hit_rules.csv`, `gate.csv`. Made by [`steps_on_common_days.py`](scripts/analysis/v2/steps_on_common_days.py), [`compare_approaches.py`](scripts/analysis/v2/compare_approaches.py), [`common_rule.py`](scripts/analysis/v2/common_rule.py) and [`crossed_test.py`](scripts/analysis/v2/crossed_test.py) (laptop, no training). Main numbers: 0.533, 0.722, 0.790, 0.858, 0.891. Caveat: validation days of the second approach.
 - The common rule is coded twice: [`src/acras/research/common_rule.py`](src/acras/research/common_rule.py) and `COMMON` in [`src/acras_v2/evaluation.py`](src/acras_v2/evaluation.py). They differ on aircraft between 5 and 10 km (record §10.2 and §10.4): never put a number of one next to a number of the other.
 
 ### 13. Report file and use of AI
@@ -503,10 +505,10 @@ Plain explanations of the results, to read and rewrite in our own words.
 2. **Variety came before size.** A larger network was useless while it saw the same examples again and again. Once the examples changed, longer training and a larger network both helped (entries 33, 34 and 46).
 3. **More data helped the network and not the trees.** Without the extra hours the first window CNN loses 0.08 (common rule); LightGBM does not move (entries 3 and 14).
 4. **Two kinds of networks are worth more than more seeds of one**: they do not make the same mistakes (entry 31).
-5. **Far and low pistons are the weakest group** (0.454 with the proposed detector, entry 47). Pistons are 23 % of the passages and were 60 % of the misses of the first window CNN (entry 18). At 1 false alarm per station-day the proposed detector misses 203 of the 1,422 passages; 72 are still missed at 20 (record, just before entry 48). In a small test, the eight microphones taken apart did not bring the faint pistons out (entry 41).
+5. **Far and low pistons are the weakest group** (0.454 with the final model, entry 47). Pistons are 23 % of the passages and were 60 % of the misses of the first window CNN (entry 18). At 1 false alarm per station-day the final model misses 203 of the 1,422 passages; 72 are still missed at 20 (record, just before entry 48). In a small test, the eight microphones taken apart did not bring the faint pistons out (entry 41).
 6. **Jets do not explain the false alarms that are left**, when they are compared with random moments (entry 43). Read this together with note 4 of the first approach's list before writing about jets: the two were not measured the same way.
 7. **One large gain was not real.** Letting the two stations listen together gave +0.035. It came from alarms for aircraft between 5 and 10 km, which the rule does not count. Once they are counted, the gain is -0.005 (entry 32).
-8. **Limits to state**: 0.910 is a validation score, after 95 settings scored on the same days, 65 of them in the last round, with thresholds chosen on these days; the test days are closed; aircraft without ADS-B count as false alarms; the 30 s mean delays the alarm (on the first window CNN, from 18 s to 27 s after the aircraft enters the zone, medians, entry 14).
+8. **Limits to state**: 0.910 is a validation score, after 98 settings scored on the same days, 65 of them in one round, with thresholds chosen on these days; the 12 test days give 0.889 with a wide interval (0.812 to 0.939), and more false alarms than aimed at; aircraft without ADS-B count as false alarms; the 30 s mean delays the alarm (on the first window CNN, from 18 s to 27 s after the aircraft enters the zone, medians, entry 14).
 
 ## Not in git
 
@@ -527,8 +529,8 @@ Plain explanations of the results, to read and rewrite in our own words.
 |---|---|---|
 | Raw replies of the API, labels, frames, compact files, features | laptop, `data/v2/` | size, and the terms of use of ACRAS |
 | Inputs of the networks: `packs` (10 GB) and `wide` (43 GB) | the same, and Kuma, scratch folder (files there are deleted after 30 days) | size |
-| Detections per second, counts and weights of every run | laptop `data/v2/runs/` | size; the weights of the proposed detector are in `artifacts/models/v2/` |
-| Networks of the fixed reference (0.877) | laptop `data/v2/` | size; only the networks of the proposed detector are in git |
+| Detections per second, counts and weights of every run | laptop `data/v2/runs/` | size; the weights of the final model are in `artifacts/models/v2/` |
+| Networks of the fixed reference (0.877) | laptop `data/v2/` | size; only the networks of the final model are in git |
 | Lists of passages, of aircraft and of false alarms | laptop `data/v2/derived/` and `data/v2/false_alarm_audio/` | they carry aircraft addresses or times |
 | Raw sound of some moments | laptop `data/v2/audio_clips/` and `data/v2/false_alarm_audio/` | the microphones can hear voices |
 | Tables of aircraft types (ICAO Doc 8643, OpenSky aircraft database) | laptop `data/v2/tables/`, downloaded once by hand ([runbook](docs/runbook.md#21-setup-once)) | their licences forbid sharing them; cite Schäfer et al., "Bringing up OpenSky", IPSN 2014 |
@@ -557,7 +559,7 @@ uv run acras-v2 --help                       # every pipeline step: download, bu
                                                  # tonal, features, cnn, run, score, compare, errors, curves, detect, report
 uv run acras-v2 run NAME                     # train and score a simple model on the laptop
 uv run acras-v2 score NAME                   # score a network trained on Kuma
-uv run acras-v2 detect ACRAS1-8/2025-11-21 --out detections.parquet   # the proposed detector
+uv run acras-v2 detect ACRAS1-8/2025-11-21 --out detections.parquet   # the final model
 uv run pytest tests/v2                       # tests
 ```
 

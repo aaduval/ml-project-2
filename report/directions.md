@@ -2,7 +2,7 @@
 
 For the two approaches of the project together. The results come from the
 [experiment record](experiment_record.md): "§4.8" is a section of it, "entry 26" an experiment of the second approach. The reasons of the choices are in the
-[rulings](../docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md) (R1 to R91), the words in the [Terms](../README.md#terms).
+[rulings](../docs/superpowers/plans/2026-11-26-acras-prop-detector-rulings.md) (R1 to R92), the words in the [Terms](../README.md#terms).
 
 1. [What worked, what did not](#1-what-worked-what-did-not)
 2. [What the experiments taught](#2-what-the-experiments-taught)
@@ -45,7 +45,7 @@ table line is only compared with gains of the same measure (§10.0). Intervals a
 | A calibrated probability (Platt scaling) | Brier score 0.036 to 0.0096 for the boosted trees; the order of the seconds does not change | 44 days, each fold corrected by the others | entry 1f |
 | An answer 30 s later | +0.009 to +0.015 for one network, +0.006 for the final average. **It works and is not adopted** | score, 2 and 3 seeds | entries 45 and 47 |
 
-Put together, the recipe gives the proposed final model: **0.910** against 0.877 for the reference before it, +0.032 (0.026 to 0.041), 5/5 folds, on the 61
+Put together, the recipe gives the final model: **0.910** against 0.877 for the reference before it, +0.032 (0.026 to 0.041), 5/5 folds, on the 61
 validation days (entry 47).
 
 ### 1.2 What did not work
@@ -84,6 +84,9 @@ validation days (entry 47).
 | Focal loss | -0.003 | score, 1 seed | entry 37 |
 | Four times the filters | -0.002 (-0.009 to +0.003) | score, 1 seed | entry 46 |
 | A larger window CNN, with the new recipe | +0.003 (-0.001 to +0.008) | score, 2 seeds | entry 50 |
+| Direction maps hidden half of the time, sequence network | +0.002 (-0.005 to +0.010) | score, 1 seed | entry 51 |
+| A CRNN with the new recipe | -0.007 (-0.015 to +0.002), and -0.013 after the 30 s mean | score, 1 seed | entry 52 |
+| 128 passes in place of 64 | -0.008 (-0.013 to -0.002) | score, 2 seeds | entry 53 |
 | **Second approach: after the network** | | | |
 | A second stage that judges the first one | -0.051 and -0.039 second by second; on whole alarms, 0.007 under a plain 30 s mean | score | entry 28 |
 | Two stations that listen together | +0.035, then **-0.005** once the alarms for aircraft between 5 and 10 km are counted | score | entry 32 |
@@ -250,7 +253,7 @@ false alarms per station-day, as it is, against the base of that moment.
 | Threshold that follows the last hour | loses | no |
 | Eight microphones | the faint pistons do not come out | no |
 
-Proposed final model, two sequence networks and two window CNNs, 30 s mean: **0.910** against 0.877; 85.7% of the passages at 1 false alarm per
+Final model, two sequence networks and two window CNNs, 30 s mean: **0.910** against 0.877; 85.7% of the passages at 1 false alarm per
 station-day against 79.9%. With the late answer: 0.916.
 
 What is still to be decided is in [section 5](#5-what-is-left-to-do).
@@ -279,7 +282,8 @@ reported as such; not a default unless IAV accepts absolute direction).
 
 ### Step 5: final scoring
 
-Not done at the last entry of the record: the test days are closed.
+**Done (entry 54, R92):** 0.889 on the 12 test days (0.812 to 0.939), against 0.910 on validation. The whole curve was kept in place of one operating point. The days are used up: no choice may follow
+from them. The plan as it was written:
 
 1. Freeze the best run of each family, chosen on validation.
 2. The calibration (Platt scaling) is fitted on all validation detections of the frozen run, before the test days are
@@ -329,11 +333,12 @@ They concern the second approach.
 
 ### Limits of the scores
 
-- **All the scores are validation scores.** The thresholds are chosen on the scored days, and about sixty changes were compared on the same 61 days for
-  the new recipe alone. The 12 test days are closed.
+- **All the scores but one are validation scores.** The thresholds are chosen on the scored days, and 98 settings were scored on the same 61 days. On the 12 test days the final model gives 0.889
+  instead of 0.910; with 12 days the interval (0.812 to 0.939) holds both values, so the size of the loss is not known well (entry 54).
+- **More false alarms than aimed at on new days.** Thresholds read on the validation days give 1.3 to 1.6 times the rate they aim at on the test days (entry 54).
 - **Transfer is not measured for the second approach.** The summer to winter test was planned and not done, nor training on one station and testing on the other.
   For the first approach it is (§4.3): the false alarms get out of control, up to 8.5 per hour.
-- **Calibration** was checked on all the validation seconds together: not per station, and not on the average of the proposed model.
+- **Calibration** was checked on all the seconds together, not per station. The final average has its own correction since R92 (Brier score 0.0040 on the test days).
 - **The gap around validation days** (entry 1d) was to be tested again with the extra hours. Not done.
 - **The detector does not run live.** `acras-v2 detect` reads prepared files. The class fed with SONIC messages and the demo planned for IAV are
   not done.
@@ -342,16 +347,14 @@ They concern the second approach.
 
 Nothing here needs a new training.
 
-### 5.1 Before the final number
+### 5.1 For the final model
 
-1. **Choose the final model.** The proposal is the average of four networks with a 30 s mean, 0.910 on the validation days. The same with sequence networks that answer 30 s later
-   gives 0.916, +0.006 (0.003 to 0.011), and an alarm that comes half a minute later (entry 47).
-2. **Choose the operating point** on the validation curve, and fix its thresholds. The model comes without an alarm threshold today.
-3. **Calibrate the average.** Each run has its own correction (`platt.json`), the average has none: its probability is too high as a chance of a propeller.
-4. **Say how the five folds answer on a new day.** Step 5 above plans five models, each with its own threshold. The loader (`final_model.py`) averages the five folds of each run, a form
-   that was never scored. One of the two has to be chosen before the days are opened.
-5. **Prepare the inputs of the 12 test days.** The pipeline leaves these days out on purpose, so `packs`, `wide` and `tonal` have made nothing for them.
-6. **Score them once** (step 5). On the laptop, count 10 to 20 h for the 24 station-days: 5 to 10 min each for one fold, and five folds. A GPU is the better place.
+The model is chosen, frozen and scored once on the test days (R92, entry 54): 0.889. Left:
+
+1. **One network for a new day.** The five fold models were scored one by one. The loader (`final_model.py`) averages them on a new day, a form that was never scored. A user should take one fold
+   with its thresholds (`artifacts/tables/v2/test_days/final_model.json`), or score the average on new days.
+2. **New days for any further choice.** The 12 test days are used up. A change made from now on needs other days to be judged.
+3. **The thresholds of a new place or season** have to be set on days of their own: they ring too often on new days (1.3 to 1.6 times the rate aimed at).
 
 ### 5.2 For the two approaches together
 

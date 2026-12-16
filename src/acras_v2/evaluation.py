@@ -712,12 +712,18 @@ def day_counts(
     tolerance_s: int = TOLERANCE_S,
     n_thresholds: int = 301,
     rule: AlarmRule = COMMON,
+    thresholds: Iterable[float] | None = None,
 ) -> DayCounts:
     """False alarms and passages of one set of detections, per day and threshold (same definitions as evaluate). rule:
-    how seconds are grouped into alarms, for the false alarms and for the passages."""
+    how seconds are grouped into alarms, for the false alarms and for the passages. thresholds: fixed ones, increasing
+    (the test days); without them, a grid of n_thresholds taken from the scored detections."""
     fr = _join(detections, labels, tolerance_s)
     n_st = len(fr.stations)
-    thresholds = _thresholds(fr.prob[fr.label != DONT_CARE], n_thresholds)
+    if thresholds is None:
+        thresholds = _thresholds(fr.prob[fr.label != DONT_CARE], n_thresholds)
+    thresholds = np.asarray(thresholds, dtype=np.float64)
+    if np.any(np.diff(thresholds) < 0):
+        raise ValueError("thresholds must be in increasing order")
     sd = np.unique((fr.label_keys // _KEY_STRIDE) * _DAY_STRIDE + (fr.label_keys % _KEY_STRIDE) // SECONDS_PER_DAY)
     days = np.unique(sd % _DAY_STRIDE)
     station_days = np.zeros((n_st, days.size))

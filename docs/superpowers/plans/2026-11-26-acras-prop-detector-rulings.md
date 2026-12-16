@@ -1,6 +1,6 @@
 # ACRAS Propeller-Aircraft Detector — Constraints and Rulings
 
-Every choice of the project with its reason: R1 to R58 for the first approach (package `acras`), [R59 to R91](#second-approach-rulings-r59-to-r91) for the second
+Every choice of the project with its reason: R1 to R58 for the first approach (package `acras`), [R59 to R92](#second-approach-rulings-r59-to-r92) for the second
 (package `acras_v2`).
 
 Companion to [the plan](2026-11-26-acras-prop-detector.md). The rulings R1–R32 were made while implementing Tasks 1–13; where they conflict with the plan text (notably the Task 3/6/7/8 contracts and the NONE formula), **the rulings win**. Copied from the local subagent-driven-development ledger.
@@ -98,11 +98,11 @@ Companion to [the plan](2026-11-26-acras-prop-detector.md). The rulings R1–R32
 
 ---
 
-# Second approach: rulings R59 to R91
+# Second approach: rulings R59 to R92
 
 The second approach started again from the raw data. Its choices are numbered after those of the first one. They come in the order in which they were made:
 each says what was decided then, and a later one can change it. R59 to R67 plan and build the data, R68 to R83 set the labels, the preprocessing, the
-examples and the first models, R84 to R91 the common scoring and the experiments.
+examples and the first models, R84 to R91 the common scoring and the experiments, R92 the final scoring.
 
 - "We" and "our" mean the second approach in these rulings. D1 to D3 are three decision points of the data build (R64, R70).
 - The details of R65 to R67, R79, R83 and R87 were chosen by the AI alone, and the results of R89 and R91 were judged by the keep rule; the group did not confirm them one by one ([`ai_usage.md`](../../../report/ai_usage.md)).
@@ -739,3 +739,22 @@ Kept or refused by the keep rule of R84. These results were not confirmed one by
   would flatter the score.
   **Result:** 0.906 as written. The maps lose on the larger sequence network (-0.005, 1 fold out of 5 better, 2 seeds), so by the keep
   rule it goes back to the three direction numbers (`tcn_big64`): **0.910**, against 0.877 for the fixed reference. That is the proposal.
+
+### R92. The final model is frozen, and how the test days are scored
+
+Written before any label of these days was read.
+
+- **Final model:** `tcn_big64` and `cnn_recipe64_maps`, two seeds each, mean of the log-odds, then the mean of the last 30 s. Validation score 0.910. The late answer (0.916) is not
+  taken: the model answers at once, with the past only.
+- **Form scored:** the five fold models, one by one, each on the 24 test station-days with its own thresholds; their mean and spread are reported (R78). The average of the five folds is
+  another form: it was never scored and is not used here.
+- **Fixed in `artifacts/tables/v2/test_days/final_model.json`,** from the validation days only and committed before the scoring: the thresholds of each fold for 1, 2, 5, 10 and 20 false alarms
+  per station-day, the calibration (Platt, after the 30 s mean), and the fingerprints of the weights.
+- **Two readings:** at the fixed thresholds, the passages found and the false alarm rate really obtained, with a 95% interval over the 12 days; and the detection curve, whose score compares
+  with the 0.910 of the validation days. A second reading leaves out Tannay on 2026-04-25 and 2026-04-28 (50 Hz hum), as planned.
+- **Also scored, for the graph:** the two families alone (two sequence networks, two window CNNs). They choose nothing.
+- **No single operating point** (decided before the scoring): the result is the whole curve, with the five fixed rates on it.
+- **Counting rule unchanged:** the common rule, label version 5, every passage counted, also the few that rest on one received position.
+- **Once:** `acras-v2 final score` refuses to run when its result exists, and stops before any label is read when a station-day or a second is missing for one network.
+- **Checked before the scoring:** the detection code gives again the saved detections of a validation fold (difference 0, four networks); the inputs of the test days come from the same code
+  as the training ones; a separate count of the passages and false alarms on a validation fold agrees.
