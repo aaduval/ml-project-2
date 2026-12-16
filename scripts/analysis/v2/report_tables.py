@@ -119,7 +119,7 @@ MODELS_44 = (
 # checks.csv next to the score of runs.csv, for the reader; the reference of a single run is its line of runs.csv.
 SCORED_AGAIN = (
     "Written before the holes in the flight data became don't-care: every run was then scored again and runs.csv has "
-    f"the new score (R88)"
+    "the new score (R88)"
 )
 FIRST_RULE = (
     "Entries 1 to 12 use the first alarm rule (each run of consecutive seconds is an alarm): runs.csv has every run "

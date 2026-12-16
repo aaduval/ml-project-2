@@ -88,7 +88,7 @@ opened. Code: [`src/acras_v2/final_model.py`](../src/acras_v2/final_model.py).
   all the days.
 - `cnn_meta_<fold>.json`: the settings, the number of weights, the loss of each pass and the code commit of that fold.
 - `<run>.toml`: the run config, a copy of `src/acras_v2/resources/runs/<run>.toml`.
-- `platt.json`: calibration of the run alone (`models/calibration.py`). The average does not use it. The files of the
+- `platt.json`: calibration of the run alone (`src/acras_v2/models/calibration.py`). The average does not use it. The files of the
   two sequence networks were missing from the saved results and were fitted again with the same function;
   the fit gives back the saved files of the two CNNs digit for digit, and the Brier scores of `runs.csv`.
 

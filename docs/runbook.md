@@ -13,7 +13,7 @@ Why each step is done this way: the [rulings](superpowers/plans/2026-11-26-acras
 
 How to download and preprocess the ACRAS dataset on a laptop (plan Task 19): download (§3),
 quality gate (§4), preprocessing into labelled training windows (§5), data summary (§6).
-Model training is not covered yet.
+Model training is in the section "Running the code" of the root README (`acras cv`, `acras train-final`) and, for the cluster, in `scripts/kuma/`.
 
 ## Rules
 
@@ -26,13 +26,12 @@ Model training is not covered yet.
 ## 1. Setup (once)
 
 ```bash
-git clone -b aaduval/ml-pipeline https://github.com/aaduval/ml-project-2.git ~/Developer/ml-project-2
-# already cloned from aaduval/foundation? → git fetch && git checkout aaduval/ml-pipeline && uv sync
+git clone https://github.com/aaduval/ml-project-2.git ~/Developer/ml-project-2
 cd ~/Developer/ml-project-2
 curl -LsSf https://astral.sh/uv/install.sh | sh   # if uv is missing
 uv sync
 printf 'ACRAS_API_KEY=<your key>\n' > .env
-uv run pytest -q                                  # expect all tests to pass
+uv run pytest -q                                  # expect all tests to pass (on Windows, test_presence_is_cached_per_station_day_outside_data fails: it moves a file time by 1 ns)
 ```
 
 Disk: ≈ 20 GB free needed. Check `df -h .`.
@@ -99,8 +98,7 @@ uv run acras quality; echo "exit $?"        # quality gate on eval/validation da
 
 ## 5. Preprocessing (after `quality` passes)
 
-Turns the downloaded data into labelled training windows. Needs the `aaduval/ml-pipeline` code
-(`git pull` it first, then `uv sync`). Runs locally, no API calls; roughly 1–3 h (`calibrate` and `build-dataset` dominate; `calibrate` logs a progress line every 25 passes per station).
+Turns the downloaded data into labelled training windows. Runs locally, no API calls; roughly 1–3 h (`calibrate` and `build-dataset` dominate; `calibrate` logs a progress line every 25 passes per station).
 
 ```bash
 caffeinate -i bash -c '
@@ -173,6 +171,7 @@ The steps were run on one laptop, one after the other as the project grew. Nobod
 ## 2.1 Setup (once)
 
 ```bash
+git clone https://github.com/aaduval/ml-project-2.git && cd ml-project-2
 uv sync                               # Python 3.12, dependencies from uv.lock, the same environment as part 1
 cp .env.example .env                  # then write your key after ACRAS_API_KEY=
 uv run acras-v2 --help                # one command per step

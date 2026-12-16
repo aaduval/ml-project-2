@@ -1,6 +1,6 @@
 """Table formats shared by the label builder, the dataset and the evaluation (see README.md#terms).
 
-Label table: data/v2/labels/<station>/<YYYY-MM-DD>.parquet, one row per second of the UTC day (86,400 rows).
+Label table: data/v2/labels_elev5/<station>/<YYYY-MM-DD>.parquet, one row per second of the UTC day (86,400 rows).
 
     station          str      station name, e.g. "ACRAS1-8"
     t                int64    frame time: UNIX seconds (UTC) at which the station heard the sound
@@ -14,7 +14,7 @@ Label table: data/v2/labels/<station>/<YYYY-MM-DD>.parquet, one row per second o
     unknown_dist_m   float32  same for aircraft of unknown type
     ground_ignored   bool     negative frame that would be don't-care if objects on the ground counted
 
-Passage table: data/v2/labels/<station>/<YYYY-MM-DD>_passages.parquet, one row per passage.
+Passage table: data/v2/labels_elev5/<station>/<YYYY-MM-DD>_passages.parquet, one row per passage.
 
     station          str
     passage_id       int32    unique within the station-day

@@ -26,8 +26,11 @@ from dotenv import dotenv_values
 from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
+from acras_v2.api import RawCache
+from acras_v2.config import DATA
+
 ROOT = Path(__file__).resolve().parents[3]
-RAW = ROOT / "data" / "v2" / "exploration" / "raw"
+RAW = DATA / "exploration" / "raw"
 WS_URL = "wss://acras.iav.ch/api/live"
 USER_AGENT = "acras-exploration/0.1"
 REPLAY_MAX_S = 600  # per the API documentation, without RAW
@@ -191,13 +194,12 @@ def cmd_replay(args):
 
 
 def _load_registry() -> tuple[dict[str, dict], str | None]:
-    """Stations and zone id from the replies of /api/station-registry and /api/zones saved under data/.
-
-    Kept out of the code on purpose: the repo may become public and the ACRAS terms forbid publishing their data.
-    """
+    """Stations and zone id from the replies of /api/station-registry and /api/zones that `acras-v2 download registry`
+    keeps in the data folder. Empty before that command was run."""
+    cache = RawCache()
     try:
-        reg = json.loads((RAW / "station-registry.json").read_text(encoding="utf-8"))
-        zones = json.loads((RAW / "zones.json").read_text(encoding="utf-8"))
+        reg = RawCache.read_json(cache.registry("station-registry"))
+        zones = RawCache.read_json(cache.registry("zones"))
     except FileNotFoundError:
         return {}, None
     stations = {s["name"]: {"id": s["id"], "lat": s["latitude"], "lon": s["longitude"], "alt": s["altitude"]}
@@ -265,7 +267,10 @@ def cmd_rest(args):
 
 def cmd_coverage(args):
     """One short SONIC window per day and station (REST). Resumable; writes data/v2/exploration/coverage.json."""
+    if not STATIONS:
+        sys.exit("no station known: run `acras-v2 download registry` first")
     out_path = RAW.parent / "coverage.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     rows = json.loads(out_path.read_text()) if out_path.exists() else []
     done = {(r["day"], r["station"]) for r in rows}
     d, last = date.fromisoformat(args.first), date.fromisoformat(args.last)

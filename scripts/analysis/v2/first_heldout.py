@@ -65,11 +65,11 @@ def main() -> None:
         th = _thresholds(det["probability"].to_numpy(float), 601)
         rate, found, kinds = first_counts(det, labels, passages, th)
         pick = [np.flatnonzero(rate > r)[-1] + 1 if (rate > r).any() else 0 for r in OPERATING_POINTS]
-        his = [100 * found[i] if i < len(th) else 0.0 for i in pick]
+        as_first = [100 * found[i] if i < len(th) else 0.0 for i in pick]
         share = [kinds[i] / rate[i] if i < len(th) and rate[i] else np.nan for i in pick]
         ours = 100 * recalls([day_counts(det, labels, passages, n_thresholds=601)])
         rows.append([kind, "first code", *(REPORTED[kind] or [np.nan] * 5)])
-        rows.append([kind, "second code, false alarms counted as in the first", *first])
+        rows.append([kind, "second code, false alarms counted as in the first", *as_first])
         rows.append([kind, "our code, our way", *ours])
         rows.append([kind, "share of false alarms with a doubtful aircraft (%)", *(100 * np.array(share))])
         if kind == "cnn":

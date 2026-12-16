@@ -518,7 +518,7 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("packs", help="CNN inputs of the fold days and extra training days (never test days)")
     p.add_argument("--workers", type=int, default=6)
-    p.add_argument("--fold-days-only", action="store_true", help="only the 48 fold days (extra hours not built yet)")
+    p.add_argument("--fold-days-only", action="store_true", help="only the fold days (extra hours not built yet)")
     p.set_defaults(func=cmd_packs)
 
     p = sub.add_parser("cnn", help="train the CNN of each config on the five folds (GPU, Kuma); keeps detections")

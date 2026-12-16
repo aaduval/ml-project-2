@@ -1,5 +1,5 @@
 """The proposed final model: four networks averaged, then a mean over the past 30 s (report/experiment_record.md,
-section 47).
+entry 47).
 
     uv run python -m acras_v2.cli detect ACRAS1-8/2025-11-21 --out detections.parquet
 
