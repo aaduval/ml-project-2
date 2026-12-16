@@ -1,0 +1,16 @@
+# Ruff through uv, so the hooks use the ruff version pinned in uv.lock. Only src/acras_v2: src/acras has its own style.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+        files: ^(src/acras_v2|tests/v2)/
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+        files: ^(src/acras_v2|tests/v2)/

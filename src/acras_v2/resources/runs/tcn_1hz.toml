@@ -1,0 +1,11 @@
+name = "tcn_1hz"
+question = "Do 1 Hz bins help the sequence network?"
+parent = "tcn_average"
+change = "LF spectrogram at 1 Hz, read by a first layer that ends on the 5 Hz grid"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["lf1", "d"]

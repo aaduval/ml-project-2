@@ -1,0 +1,11 @@
+name = "tcn_summer_seed1"
+question = "The sequence network learns by heart when it trains longer: does more data help?"
+parent = "tcn_average_seed1"
+change = "summer 2025 (2025-06-16 to 08-06, LF only) added to the training"
+model = "tcn"
+seed = 1
+extra = true
+summer = true
+
+[settings]
+average = 0.999

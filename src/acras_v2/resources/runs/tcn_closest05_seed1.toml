@@ -1,0 +1,11 @@
+name = "tcn_closest05_seed1"
+question = "Should the clearest seconds of a passage count more, as one alarm is enough to find it?"
+parent = "tcn_average_seed1"
+change = "the same, factor e per 500 m"
+model = "tcn"
+seed = 1
+extra = true
+
+[settings]
+average = 0.999
+closest_km = 0.5

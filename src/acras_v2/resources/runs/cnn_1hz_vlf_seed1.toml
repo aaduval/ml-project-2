@@ -1,0 +1,10 @@
+name = "cnn_1hz_vlf_seed1"
+question = "Do 1 Hz bins and the VLF help together?"
+parent = "cnn_base_seed1"
+change = "LF spectrogram at 1 Hz and VLF spectrogram in its own branch"
+model = "cnn"
+seed = 1
+extra = true
+
+[settings]
+inputs = ["lf1", "d", "vlf"]

@@ -1,0 +1,10 @@
+name = "cnn_1hz"
+question = "Do 1 Hz bins help, instead of 5 Hz bands?"
+parent = "cnn_base"
+change = "LF spectrogram at 1 Hz, read by a first layer that ends on the 5 Hz grid"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+inputs = ["lf1", "d"]

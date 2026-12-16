@@ -1,0 +1,11 @@
+name = "tcn_wide"
+question = "Which settings of the sequence network matter?"
+parent = "tcn_average"
+change = "128 numbers per second in the time blocks instead of 64"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+width = 128

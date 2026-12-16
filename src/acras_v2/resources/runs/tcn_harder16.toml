@@ -1,0 +1,15 @@
+name = "tcn_harder16"
+question = "Do harder examples help with faint passages and with learning by heart?"
+parent = "tcn_average"
+change = "the same four changes, with 16 passes instead of 8"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 16

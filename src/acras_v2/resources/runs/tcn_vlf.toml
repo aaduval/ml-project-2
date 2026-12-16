@@ -1,0 +1,11 @@
+name = "tcn_vlf"
+question = "Do the very low frequencies help the sequence network?"
+parent = "tcn_average"
+change = "VLF spectrogram in its own branch, hidden in 15% of the training sequences"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["z", "d", "vlf"]

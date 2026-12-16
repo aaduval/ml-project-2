@@ -1,0 +1,7 @@
+name = "lightgbm_no_val_gap_same_size"
+question = "Does the gap around validation days matter?"
+parent = "lightgbm"
+change = "days next to a validation day kept, as many other days dropped"
+model = "lightgbm"
+seed = 0
+validation_gap = "none_same_size"

@@ -1,0 +1,13 @@
+name = "tcn_log_late30_seed1"
+question = "What is a later answer worth on the new base?"
+parent = "tcn_closest_log_seed1"
+change = "the probability of a second is given 30 s later"
+model = "tcn"
+seed = 1
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+late = 30

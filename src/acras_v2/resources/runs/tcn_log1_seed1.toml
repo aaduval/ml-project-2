@@ -1,0 +1,12 @@
+name = "tcn_log1_seed1"
+question = "Does a finer logarithmic scale help?"
+parent = "tcn_closest_log_seed1"
+change = "304 bands that grow by 1%, read by a first layer that joins them by two"
+model = "tcn"
+seed = 1
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log1", "d"]
+closest_km = 1.0

@@ -1,0 +1,10 @@
+# Ruff settings of src/acras_v2 and tests/v2. src/acras keeps ruff's defaults.
+line-length = 120
+target-version = "py312"
+force-exclude = true  # also when pre-commit passes the files by name
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[lint.isort]
+known-first-party = ["acras_v2", "acras", "v2"]

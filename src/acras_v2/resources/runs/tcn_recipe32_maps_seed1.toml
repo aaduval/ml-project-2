@@ -1,0 +1,17 @@
+name = "tcn_recipe32_maps_seed1"
+question = "Do the full direction maps add to the full recipe?"
+parent = "tcn_recipe32_seed1"
+change = "full direction maps instead of the 3 series"
+model = "tcn"
+seed = 1
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "dir"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 32

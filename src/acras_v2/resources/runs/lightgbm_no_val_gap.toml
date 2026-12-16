@@ -1,0 +1,7 @@
+name = "lightgbm_no_val_gap"
+question = "Does the gap around validation days matter?"
+parent = "lightgbm"
+change = "days next to a validation day kept in training"
+model = "lightgbm"
+seed = 0
+validation_gap = "none"

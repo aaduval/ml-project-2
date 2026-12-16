@@ -1,0 +1,11 @@
+name = "tcn_lr_low"
+question = "Which settings of the sequence network matter?"
+parent = "tcn_average"
+change = "learning rate 0.0005 instead of 0.001"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+lr = 5e-4

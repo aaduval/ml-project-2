@@ -1,0 +1,12 @@
+name = "tcn_short_sequences"
+question = "Which settings of the sequence network matter?"
+parent = "tcn_average"
+change = "sequences of 120 s in the loss instead of 240, twice as many of them"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+supervised = 120
+chunks = 60000

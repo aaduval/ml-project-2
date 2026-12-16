@@ -1,0 +1,13 @@
+false_alarms_per_station_day,event,events,share_other_station_rings_within_3_min
+1.0,false alarm (the other station has a false alarm too),100,0.1
+1.0,false alarm moved by 20 to 60 min (chance),100,0.008
+1.0,detected passage of a piston aircraft,201,0.4627
+1.0,detected passage of a turboprop,1019,0.5015
+2.0,false alarm (the other station has a false alarm too),190,0.1789
+2.0,false alarm moved by 20 to 60 min (chance),190,0.0179
+2.0,detected passage of a piston aircraft,219,0.516
+2.0,detected passage of a turboprop,1038,0.527
+5.0,false alarm (the other station has a false alarm too),521,0.19
+5.0,false alarm moved by 20 to 60 min (chance),521,0.0282
+5.0,detected passage of a piston aircraft,259,0.6293
+5.0,detected passage of a turboprop,1053,0.5774

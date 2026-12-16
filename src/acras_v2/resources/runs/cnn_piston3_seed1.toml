@@ -1,0 +1,10 @@
+name = "cnn_piston3_seed1"
+question = "Does weighing pistons more help to find them?"
+parent = "cnn_base_seed1"
+change = "positive seconds of pistons count 3 times in the loss"
+model = "cnn"
+seed = 1
+extra = true
+
+[settings]
+piston_weight = 3.0

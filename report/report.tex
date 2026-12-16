@@ -1,0 +1,85 @@
+% CS-433 project 2 report, from the course template (epfml/ML_course, projects/project1/latex-example-paper).
+% Rules (project2_description.pdf): at most 4 pages; references, the "Ethical risks" section (200 to 400 words)
+% and an appendix may go on extra pages; the appendix must describe the use of AI tools.
+% Compiled on Overleaf. Page budget for the 4 pages, as a guide:
+%   introduction 0.4, data and labels 0.8, methods 1.0, results 1.2, discussion 0.5, summary 0.1.
+% Data rules: no aircraft addresses, no recordings, aggregate numbers only.
+\documentclass[10pt,conference,compsocconf]{IEEEtran}
+
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\graphicspath{{figures/}}
+
+\begin{document}
+\title{TODO: a descriptive title}
+
+\author{
+  TODO: authors\\
+  \textit{School, EPFL, Switzerland}
+}
+
+\maketitle
+
+\begin{abstract}
+  % Written last. Problem, why it matters, what the detector achieves (test score), what follows.
+  TODO
+\end{abstract}
+
+\section{Introduction}
+% The stations and why propeller aircraft matter to the lab; the task as a per-second probability;
+% the evaluation as recall at a fixed number of false alarms per day; contributions.
+% The story: a first approach that reached a ceiling, then a second one from the raw data (report/experiment_record.md, section 0).
+TODO
+
+\section{Data and labels}
+\label{sec:data}
+% SONIC blocks used (LF spectrum, direction correlograms), two stations, period covered.
+% Labels from flight tracks: propeller within 5 km and at least 5 degrees of elevation; whole-day label tables.
+% Background (median of the past 10 minutes); sensor fault check; days kept and dropped.
+% Data of the two approaches: report/data_summary.md.
+% Split: 12 test days untouched until the freeze; 5 folds by day with a gap; extra hours for training only.
+TODO
+
+\section{Models and methods}
+\label{sec:methods}
+% Baseline ladder: constant, strongest narrow line, logistic regression and LightGBM on 37 features (report/data_summary.md).
+% CNN on 30 s x 152 bands of 5 Hz plus 3 direction series: architecture, training draw, settings.
+% Calibration (Platt) and the Brier score. Evaluation: recall at 1, 2, 5, 10, 20 false alarms per station-day
+% heard; bootstrap over days; the keep rule.
+TODO
+
+\section{Results}
+\label{sec:results}
+% Table: the ladder and the ablations (artifacts/tables/v2/runs.csv). Figure: detection curves.
+% The two approaches on the same days: report/figures/steps_common_days.png, artifacts/tables/v2/compare_approaches/steps.csv.
+% Test-day score, once, after the freeze.
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{detection_curve_v2}
+  \caption{TODO}
+  \label{fig:curves}
+\end{figure}
+TODO
+
+\section{Discussion}
+% What the ablations say (extra hours, direction, window); limits; what we would try next.
+TODO
+
+\section{Summary}
+TODO
+
+\section*{Ethical risks}
+% 200 to 400 words, outside the 4 pages. Situation 1 (one risk: stakeholders, impact, severity and likelihood,
+% how evaluated, how handled) or Situation 2 (at least 2 stakeholder categories, how the risks were ruled out).
+TODO
+
+\bibliographystyle{IEEEtran}
+\bibliography{literature}
+
+\appendix
+\section{Use of AI tools}
+% Required. From report/ai_usage.md.
+TODO
+
+\end{document}

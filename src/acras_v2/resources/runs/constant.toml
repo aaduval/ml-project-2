@@ -1,0 +1,6 @@
+name = "constant"
+question = "How far do simple models get?"
+parent = ""
+change = "first run: the same probability every second"
+model = "constant"
+seed = 0

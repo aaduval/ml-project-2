@@ -1,0 +1,17 @@
+name = "tcn_recipe"
+question = "Do the promising changes add up?"
+parent = "tcn_average"
+change = "logarithmic frequencies, passage weights, harder examples with 16 passes"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 16

@@ -1,0 +1,15 @@
+name = "tcn_harder32"
+question = "How long can the training go on harder examples?"
+parent = "tcn_average"
+change = "harder examples and 32 passes"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 32

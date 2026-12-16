@@ -1,0 +1,6 @@
+name = "lightgbm"
+question = "How far do simple models get?"
+parent = "logistic"
+change = "same features, boosted trees"
+model = "lightgbm"
+seed = 0

@@ -1,0 +1,27 @@
+moments,closest_known_aircraft,distance,number,moments_in_all,share
+false alarms that still ring at 1 per station-day,helicopter,under 5 km,1,99,0.0101
+false alarms that still ring at 1 per station-day,helicopter,5 to 8 km,2,99,0.0202
+false alarms that still ring at 1 per station-day,helicopter,8 to 12 km,1,99,0.0101
+false alarms that still ring at 1 per station-day,jet,under 5 km,23,99,0.2323
+false alarms that still ring at 1 per station-day,jet,5 to 8 km,15,99,0.1515
+false alarms that still ring at 1 per station-day,jet,8 to 12 km,29,99,0.2929
+false alarms that still ring at 1 per station-day,none,no aircraft within 12 km,26,99,0.2626
+false alarms that still ring at 1 per station-day,propeller,8 to 12 km,2,99,0.0202
+the other false alarms at 5 per station-day,helicopter,under 5 km,3,422,0.0071
+the other false alarms at 5 per station-day,helicopter,5 to 8 km,1,422,0.0024
+the other false alarms at 5 per station-day,helicopter,8 to 12 km,4,422,0.0095
+the other false alarms at 5 per station-day,jet,under 5 km,136,422,0.3223
+the other false alarms at 5 per station-day,jet,5 to 8 km,54,422,0.128
+the other false alarms at 5 per station-day,jet,8 to 12 km,55,422,0.1303
+the other false alarms at 5 per station-day,none,no aircraft within 12 km,163,422,0.3863
+the other false alarms at 5 per station-day,propeller,8 to 12 km,6,422,0.0142
+random negative moments,helicopter,under 5 km,9,2605,0.0035
+random negative moments,helicopter,5 to 8 km,11,2605,0.0042
+random negative moments,helicopter,8 to 12 km,14,2605,0.0054
+random negative moments,jet,under 5 km,957,2605,0.3674
+random negative moments,jet,5 to 8 km,371,2605,0.1424
+random negative moments,jet,8 to 12 km,368,2605,0.1413
+random negative moments,none,no aircraft within 12 km,854,2605,0.3278
+random negative moments,propeller,under 5 km,1,2605,0.0004
+random negative moments,propeller,5 to 8 km,2,2605,0.0008
+random negative moments,propeller,8 to 12 km,18,2605,0.0069

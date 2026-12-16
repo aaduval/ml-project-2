@@ -1,0 +1,12 @@
+name = "tcn_closest_ordinary"
+question = "Do 1,400 hours without propeller, most of them with jets, lower the false alarms?"
+parent = "tcn_closest1"
+change = "the ordinary hours added to the training"
+model = "tcn"
+seed = 0
+extra = true
+ordinary = true
+
+[settings]
+average = 0.999
+closest_km = 1.0

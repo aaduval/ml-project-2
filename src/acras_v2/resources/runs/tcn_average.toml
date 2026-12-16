@@ -1,0 +1,10 @@
+name = "tcn_average"
+question = "Does a steadier training help the sequence network?"
+parent = "tcn"
+change = "running mean of the weights over about the last 1,000 steps"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999

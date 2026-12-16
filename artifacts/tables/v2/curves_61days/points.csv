@@ -1,0 +1,25 @@
+model,station,station_name,label,runs,mean_over_s,entry,days,station_days_heard,passages,score,recall_1fa,recall_2fa,recall_5fa,recall_10fa,recall_20fa
+lightgbm_61days,all,both stations,LightGBM on 37 hand-made features,lightgbm_61days,0,18,61,113.0,1422,0.7222,0.5605,0.6406,0.7447,0.8094,0.8558
+lightgbm_61days,ACRAS1-8,Sauverny,LightGBM on 37 hand-made features,lightgbm_61days,0,18,61,57.5,541,0.7338,0.573,0.6377,0.7431,0.8299,0.8854
+lightgbm_61days,ACRAS2-8,Tannay,LightGBM on 37 hand-made features,lightgbm_61days,0,18,61,55.5,881,0.7187,0.563,0.6549,0.7446,0.7957,0.8354
+cnn_61days,all,both stations,first CNN (30 s window and 5 Hz bands),cnn_61days,0,18,61,113.0,1422,0.8141,0.6997,0.7686,0.8411,0.8671,0.8938
+cnn_61days,ACRAS1-8,Sauverny,first CNN (30 s window and 5 Hz bands),cnn_61days,0,18,61,57.5,541,0.82,0.6858,0.78,0.8484,0.8762,0.9094
+cnn_61days,ACRAS2-8,Tannay,first CNN (30 s window and 5 Hz bands),cnn_61days,0,18,61,55.5,881,0.8064,0.6924,0.7537,0.8354,0.8661,0.8842
+tcn_average,all,both stations,first sequence network kept (averaged weights),tcn_average,0,27,61,113.0,1422,0.8331,0.7412,0.7925,0.846,0.8783,0.9072
+tcn_average,ACRAS1-8,Sauverny,first sequence network kept (averaged weights),tcn_average,0,27,61,57.5,541,0.8237,0.6913,0.7782,0.8466,0.8835,0.9187
+tcn_average,ACRAS2-8,Tannay,first sequence network kept (averaged weights),tcn_average,0,27,61,55.5,881,0.8372,0.7673,0.8036,0.8479,0.8729,0.8944
+tcn_big64,all,both stations,sequence network of the proposed model alone,tcn_big64,0,46,61,113.0,1422,0.884,0.8108,0.8622,0.8959,0.9156,0.9353
+tcn_big64,ACRAS1-8,Sauverny,sequence network of the proposed model alone,tcn_big64,0,46,61,57.5,541,0.8732,0.7874,0.8466,0.8909,0.9076,0.9335
+tcn_big64,ACRAS2-8,Tannay,sequence network of the proposed model alone,tcn_big64,0,46,61,55.5,881,0.8856,0.8104,0.8615,0.8978,0.9217,0.9364
+cnn_recipe64_maps,all,both stations,window CNN of the proposed model alone,cnn_recipe64_maps,0,46,61,113.0,1422,0.8828,0.8136,0.846,0.8973,0.9198,0.9374
+cnn_recipe64_maps,ACRAS1-8,Sauverny,window CNN of the proposed model alone,cnn_recipe64_maps,0,46,61,57.5,541,0.871,0.7837,0.8226,0.8965,0.9168,0.9353
+cnn_recipe64_maps,ACRAS2-8,Tannay,window CNN of the proposed model alone,cnn_recipe64_maps,0,46,61,55.5,881,0.8899,0.8309,0.8627,0.8944,0.9217,0.9398
+fixed_reference,all,both stations,fixed reference: 4 networks at 1 Hz then a 30 s mean,cnn_1hz+cnn_1hz_seed1+tcn_1hz+tcn_1hz_seed1,30,31,61,113.0,1422,0.8772,0.7989,0.8481,0.8868,0.9184,0.9339
+fixed_reference,ACRAS1-8,Sauverny,fixed reference: 4 networks at 1 Hz then a 30 s mean,cnn_1hz+cnn_1hz_seed1+tcn_1hz+tcn_1hz_seed1,30,31,61,57.5,541,0.8762,0.7985,0.841,0.8872,0.9187,0.9353
+fixed_reference,ACRAS2-8,Tannay,fixed reference: 4 networks at 1 Hz then a 30 s mean,cnn_1hz+cnn_1hz_seed1+tcn_1hz+tcn_1hz_seed1,30,31,61,55.5,881,0.877,0.8002,0.8502,0.8865,0.9149,0.933
+proposed,all,both stations,proposed model: 4 networks then a 30 s mean,tcn_big64+tcn_big64_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1,30,47,61,113.0,1422,0.9096,0.8572,0.8833,0.9219,0.936,0.9494
+proposed,ACRAS1-8,Sauverny,proposed model: 4 networks then a 30 s mean,tcn_big64+tcn_big64_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1,30,47,61,57.5,541,0.9028,0.8429,0.8706,0.9187,0.9353,0.9464
+proposed,ACRAS2-8,Tannay,proposed model: 4 networks then a 30 s mean,tcn_big64+tcn_big64_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1,30,47,61,55.5,881,0.9151,0.8672,0.8933,0.9262,0.9376,0.9512
+proposed_late,all,both stations,proposed model with sequence networks that answer 30 s later,tcn_big64_late30+tcn_big64_late30_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1,30,47,61,113.0,1422,0.9158,0.8622,0.8987,0.9248,0.9395,0.9536
+proposed_late,ACRAS1-8,Sauverny,proposed model with sequence networks that answer 30 s later,tcn_big64_late30+tcn_big64_late30_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1,30,47,61,57.5,541,0.9076,0.8558,0.8817,0.9187,0.9335,0.9482
+proposed_late,ACRAS2-8,Tannay,proposed model with sequence networks that answer 30 s later,tcn_big64_late30+tcn_big64_late30_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1,30,47,61,55.5,881,0.9208,0.8695,0.9058,0.9296,0.9432,0.9557

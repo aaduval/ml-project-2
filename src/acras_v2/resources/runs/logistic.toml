@@ -1,0 +1,6 @@
+name = "logistic"
+question = "How far do simple models get?"
+parent = "line"
+change = "all 37 features, weighted sum"
+model = "logistic"
+seed = 0

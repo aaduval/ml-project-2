@@ -1,5 +1,16 @@
 # Data run — runbook
 
+How to run both pipelines, from the download of the data to the use of the trained models. The two approaches share one environment (`uv sync`), but no data
+file: each one downloads and prepares its own, with a personal API key.
+
+- [Part 1. First approach](#part-1-first-approach-acras): package `acras`, command `acras`, data in `data/` (`ACRAS_DATA_DIR`). Sections 1 to 6.
+- [Part 2. Second approach](#part-2-second-approach-acras-v2): package `acras_v2`, command `acras-v2`, data in `data/v2/` (`ACRAS_V2_DATA_DIR`). Sections 2.0 to 2.10.
+
+Why each step is done this way: the [rulings](superpowers/plans/2026-11-26-acras-prop-detector-rulings.md), R1 to R58 for part 1 and R59 to R91 for part 2. Words:
+[Terms](../README.md#terms) in the root README.
+
+# Part 1. First approach (acras)
+
 How to download and preprocess the ACRAS dataset on a laptop (plan Task 19): download (§3),
 quality gate (§4), preprocessing into labelled training windows (§5), data summary (§6).
 Model training is not covered yet.
@@ -140,3 +151,199 @@ into `development`. Never commit data files.
 - A malformed `Retry-After` header or a response cut inside a multi-byte character can still end a command
   with a traceback. Rare; rerunning the same command resumes.
 - If `download-flights` is rerun after `build-passes`, rerun `build-passes` before `plan-slots`.
+
+# Part 2. Second approach (acras-v2)
+
+How to download the data, build the labels and the inputs, train, score and use the detector of the second approach. The plan behind these steps is in
+[`report/directions.md`](../report/directions.md).
+
+The steps were run on one laptop, one after the other as the project grew. Nobody has run them again in one go from an empty data folder.
+
+## 2.0 Rules
+
+- **Your own key.** The API key is personal (terms of use). Never share the key or the downloaded data.
+- **Nothing in git.** `.env` and everything under `data/` are git-ignored; keep it that way.
+- **One download at a time.** Two at once were refused (HTTP 429), even far under the limit of 60 requests per minute. A single one, at most one
+  request every 1.1 s, never was.
+- **Raw sound stays on the laptop.** The eight microphones can hear voices.
+- **The 12 test days are closed.** They are in `src/acras_v2/resources/test_days.json`. The commands `features`, `packs`, `wide` and `detect`
+  leave them out or refuse them.
+- **The days are already chosen.** Do not run `select-days` or `add-fold-days` again: they write over the files in git.
+
+## 2.1 Setup (once)
+
+```bash
+uv sync                               # Python 3.12, dependencies from uv.lock, the same environment as part 1
+cp .env.example .env                  # then write your key after ACRAS_API_KEY=
+uv run acras-v2 --help                # one command per step
+uv run pytest tests/v2                # no network needed
+# tables of aircraft types, ICAO Doc 8643 and OpenSky: every label needs them
+uv run acras-v2 download tables
+```
+
+- **Type tables:** they go to `data/v2/tables/`. Their licences forbid sharing them; cite Schäfer et al., "Bringing up OpenSky", IPSN 2014.
+- **Data folder:** `data/v2/`. To put it elsewhere, set `ACRAS_V2_DATA_DIR`.
+- **Disk:** plan 120 GB. The 60 days chosen first take about 41 GB (11 GB of replies, 30 GB of frame arrays), the extra hours about 32 GB, the `packs`
+  10 GB and the `wide` inputs 43 GB.
+- **Windows:** for long runs write `uv run python -m acras_v2.cli` in place of `uv run acras-v2`. The installed command blocks `uv add`
+  while it runs.
+
+## 2.2 Try it on one day
+
+```bash
+uv run acras-v2 download meteo --days 2025-11-21
+uv run acras-v2 download flights --days 2025-11-20 2025-11-21     # the labels also read the last hour of the day before
+uv run acras-v2 download sonic --days 2025-11-21                  # about 2 min for both stations
+uv run acras-v2 build --days 2025-11-21                           # frame arrays, labels, passages
+uv run acras-v2 compact --days 2025-11-21
+```
+
+The labels are in `data/v2/labels_elev5/<station>/`.
+
+## 2.3 Download
+
+```bash
+uv run acras-v2 download stage1                                   # weather and flights of the whole period, about 4 h
+uv run python -I scripts/analysis/v2/api_first_look.py coverage   # were the stations recording? 10 s at noon of each day
+uv run acras-v2 feasibility                                       # passages, aircraft and weather per day
+uv run acras-v2 download sonic --split src/acras_v2/resources/splits.json   # sound of the chosen days, about 2 min per day
+uv run acras-v2 download extra --with-noon-gaps --dry-run         # extra hours: number and traffic, no download
+uv run acras-v2 download extra --with-noon-gaps                   # hours with a propeller, more than 150 GB of traffic
+uv run acras-v2 download extra --with-noon-gaps --helicopters     # hours with a helicopter, about 19 GB more
+```
+
+- **Every command resumes.** Each reply is written to a temporary file, then renamed: a file is complete or absent. Run the same command
+  again after a stop; nothing is downloaded twice.
+- **Extra hours** are the hours with a propeller passage on the other days, with the 10 minutes before (the background needs them) and one
+  minute after. They are used for training only. `--pistons-only` takes the hours with a piston first (36 GB). Days next to a test day are
+  left out.
+- **The traffic is about 7 times the size on disk,** because the API does not compress its replies: one station-hour is about 25 MB.
+
+## 2.4 Checks
+
+```bash
+uv run acras-v2 status                  # what is downloaded, what is built
+```
+
+There is no separate command for the quality of the sound. The checks are in the build:
+
+| Check | Rule | Where |
+|---|---|---|
+| Faulty station-days | Tannay on 2026-04-02, 04-03, 04-05 and 04-07, Sauverny from 2025-06-16 to 06-29: left out by name | `EXCLUDED_STATION_DAYS` in `src/acras_v2/config.py` |
+| Faulty extra hour | median level from 400 to 800 Hz above -87 dB: hour dropped | `src/acras_v2/extra_build.py` |
+| Silent microphone | median level from 40 to 500 Hz under -105 dB: hour dropped | same |
+| Hour without sound | not stored | same |
+| Missing second | marked invalid; a window that holds one gets no detection | `src/acras_v2/frames.py` |
+| Hole in the flight data | 10 min or more without any aircraft between 05:00 and 21:00 UTC: don't-care | `src/acras_v2/labels.py` |
+
+## 2.5 Labels and inputs
+
+```bash
+uv run acras-v2 build                   # frame arrays and labels of the chosen days (5 km, at least 5°)
+uv run acras-v2 compact                 # 1 byte per value, background of the past 10 min
+uv run acras-v2 build-extra --no-features   # labels and compact files of the extra hours
+uv run acras-v2 packs                   # 5 Hz bands and direction numbers (10 GB)
+uv run acras-v2 wide lf1 dir            # 1 Hz spectrogram, direction maps
+uv run acras-v2 wide air                # distance of the aircraft: used in training, never an input
+uv run acras-v2 tonal log               # bands that grow by 2%, made from the 1 Hz files
+uv run acras-v2 features                # the 37 features, for LightGBM only
+```
+
+What to expect (aggregate numbers of our build):
+
+| Stage | Number |
+|---|---|
+| `build`, the 60 days chosen first | 120 station-days; their share of valid sound is in [`report/data_summary.md`](../report/data_summary.md) |
+| `build-extra`, hours with a propeller or a helicopter | 7,368 hours downloaded, 6,844 kept, 471 without sound, 53 faulty (28 min with 6 processes) |
+| `packs` | 32.1 million seconds |
+| Scored passages on the 61 validation days | 1,422: 331 pistons and 1,091 turboprops |
+
+Changing a radius or a label rule only needs `build --labels-only`, then the steps after it.
+
+**Inputs of experiments that were not kept:** `wide vlf` (0 to 40 Hz), `tonal lines comb log1` (lines, families of harmonics, bands of 1%), `signs` (visible signs of each
+passage), and `ordinary list`, `ordinary download`, `ordinary build` (hours without any propeller, about 35 GB of traffic).
+
+## 2.6 Train and score
+
+The settings of a run are in `src/acras_v2/resources/runs/<name>.toml`. A name is used once: `run` and `score` refuse a name that is already in
+`artifacts/tables/v2/runs.csv`, as the ones below are. For a new run, copy a file under a new name and change one thing.
+
+**LightGBM and the other simple models** train on the laptop:
+
+```bash
+uv run acras-v2 run lightgbm_61days     # 7 min for the five folds
+```
+
+**The networks** train on Kuma, the GPU cluster of EPFL, and are scored on the laptop:
+
+```bash
+dir=$(bash scripts/kuma/v2/push_code.sh)      # committed code, in a folder named after the commit
+ssh kuma "cd $dir && sbatch scripts/kuma/v2/cnn.sbatch tcn_big64"
+# copy data/runs/tcn_big64 from the scratch folder back to data/v2/runs/, then:
+uv run acras-v2 score tcn_big64               # writes its line in runs.csv
+```
+
+- **Access:** through the EPFL network or VPN, with `kuma` as a name in your ssh settings. Heavy work goes through Slurm, never on the login nodes.
+- **Paths:** `scripts/kuma/v2/env.sh`, `push_code.sh` and the `.sbatch` files hold the scratch folder of one account. Write yours in its place. Files there are deleted
+  after 30 days.
+- **Environment:** installed once from the login node with `uv sync --frozen`, after `source scripts/kuma/v2/env.sh`. `setup.sbatch` checks that it sees the GPU. The nodes have
+  CUDA 12.6, so PyTorch must be a build for that version.
+- **Data to copy there first:** the `packs` and the `wide` blocks that the run reads (about 12 GB at 5 Hz, 32 GB more at 1 Hz). `tonal.sbatch` makes the 2% bands on
+  Kuma from the 1 Hz files.
+- **GPU:** the jobs ask for `mig24gb`, a part of an H100 (2 of its 7 compute units, 24 GB). A run with the 1 Hz spectrogram as input needs a whole GPU: `sbatch -p l40s ...`.
+- **Time for five folds:** 20 min for the first window CNN (`cnn_61days`), 44 min for `cnn_1hz`, about 5 h 20 min for `tcn_big64` and `cnn_recipe64_maps`.
+  One job per fold is faster: `for k in 0 1 2 3 4; do sbatch ... --folds $k; done`.
+
+**Compare and look:**
+
+```bash
+uv run acras-v2 compare tcn_big64 tcn_big64_seed1 --to tcn_recipe64 tcn_recipe64_seed1   # the keep rule, seed by seed
+uv run acras-v2 errors tcn_big64                                                         # what it misses, its false alarms
+uv run acras-v2 curves tcn_big64 cnn_61days lightgbm_61days --out curves.png             # one panel per station
+```
+
+Without `--out`, `curves` writes over `artifacts/figures/v2/detection_curves.png`.
+
+## 2.7 Use the proposed final model
+
+```bash
+# its score on the validation days; needs the saved detections of the four runs
+uv run python scripts/analysis/v2/mix_and_smooth.py tcn_big64+tcn_big64_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1
+# its probabilities, one per second: .parquet or .csv, columns station, t, probability
+uv run acras-v2 detect ACRAS1-8/2025-11-21 --out detections.parquet
+```
+
+The weights are in [`artifacts/models/v2/`](../artifacts/models/v2/). `detect` reads the inputs of §2.5 (`packs`, `wide dir`, `tonal log`), so the day must be
+built first.
+
+## 2.8 Make the tables and figures of the report
+
+None of these commands trains anything. They read the saved detections and counts of the runs (`data/v2/runs/`).
+
+```bash
+uv run python scripts/analysis/v2/report_tables.py                  # the tables of artifacts/tables/v2/ (not runs.csv), the figures *_v2.png
+uv run python scripts/analysis/v2/report_tables.py curves figures   # or only some parts of it
+uv run python scripts/analysis/v2/steps_on_common_days.py           # from the first approach to the final model on the same 26 days, about 5 min
+```
+
+The last one writes `artifacts/tables/v2/compare_approaches/steps.csv` and `report/figures/steps_common_days.png`. It also needs the probabilities of the first approach's CNN
+on these days (`data/v2/runs/first_cnn/`).
+
+## 2.9 Data summary
+
+```bash
+uv run acras-v2 report                  # writes results/data_summary_v2.md
+```
+
+The file holds aggregate numbers only and is not in git. Its numbers are then copied by hand into the part of [`report/data_summary.md`](../report/data_summary.md) about
+the second approach: the command does not write there, so that it cannot erase the rest of that page. Run `uv run acras-v2 audibility` before it, for the section on how far a
+propeller stands out.
+
+## 2.10 Known limits
+
+- The detector does not run live: `detect` reads files prepared from whole hours of sound.
+- `detect` gives no alarm threshold, and its probability is too high as a chance of a propeller: no calibration was fitted on the average of the four
+  runs.
+- On a day that is not a validation day, the five folds of each run are averaged. This form has not been scored.
+- A few training files are older than the rule that would drop them: see
+  [`report/directions.md`](../report/directions.md#known-flaws-in-the-training-files-and-the-training).

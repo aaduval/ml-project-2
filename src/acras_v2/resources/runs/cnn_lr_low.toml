@@ -1,0 +1,10 @@
+name = "cnn_lr_low"
+question = "Are model size and learning rate right?"
+parent = "cnn"
+change = "learning rate 0.0003 instead of 0.001"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+lr = 0.0003

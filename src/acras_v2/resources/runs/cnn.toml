@@ -1,0 +1,7 @@
+name = "cnn"
+question = "Does a basic CNN on 5 Hz bands beat the simple models, and how noisy is it?"
+parent = "lightgbm_extra"
+change = "CNN on the 5 Hz spectrogram and 3 direction series, in place of the 37 features"
+model = "cnn"
+seed = 0
+extra = true

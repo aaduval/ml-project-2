@@ -1,0 +1,12 @@
+name = "tcn_closest_side"
+question = "Do the side tasks add to the passage weights?"
+parent = "tcn_closest1"
+change = "passage weights (factor e per km) and the four side tasks"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+closest_km = 1.0
+side = 0.3

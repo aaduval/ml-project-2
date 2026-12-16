@@ -1,0 +1,10 @@
+name = "cnn_maps"
+question = "Do full direction maps help, instead of 3 numbers per second?"
+parent = "cnn_base"
+change = "azimuth map turned around the main direction of the window, and elevation map, in place of the 3 series"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+inputs = ["z", "dir"]

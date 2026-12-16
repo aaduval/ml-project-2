@@ -1,0 +1,18 @@
+name = "cnn_big64_maps"
+question = "With the recipe of the night, does the window CNN gain from being larger, as the sequence network did?"
+parent = "cnn_recipe64_maps"
+change = "twice the filters (32, 64, 128, 128)"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "dir"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 64
+channels = [32, 64, 128, 128]

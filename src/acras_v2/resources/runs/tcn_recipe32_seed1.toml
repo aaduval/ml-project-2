@@ -1,0 +1,17 @@
+name = "tcn_recipe32_seed1"
+question = "How long can the recipe be trained, now that the examples change at each pass?"
+parent = "tcn_recipe_seed1"
+change = "32 passes instead of 16"
+model = "tcn"
+seed = 1
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 32

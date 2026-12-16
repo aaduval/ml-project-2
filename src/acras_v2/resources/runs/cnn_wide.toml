@@ -1,0 +1,10 @@
+name = "cnn_wide"
+question = "Are model size and learning rate right?"
+parent = "cnn"
+change = "twice the channels (32, 64, 128, 128)"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+channels = [32, 64, 128, 128]

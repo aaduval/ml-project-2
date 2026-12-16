@@ -1,0 +1,13 @@
+name = "cnn_harmonics_seed1"
+question = "Does showing f, 2f, 3f and 4f at one place help to recognize a propeller?"
+parent = "cnn_closest_log_seed1"
+change = "the log spectrogram stacked with itself at 2, 3 and 4 times each frequency"
+model = "cnn"
+seed = 1
+extra = true
+
+[settings]
+
+inputs = ["log", "d"]
+closest_km = 1.0
+harmonics = [2, 3, 4]

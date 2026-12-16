@@ -1,0 +1,12 @@
+name = "tcn_1hz_side"
+question = "Do the side tasks help the 1 Hz network?"
+parent = "tcn_1hz"
+change = "four side tasks: propeller within 10 km, jet, helicopter, closeness"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["lf1", "d"]
+side = 0.3

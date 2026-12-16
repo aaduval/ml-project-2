@@ -1,0 +1,11 @@
+name = "tcn_comb"
+question = "Do inputs that bring out the lines of an engine help with faint pistons?"
+parent = "tcn_average"
+change = "a branch with the strength of every family of harmonics f, 2f ... 5f"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["z", "comb", "d"]

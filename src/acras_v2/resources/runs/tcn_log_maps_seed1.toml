@@ -1,0 +1,12 @@
+name = "tcn_log_maps_seed1"
+question = "Do the full direction maps help on the logarithmic scale?"
+parent = "tcn_closest_log_seed1"
+change = "full direction maps instead of the 3 series"
+model = "tcn"
+seed = 1
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "dir"]
+closest_km = 1.0

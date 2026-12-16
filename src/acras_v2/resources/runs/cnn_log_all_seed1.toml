@@ -1,0 +1,14 @@
+name = "cnn_log_all_seed1"
+question = "Does all the sound we have help together?"
+parent = "cnn_closest_log_seed1"
+change = "summer 2025 and the ordinary hours added to the training"
+model = "cnn"
+seed = 1
+extra = true
+summer = true
+ordinary = true
+
+[settings]
+
+inputs = ["log", "d"]
+closest_km = 1.0

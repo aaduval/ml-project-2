@@ -1,0 +1,11 @@
+name = "tcn_maps"
+question = "Do full direction maps help the sequence network?"
+parent = "tcn_average"
+change = "azimuth map turned around the main direction of the last minute, and elevation map, in place of the 3 series"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["z", "dir"]

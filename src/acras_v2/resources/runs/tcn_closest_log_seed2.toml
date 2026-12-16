@@ -1,0 +1,12 @@
+name = "tcn_closest_log_seed2"
+question = "Does the logarithmic scale add to the passage weights?"
+parent = "tcn_closest1_seed2"
+change = "frequencies that grow by 2% per band instead of 5 Hz bands"
+model = "tcn"
+seed = 2
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0

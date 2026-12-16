@@ -1,0 +1,7 @@
+name = "cnn_61days"
+question = "What are the references with the winter days in the folds?"
+parent = "lightgbm_61days"
+change = "cnn with the 17 winter days in the folds (61 validation days instead of 44)"
+model = "cnn"
+seed = 0
+extra = true

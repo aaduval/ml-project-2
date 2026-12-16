@@ -1,0 +1,11 @@
+name = "tcn_mask"
+question = "Do harder examples help with faint passages and with learning by heart?"
+parent = "tcn_average"
+change = "two parts hidden: up to 100 Hz and up to 20 s each"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+mask = 2

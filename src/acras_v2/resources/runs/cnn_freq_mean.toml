@@ -1,0 +1,10 @@
+name = "cnn_freq_mean"
+question = "Does keeping the position in frequency help?"
+parent = "cnn"
+change = "CNN averages over frequency after the convolutions"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+frequency = "mean"

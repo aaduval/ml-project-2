@@ -1,0 +1,11 @@
+name = "tcn_ignore_doubt"
+question = "Can the network learn from its own false alarms?"
+parent = "tcn_average"
+change = "from pass 5 on, negatives it gives 0.95 or more are no longer trained on"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+mine = "ignore"

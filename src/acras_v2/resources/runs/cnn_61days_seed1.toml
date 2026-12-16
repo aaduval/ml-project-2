@@ -1,0 +1,7 @@
+name = "cnn_61days_seed1"
+question = "How noisy is the new CNN reference from one seed to the next?"
+parent = "cnn_61days"
+change = "seed 1"
+model = "cnn"
+seed = 1
+extra = true

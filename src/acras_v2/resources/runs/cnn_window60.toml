@@ -1,0 +1,10 @@
+name = "cnn_window60"
+question = "Which window?"
+parent = "cnn"
+change = "window of 60 s"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+window = 60

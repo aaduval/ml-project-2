@@ -1,0 +1,11 @@
+name = "tcn_side1"
+question = "Does learning about the other aircraft help?"
+parent = "tcn_average"
+change = "the same side tasks, weight 1 instead of 0.3"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+side = 1.0

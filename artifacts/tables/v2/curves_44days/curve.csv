@@ -1,0 +1,505 @@
+model,station,station_name,false_alarms_per_station_day,recall
+constant,all,both stations,0.5,0.0
+constant,all,both stations,0.6,0.0
+constant,all,both stations,0.7,0.0
+constant,all,both stations,0.8,0.0
+constant,all,both stations,0.9,0.0
+constant,all,both stations,1.0,0.0
+constant,all,both stations,1.2,0.0
+constant,all,both stations,1.5,0.0
+constant,all,both stations,1.75,0.0
+constant,all,both stations,2.0,0.0
+constant,all,both stations,2.5,0.0
+constant,all,both stations,3.0,0.0
+constant,all,both stations,3.5,0.0
+constant,all,both stations,4.0,0.0
+constant,all,both stations,5.0,0.0
+constant,all,both stations,6.0,0.0
+constant,all,both stations,7.0,0.0
+constant,all,both stations,8.0,0.0
+constant,all,both stations,9.0,0.0
+constant,all,both stations,10.0,0.0
+constant,all,both stations,12.0,0.0
+constant,all,both stations,15.0,0.0
+constant,all,both stations,17.5,0.0
+constant,all,both stations,20.0,0.0
+constant,all,both stations,25.0,0.0
+constant,all,both stations,30.0,0.0
+constant,all,both stations,40.0,0.8133
+constant,all,both stations,50.0,1.0
+constant,ACRAS1-8,Sauverny,0.5,0.0
+constant,ACRAS1-8,Sauverny,0.6,0.0
+constant,ACRAS1-8,Sauverny,0.7,0.0
+constant,ACRAS1-8,Sauverny,0.8,0.0
+constant,ACRAS1-8,Sauverny,0.9,0.0
+constant,ACRAS1-8,Sauverny,1.0,0.0
+constant,ACRAS1-8,Sauverny,1.2,0.0
+constant,ACRAS1-8,Sauverny,1.5,0.0
+constant,ACRAS1-8,Sauverny,1.75,0.0
+constant,ACRAS1-8,Sauverny,2.0,0.0
+constant,ACRAS1-8,Sauverny,2.5,0.0
+constant,ACRAS1-8,Sauverny,3.0,0.0
+constant,ACRAS1-8,Sauverny,3.5,0.0
+constant,ACRAS1-8,Sauverny,4.0,0.0
+constant,ACRAS1-8,Sauverny,5.0,0.0
+constant,ACRAS1-8,Sauverny,6.0,0.0
+constant,ACRAS1-8,Sauverny,7.0,0.0
+constant,ACRAS1-8,Sauverny,8.0,0.0
+constant,ACRAS1-8,Sauverny,9.0,0.0
+constant,ACRAS1-8,Sauverny,10.0,0.0
+constant,ACRAS1-8,Sauverny,12.0,0.0
+constant,ACRAS1-8,Sauverny,15.0,0.0
+constant,ACRAS1-8,Sauverny,17.5,0.0
+constant,ACRAS1-8,Sauverny,20.0,0.0
+constant,ACRAS1-8,Sauverny,25.0,0.0
+constant,ACRAS1-8,Sauverny,30.0,0.0
+constant,ACRAS1-8,Sauverny,40.0,0.0
+constant,ACRAS1-8,Sauverny,50.0,0.6256
+constant,ACRAS2-8,Tannay,0.5,0.0
+constant,ACRAS2-8,Tannay,0.6,0.0
+constant,ACRAS2-8,Tannay,0.7,0.0
+constant,ACRAS2-8,Tannay,0.8,0.0
+constant,ACRAS2-8,Tannay,0.9,0.0
+constant,ACRAS2-8,Tannay,1.0,0.0
+constant,ACRAS2-8,Tannay,1.2,0.0
+constant,ACRAS2-8,Tannay,1.5,0.0
+constant,ACRAS2-8,Tannay,1.75,0.0
+constant,ACRAS2-8,Tannay,2.0,0.0
+constant,ACRAS2-8,Tannay,2.5,0.0
+constant,ACRAS2-8,Tannay,3.0,0.0
+constant,ACRAS2-8,Tannay,3.5,0.0
+constant,ACRAS2-8,Tannay,4.0,0.0
+constant,ACRAS2-8,Tannay,5.0,0.0
+constant,ACRAS2-8,Tannay,6.0,0.0
+constant,ACRAS2-8,Tannay,7.0,0.0
+constant,ACRAS2-8,Tannay,8.0,0.0
+constant,ACRAS2-8,Tannay,9.0,0.0
+constant,ACRAS2-8,Tannay,10.0,0.0
+constant,ACRAS2-8,Tannay,12.0,0.0
+constant,ACRAS2-8,Tannay,15.0,0.0
+constant,ACRAS2-8,Tannay,17.5,0.0
+constant,ACRAS2-8,Tannay,20.0,0.0
+constant,ACRAS2-8,Tannay,25.0,0.0
+constant,ACRAS2-8,Tannay,30.0,0.7934
+constant,ACRAS2-8,Tannay,40.0,1.0
+constant,ACRAS2-8,Tannay,50.0,1.0
+line,all,both stations,0.5,0.0027
+line,all,both stations,0.6,0.0027
+line,all,both stations,0.7,0.0062
+line,all,both stations,0.8,0.0062
+line,all,both stations,0.9,0.0097
+line,all,both stations,1.0,0.0106
+line,all,both stations,1.2,0.0115
+line,all,both stations,1.5,0.0133
+line,all,both stations,1.75,0.015
+line,all,both stations,2.0,0.0159
+line,all,both stations,2.5,0.0195
+line,all,both stations,3.0,0.023
+line,all,both stations,3.5,0.0283
+line,all,both stations,4.0,0.0283
+line,all,both stations,5.0,0.0434
+line,all,both stations,6.0,0.0513
+line,all,both stations,7.0,0.0593
+line,all,both stations,8.0,0.0673
+line,all,both stations,9.0,0.0699
+line,all,both stations,10.0,0.077
+line,all,both stations,12.0,0.0903
+line,all,both stations,15.0,0.0973
+line,all,both stations,17.5,0.1212
+line,all,both stations,20.0,0.1389
+line,all,both stations,25.0,0.1761
+line,all,both stations,30.0,0.1938
+line,all,both stations,40.0,0.2434
+line,all,both stations,50.0,0.2699
+line,ACRAS1-8,Sauverny,0.5,0.0046
+line,ACRAS1-8,Sauverny,0.6,0.0046
+line,ACRAS1-8,Sauverny,0.7,0.0046
+line,ACRAS1-8,Sauverny,0.8,0.0046
+line,ACRAS1-8,Sauverny,0.9,0.0114
+line,ACRAS1-8,Sauverny,1.0,0.0114
+line,ACRAS1-8,Sauverny,1.2,0.016
+line,ACRAS1-8,Sauverny,1.5,0.0183
+line,ACRAS1-8,Sauverny,1.75,0.0274
+line,ACRAS1-8,Sauverny,2.0,0.0297
+line,ACRAS1-8,Sauverny,2.5,0.0365
+line,ACRAS1-8,Sauverny,3.0,0.0411
+line,ACRAS1-8,Sauverny,3.5,0.0479
+line,ACRAS1-8,Sauverny,4.0,0.0571
+line,ACRAS1-8,Sauverny,5.0,0.0662
+line,ACRAS1-8,Sauverny,6.0,0.089
+line,ACRAS1-8,Sauverny,7.0,0.1119
+line,ACRAS1-8,Sauverny,8.0,0.1233
+line,ACRAS1-8,Sauverny,9.0,0.1347
+line,ACRAS1-8,Sauverny,10.0,0.1461
+line,ACRAS1-8,Sauverny,12.0,0.1644
+line,ACRAS1-8,Sauverny,15.0,0.1963
+line,ACRAS1-8,Sauverny,17.5,0.2283
+line,ACRAS1-8,Sauverny,20.0,0.2374
+line,ACRAS1-8,Sauverny,25.0,0.2922
+line,ACRAS1-8,Sauverny,30.0,0.3493
+line,ACRAS1-8,Sauverny,40.0,0.4338
+line,ACRAS1-8,Sauverny,50.0,0.5023
+line,ACRAS2-8,Tannay,0.5,0.0
+line,ACRAS2-8,Tannay,0.6,0.0
+line,ACRAS2-8,Tannay,0.7,0.0
+line,ACRAS2-8,Tannay,0.8,0.0
+line,ACRAS2-8,Tannay,0.9,0.0
+line,ACRAS2-8,Tannay,1.0,0.0
+line,ACRAS2-8,Tannay,1.2,0.0
+line,ACRAS2-8,Tannay,1.5,0.0
+line,ACRAS2-8,Tannay,1.75,0.0
+line,ACRAS2-8,Tannay,2.0,0.0014
+line,ACRAS2-8,Tannay,2.5,0.0014
+line,ACRAS2-8,Tannay,3.0,0.0014
+line,ACRAS2-8,Tannay,3.5,0.0014
+line,ACRAS2-8,Tannay,4.0,0.0029
+line,ACRAS2-8,Tannay,5.0,0.0043
+line,ACRAS2-8,Tannay,6.0,0.0043
+line,ACRAS2-8,Tannay,7.0,0.0043
+line,ACRAS2-8,Tannay,8.0,0.0072
+line,ACRAS2-8,Tannay,9.0,0.0087
+line,ACRAS2-8,Tannay,10.0,0.0087
+line,ACRAS2-8,Tannay,12.0,0.0217
+line,ACRAS2-8,Tannay,15.0,0.0303
+line,ACRAS2-8,Tannay,17.5,0.0376
+line,ACRAS2-8,Tannay,20.0,0.0419
+line,ACRAS2-8,Tannay,25.0,0.0578
+line,ACRAS2-8,Tannay,30.0,0.0809
+line,ACRAS2-8,Tannay,40.0,0.104
+line,ACRAS2-8,Tannay,50.0,0.1257
+logistic,all,both stations,0.5,0.1142
+logistic,all,both stations,0.6,0.1274
+logistic,all,both stations,0.7,0.1327
+logistic,all,both stations,0.8,0.1425
+logistic,all,both stations,0.9,0.1673
+logistic,all,both stations,1.0,0.1796
+logistic,all,both stations,1.2,0.1876
+logistic,all,both stations,1.5,0.2115
+logistic,all,both stations,1.75,0.2319
+logistic,all,both stations,2.0,0.2416
+logistic,all,both stations,2.5,0.2566
+logistic,all,both stations,3.0,0.2903
+logistic,all,both stations,3.5,0.315
+logistic,all,both stations,4.0,0.3274
+logistic,all,both stations,5.0,0.3584
+logistic,all,both stations,6.0,0.3726
+logistic,all,both stations,7.0,0.3912
+logistic,all,both stations,8.0,0.4062
+logistic,all,both stations,9.0,0.4239
+logistic,all,both stations,10.0,0.4336
+logistic,all,both stations,12.0,0.4611
+logistic,all,both stations,15.0,0.4903
+logistic,all,both stations,17.5,0.5044
+logistic,all,both stations,20.0,0.5159
+logistic,all,both stations,25.0,0.5478
+logistic,all,both stations,30.0,0.577
+logistic,all,both stations,40.0,0.6301
+logistic,all,both stations,50.0,0.6637
+logistic,ACRAS1-8,Sauverny,0.5,0.1735
+logistic,ACRAS1-8,Sauverny,0.6,0.1826
+logistic,ACRAS1-8,Sauverny,0.7,0.2032
+logistic,ACRAS1-8,Sauverny,0.8,0.2237
+logistic,ACRAS1-8,Sauverny,0.9,0.2283
+logistic,ACRAS1-8,Sauverny,1.0,0.2511
+logistic,ACRAS1-8,Sauverny,1.2,0.2763
+logistic,ACRAS1-8,Sauverny,1.5,0.3242
+logistic,ACRAS1-8,Sauverny,1.75,0.3425
+logistic,ACRAS1-8,Sauverny,2.0,0.3721
+logistic,ACRAS1-8,Sauverny,2.5,0.4041
+logistic,ACRAS1-8,Sauverny,3.0,0.4292
+logistic,ACRAS1-8,Sauverny,3.5,0.4475
+logistic,ACRAS1-8,Sauverny,4.0,0.468
+logistic,ACRAS1-8,Sauverny,5.0,0.5411
+logistic,ACRAS1-8,Sauverny,6.0,0.5913
+logistic,ACRAS1-8,Sauverny,7.0,0.6301
+logistic,ACRAS1-8,Sauverny,8.0,0.6553
+logistic,ACRAS1-8,Sauverny,9.0,0.6872
+logistic,ACRAS1-8,Sauverny,10.0,0.6941
+logistic,ACRAS1-8,Sauverny,12.0,0.7169
+logistic,ACRAS1-8,Sauverny,15.0,0.7283
+logistic,ACRAS1-8,Sauverny,17.5,0.7466
+logistic,ACRAS1-8,Sauverny,20.0,0.7717
+logistic,ACRAS1-8,Sauverny,25.0,0.7968
+logistic,ACRAS1-8,Sauverny,30.0,0.8082
+logistic,ACRAS1-8,Sauverny,40.0,0.8379
+logistic,ACRAS1-8,Sauverny,50.0,0.8562
+logistic,ACRAS2-8,Tannay,0.5,0.0939
+logistic,ACRAS2-8,Tannay,0.6,0.0968
+logistic,ACRAS2-8,Tannay,0.7,0.0968
+logistic,ACRAS2-8,Tannay,0.8,0.1084
+logistic,ACRAS2-8,Tannay,0.9,0.1199
+logistic,ACRAS2-8,Tannay,1.0,0.1199
+logistic,ACRAS2-8,Tannay,1.2,0.1272
+logistic,ACRAS2-8,Tannay,1.5,0.1488
+logistic,ACRAS2-8,Tannay,1.75,0.1604
+logistic,ACRAS2-8,Tannay,2.0,0.1618
+logistic,ACRAS2-8,Tannay,2.5,0.1835
+logistic,ACRAS2-8,Tannay,3.0,0.1908
+logistic,ACRAS2-8,Tannay,3.5,0.2052
+logistic,ACRAS2-8,Tannay,4.0,0.2168
+logistic,ACRAS2-8,Tannay,5.0,0.2269
+logistic,ACRAS2-8,Tannay,6.0,0.2428
+logistic,ACRAS2-8,Tannay,7.0,0.2616
+logistic,ACRAS2-8,Tannay,8.0,0.2673
+logistic,ACRAS2-8,Tannay,9.0,0.276
+logistic,ACRAS2-8,Tannay,10.0,0.2847
+logistic,ACRAS2-8,Tannay,12.0,0.3006
+logistic,ACRAS2-8,Tannay,15.0,0.3165
+logistic,ACRAS2-8,Tannay,17.5,0.3425
+logistic,ACRAS2-8,Tannay,20.0,0.3555
+logistic,ACRAS2-8,Tannay,25.0,0.3844
+logistic,ACRAS2-8,Tannay,30.0,0.4017
+logistic,ACRAS2-8,Tannay,40.0,0.4552
+logistic,ACRAS2-8,Tannay,50.0,0.4986
+lightgbm,all,both stations,0.5,0.492
+lightgbm,all,both stations,0.6,0.5097
+lightgbm,all,both stations,0.7,0.5398
+lightgbm,all,both stations,0.8,0.554
+lightgbm,all,both stations,0.9,0.5637
+lightgbm,all,both stations,1.0,0.5743
+lightgbm,all,both stations,1.2,0.6
+lightgbm,all,both stations,1.5,0.615
+lightgbm,all,both stations,1.75,0.6354
+lightgbm,all,both stations,2.0,0.6407
+lightgbm,all,both stations,2.5,0.6531
+lightgbm,all,both stations,3.0,0.6788
+lightgbm,all,both stations,3.5,0.6912
+lightgbm,all,both stations,4.0,0.7053
+lightgbm,all,both stations,5.0,0.7221
+lightgbm,all,both stations,6.0,0.7372
+lightgbm,all,both stations,7.0,0.7478
+lightgbm,all,both stations,8.0,0.7611
+lightgbm,all,both stations,9.0,0.7761
+lightgbm,all,both stations,10.0,0.7876
+lightgbm,all,both stations,12.0,0.8018
+lightgbm,all,both stations,15.0,0.8204
+lightgbm,all,both stations,17.5,0.8301
+lightgbm,all,both stations,20.0,0.8363
+lightgbm,all,both stations,25.0,0.8496
+lightgbm,all,both stations,30.0,0.8584
+lightgbm,all,both stations,40.0,0.8735
+lightgbm,all,both stations,50.0,0.8876
+lightgbm,ACRAS1-8,Sauverny,0.5,0.516
+lightgbm,ACRAS1-8,Sauverny,0.6,0.532
+lightgbm,ACRAS1-8,Sauverny,0.7,0.5753
+lightgbm,ACRAS1-8,Sauverny,0.8,0.5776
+lightgbm,ACRAS1-8,Sauverny,0.9,0.5982
+lightgbm,ACRAS1-8,Sauverny,1.0,0.6096
+lightgbm,ACRAS1-8,Sauverny,1.2,0.6256
+lightgbm,ACRAS1-8,Sauverny,1.5,0.6393
+lightgbm,ACRAS1-8,Sauverny,1.75,0.6507
+lightgbm,ACRAS1-8,Sauverny,2.0,0.653
+lightgbm,ACRAS1-8,Sauverny,2.5,0.6667
+lightgbm,ACRAS1-8,Sauverny,3.0,0.6826
+lightgbm,ACRAS1-8,Sauverny,3.5,0.7078
+lightgbm,ACRAS1-8,Sauverny,4.0,0.7192
+lightgbm,ACRAS1-8,Sauverny,5.0,0.7283
+lightgbm,ACRAS1-8,Sauverny,6.0,0.7397
+lightgbm,ACRAS1-8,Sauverny,7.0,0.7648
+lightgbm,ACRAS1-8,Sauverny,8.0,0.7785
+lightgbm,ACRAS1-8,Sauverny,9.0,0.7922
+lightgbm,ACRAS1-8,Sauverny,10.0,0.8082
+lightgbm,ACRAS1-8,Sauverny,12.0,0.8311
+lightgbm,ACRAS1-8,Sauverny,15.0,0.8447
+lightgbm,ACRAS1-8,Sauverny,17.5,0.8584
+lightgbm,ACRAS1-8,Sauverny,20.0,0.8653
+lightgbm,ACRAS1-8,Sauverny,25.0,0.8904
+lightgbm,ACRAS1-8,Sauverny,30.0,0.8995
+lightgbm,ACRAS1-8,Sauverny,40.0,0.9178
+lightgbm,ACRAS1-8,Sauverny,50.0,0.9247
+lightgbm,ACRAS2-8,Tannay,0.5,0.4855
+lightgbm,ACRAS2-8,Tannay,0.6,0.5202
+lightgbm,ACRAS2-8,Tannay,0.7,0.526
+lightgbm,ACRAS2-8,Tannay,0.8,0.5347
+lightgbm,ACRAS2-8,Tannay,0.9,0.5419
+lightgbm,ACRAS2-8,Tannay,1.0,0.5419
+lightgbm,ACRAS2-8,Tannay,1.2,0.5968
+lightgbm,ACRAS2-8,Tannay,1.5,0.6228
+lightgbm,ACRAS2-8,Tannay,1.75,0.6301
+lightgbm,ACRAS2-8,Tannay,2.0,0.6445
+lightgbm,ACRAS2-8,Tannay,2.5,0.6633
+lightgbm,ACRAS2-8,Tannay,3.0,0.6893
+lightgbm,ACRAS2-8,Tannay,3.5,0.7009
+lightgbm,ACRAS2-8,Tannay,4.0,0.7095
+lightgbm,ACRAS2-8,Tannay,5.0,0.7197
+lightgbm,ACRAS2-8,Tannay,6.0,0.7312
+lightgbm,ACRAS2-8,Tannay,7.0,0.7457
+lightgbm,ACRAS2-8,Tannay,8.0,0.7514
+lightgbm,ACRAS2-8,Tannay,9.0,0.7645
+lightgbm,ACRAS2-8,Tannay,10.0,0.7702
+lightgbm,ACRAS2-8,Tannay,12.0,0.7847
+lightgbm,ACRAS2-8,Tannay,15.0,0.7977
+lightgbm,ACRAS2-8,Tannay,17.5,0.8121
+lightgbm,ACRAS2-8,Tannay,20.0,0.8194
+lightgbm,ACRAS2-8,Tannay,25.0,0.8295
+lightgbm,ACRAS2-8,Tannay,30.0,0.8382
+lightgbm,ACRAS2-8,Tannay,40.0,0.8512
+lightgbm,ACRAS2-8,Tannay,50.0,0.8569
+lightgbm_extra,all,both stations,0.5,0.5195
+lightgbm_extra,all,both stations,0.6,0.5274
+lightgbm_extra,all,both stations,0.7,0.546
+lightgbm_extra,all,both stations,0.8,0.554
+lightgbm_extra,all,both stations,0.9,0.5646
+lightgbm_extra,all,both stations,1.0,0.5743
+lightgbm_extra,all,both stations,1.2,0.5912
+lightgbm_extra,all,both stations,1.5,0.6115
+lightgbm_extra,all,both stations,1.75,0.623
+lightgbm_extra,all,both stations,2.0,0.6336
+lightgbm_extra,all,both stations,2.5,0.6549
+lightgbm_extra,all,both stations,3.0,0.6726
+lightgbm_extra,all,both stations,3.5,0.6929
+lightgbm_extra,all,both stations,4.0,0.7159
+lightgbm_extra,all,both stations,5.0,0.7336
+lightgbm_extra,all,both stations,6.0,0.754
+lightgbm_extra,all,both stations,7.0,0.7619
+lightgbm_extra,all,both stations,8.0,0.7699
+lightgbm_extra,all,both stations,9.0,0.7779
+lightgbm_extra,all,both stations,10.0,0.7867
+lightgbm_extra,all,both stations,12.0,0.7973
+lightgbm_extra,all,both stations,15.0,0.8168
+lightgbm_extra,all,both stations,17.5,0.8239
+lightgbm_extra,all,both stations,20.0,0.8381
+lightgbm_extra,all,both stations,25.0,0.8478
+lightgbm_extra,all,both stations,30.0,0.8628
+lightgbm_extra,all,both stations,40.0,0.8823
+lightgbm_extra,all,both stations,50.0,0.8912
+lightgbm_extra,ACRAS1-8,Sauverny,0.5,0.4863
+lightgbm_extra,ACRAS1-8,Sauverny,0.6,0.516
+lightgbm_extra,ACRAS1-8,Sauverny,0.7,0.5411
+lightgbm_extra,ACRAS1-8,Sauverny,0.8,0.5685
+lightgbm_extra,ACRAS1-8,Sauverny,0.9,0.5708
+lightgbm_extra,ACRAS1-8,Sauverny,1.0,0.5845
+lightgbm_extra,ACRAS1-8,Sauverny,1.2,0.589
+lightgbm_extra,ACRAS1-8,Sauverny,1.5,0.6142
+lightgbm_extra,ACRAS1-8,Sauverny,1.75,0.6187
+lightgbm_extra,ACRAS1-8,Sauverny,2.0,0.6461
+lightgbm_extra,ACRAS1-8,Sauverny,2.5,0.6575
+lightgbm_extra,ACRAS1-8,Sauverny,3.0,0.6689
+lightgbm_extra,ACRAS1-8,Sauverny,3.5,0.6872
+lightgbm_extra,ACRAS1-8,Sauverny,4.0,0.7146
+lightgbm_extra,ACRAS1-8,Sauverny,5.0,0.7352
+lightgbm_extra,ACRAS1-8,Sauverny,6.0,0.7626
+lightgbm_extra,ACRAS1-8,Sauverny,7.0,0.774
+lightgbm_extra,ACRAS1-8,Sauverny,8.0,0.79
+lightgbm_extra,ACRAS1-8,Sauverny,9.0,0.7968
+lightgbm_extra,ACRAS1-8,Sauverny,10.0,0.8105
+lightgbm_extra,ACRAS1-8,Sauverny,12.0,0.8265
+lightgbm_extra,ACRAS1-8,Sauverny,15.0,0.8425
+lightgbm_extra,ACRAS1-8,Sauverny,17.5,0.8539
+lightgbm_extra,ACRAS1-8,Sauverny,20.0,0.8676
+lightgbm_extra,ACRAS1-8,Sauverny,25.0,0.8836
+lightgbm_extra,ACRAS1-8,Sauverny,30.0,0.8995
+lightgbm_extra,ACRAS1-8,Sauverny,40.0,0.9178
+lightgbm_extra,ACRAS1-8,Sauverny,50.0,0.9201
+lightgbm_extra,ACRAS2-8,Tannay,0.5,0.526
+lightgbm_extra,ACRAS2-8,Tannay,0.6,0.539
+lightgbm_extra,ACRAS2-8,Tannay,0.7,0.5549
+lightgbm_extra,ACRAS2-8,Tannay,0.8,0.5621
+lightgbm_extra,ACRAS2-8,Tannay,0.9,0.5809
+lightgbm_extra,ACRAS2-8,Tannay,1.0,0.5809
+lightgbm_extra,ACRAS2-8,Tannay,1.2,0.6055
+lightgbm_extra,ACRAS2-8,Tannay,1.5,0.6272
+lightgbm_extra,ACRAS2-8,Tannay,1.75,0.6358
+lightgbm_extra,ACRAS2-8,Tannay,2.0,0.6604
+lightgbm_extra,ACRAS2-8,Tannay,2.5,0.6806
+lightgbm_extra,ACRAS2-8,Tannay,3.0,0.6908
+lightgbm_extra,ACRAS2-8,Tannay,3.5,0.7095
+lightgbm_extra,ACRAS2-8,Tannay,4.0,0.7182
+lightgbm_extra,ACRAS2-8,Tannay,5.0,0.7355
+lightgbm_extra,ACRAS2-8,Tannay,6.0,0.7442
+lightgbm_extra,ACRAS2-8,Tannay,7.0,0.7558
+lightgbm_extra,ACRAS2-8,Tannay,8.0,0.763
+lightgbm_extra,ACRAS2-8,Tannay,9.0,0.7645
+lightgbm_extra,ACRAS2-8,Tannay,10.0,0.7688
+lightgbm_extra,ACRAS2-8,Tannay,12.0,0.7789
+lightgbm_extra,ACRAS2-8,Tannay,15.0,0.7905
+lightgbm_extra,ACRAS2-8,Tannay,17.5,0.802
+lightgbm_extra,ACRAS2-8,Tannay,20.0,0.8136
+lightgbm_extra,ACRAS2-8,Tannay,25.0,0.8309
+lightgbm_extra,ACRAS2-8,Tannay,30.0,0.8425
+lightgbm_extra,ACRAS2-8,Tannay,40.0,0.8584
+lightgbm_extra,ACRAS2-8,Tannay,50.0,0.8714
+cnn,all,both stations,0.5,0.6044
+cnn,all,both stations,0.6,0.6407
+cnn,all,both stations,0.7,0.6522
+cnn,all,both stations,0.8,0.6628
+cnn,all,both stations,0.9,0.6779
+cnn,all,both stations,1.0,0.7177
+cnn,all,both stations,1.2,0.7319
+cnn,all,both stations,1.5,0.7389
+cnn,all,both stations,1.75,0.754
+cnn,all,both stations,2.0,0.7637
+cnn,all,both stations,2.5,0.7805
+cnn,all,both stations,3.0,0.7965
+cnn,all,both stations,3.5,0.8
+cnn,all,both stations,4.0,0.808
+cnn,all,both stations,5.0,0.823
+cnn,all,both stations,6.0,0.831
+cnn,all,both stations,7.0,0.8398
+cnn,all,both stations,8.0,0.846
+cnn,all,both stations,9.0,0.854
+cnn,all,both stations,10.0,0.8602
+cnn,all,both stations,12.0,0.8726
+cnn,all,both stations,15.0,0.8823
+cnn,all,both stations,17.5,0.8858
+cnn,all,both stations,20.0,0.8885
+cnn,all,both stations,25.0,0.8929
+cnn,all,both stations,30.0,0.9027
+cnn,all,both stations,40.0,0.9097
+cnn,all,both stations,50.0,0.9177
+cnn,ACRAS1-8,Sauverny,0.5,0.5913
+cnn,ACRAS1-8,Sauverny,0.6,0.6279
+cnn,ACRAS1-8,Sauverny,0.7,0.6849
+cnn,ACRAS1-8,Sauverny,0.8,0.6849
+cnn,ACRAS1-8,Sauverny,0.9,0.6918
+cnn,ACRAS1-8,Sauverny,1.0,0.7078
+cnn,ACRAS1-8,Sauverny,1.2,0.7215
+cnn,ACRAS1-8,Sauverny,1.5,0.7306
+cnn,ACRAS1-8,Sauverny,1.75,0.7534
+cnn,ACRAS1-8,Sauverny,2.0,0.7603
+cnn,ACRAS1-8,Sauverny,2.5,0.7968
+cnn,ACRAS1-8,Sauverny,3.0,0.8014
+cnn,ACRAS1-8,Sauverny,3.5,0.8128
+cnn,ACRAS1-8,Sauverny,4.0,0.8219
+cnn,ACRAS1-8,Sauverny,5.0,0.8356
+cnn,ACRAS1-8,Sauverny,6.0,0.8447
+cnn,ACRAS1-8,Sauverny,7.0,0.8539
+cnn,ACRAS1-8,Sauverny,8.0,0.8584
+cnn,ACRAS1-8,Sauverny,9.0,0.863
+cnn,ACRAS1-8,Sauverny,10.0,0.8653
+cnn,ACRAS1-8,Sauverny,12.0,0.879
+cnn,ACRAS1-8,Sauverny,15.0,0.8836
+cnn,ACRAS1-8,Sauverny,17.5,0.8927
+cnn,ACRAS1-8,Sauverny,20.0,0.895
+cnn,ACRAS1-8,Sauverny,25.0,0.9041
+cnn,ACRAS1-8,Sauverny,30.0,0.911
+cnn,ACRAS1-8,Sauverny,40.0,0.9155
+cnn,ACRAS1-8,Sauverny,50.0,0.9247
+cnn,ACRAS2-8,Tannay,0.5,0.5694
+cnn,ACRAS2-8,Tannay,0.6,0.604
+cnn,ACRAS2-8,Tannay,0.7,0.6214
+cnn,ACRAS2-8,Tannay,0.8,0.6474
+cnn,ACRAS2-8,Tannay,0.9,0.6662
+cnn,ACRAS2-8,Tannay,1.0,0.6662
+cnn,ACRAS2-8,Tannay,1.2,0.7139
+cnn,ACRAS2-8,Tannay,1.5,0.7413
+cnn,ACRAS2-8,Tannay,1.75,0.7543
+cnn,ACRAS2-8,Tannay,2.0,0.7645
+cnn,ACRAS2-8,Tannay,2.5,0.7847
+cnn,ACRAS2-8,Tannay,3.0,0.7919
+cnn,ACRAS2-8,Tannay,3.5,0.7962
+cnn,ACRAS2-8,Tannay,4.0,0.8049
+cnn,ACRAS2-8,Tannay,5.0,0.8136
+cnn,ACRAS2-8,Tannay,6.0,0.8251
+cnn,ACRAS2-8,Tannay,7.0,0.8309
+cnn,ACRAS2-8,Tannay,8.0,0.8382
+cnn,ACRAS2-8,Tannay,9.0,0.8382
+cnn,ACRAS2-8,Tannay,10.0,0.8454
+cnn,ACRAS2-8,Tannay,12.0,0.8627
+cnn,ACRAS2-8,Tannay,15.0,0.8786
+cnn,ACRAS2-8,Tannay,17.5,0.8829
+cnn,ACRAS2-8,Tannay,20.0,0.8873
+cnn,ACRAS2-8,Tannay,25.0,0.8902
+cnn,ACRAS2-8,Tannay,30.0,0.8974
+cnn,ACRAS2-8,Tannay,40.0,0.9046
+cnn,ACRAS2-8,Tannay,50.0,0.9104

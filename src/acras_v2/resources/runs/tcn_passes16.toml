@@ -1,0 +1,11 @@
+name = "tcn_passes16"
+question = "Was the sequence network trained long enough?"
+parent = "tcn_average"
+change = "16 passes instead of 8"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+epochs = 16

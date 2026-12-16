@@ -1,0 +1,7 @@
+name = "lightgbm_extra"
+question = "Do the extra passages help?"
+parent = "lightgbm"
+change = "extra hours in training (first approach's held-out days and their neighbours left out)"
+model = "lightgbm"
+seed = 0
+extra = true

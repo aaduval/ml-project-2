@@ -1,0 +1,10 @@
+name = "cnn_leaky"
+question = "Does the CNN lose or gain when its dense units cannot switch off?"
+parent = "cnn_base"
+change = "dense layer with a slope of 0.1 when a unit is off"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+leaky_head = true

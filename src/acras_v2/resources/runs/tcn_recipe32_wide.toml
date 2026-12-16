@@ -1,0 +1,19 @@
+name = "tcn_recipe32_wide"
+question = "Does a larger network use the longer training better?"
+parent = "tcn_recipe32"
+change = "twice the filters and 128 numbers per second"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 32
+width = 128
+channels = [32, 64, 64, 64]

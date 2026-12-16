@@ -1,0 +1,10 @@
+name = "two_stage_sum"
+question = "Does a second stage that reads the last two minutes of the CNN's output help?"
+parent = "cnn_base"
+change = "a logistic regression on the history of the output, trained on the four other folds"
+model = "second_stage"
+seed = 0
+
+[settings]
+first = ["cnn_base"]
+judge = "weighted_sum"
