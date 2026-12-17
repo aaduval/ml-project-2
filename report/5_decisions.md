@@ -105,7 +105,7 @@ each says what was decided then, and a later one can change it. R59 to R67 plan 
 examples and the first models, R84 to R91 the common scoring and the experiments, R92 the final scoring.
 
 - "We" and "our" mean the second approach in these rulings. D1 to D3 are three decision points of the data build (R64, R70).
-- "The spec" in R65 to R69 is the first specification of the second approach. It is not in this repository: its rules are in these rulings and in the [Terms](../README.md#terms).
+- "The spec" in R65 to R69 is the first specification of the second approach. It is not in this repository: its rules are in these rulings and in the [Terms](../docs/results_guide.md#terms).
 - Experiments are numbered as in [`report/3_all_experiments.md`](3_all_experiments.md#11-second-approach-all-the-experiments).
 - A bare file name such as `signs.py` is a module of `src/acras_v2/` (at its root, in `models/` or in `research/`).
 

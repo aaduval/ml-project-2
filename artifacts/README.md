@@ -1,7 +1,7 @@
 # Artifacts
 
 Curated copies of results that `results/`, `models/` and the data folder (git-ignored) hold locally, kept in git so
-the report authors and the supervisors can reach them. Aggregates and trained bundles only: no raw
+that a reader can check every number without the data. Aggregates and trained bundles only: no raw
 recordings, no per-second scores, no per-pass or per-event lists (they carry aircraft identifiers
 and times). The full record of what each table means is [`report/3_all_experiments.md`](../report/3_all_experiments.md): sections 1 to 9
 for the first approach, entries 1 to 54 for the second.

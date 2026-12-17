@@ -22,7 +22,7 @@ API_BASE = "https://acras.iav.ch"
 ZONE_NAME = "Genève"
 FIRST_DAY = date(2025, 8, 8)  # first full UTC day after the first record (2025-08-07 22:00 UTC)
 
-# Labels (see README.md#terms)
+# Labels (see docs/results_guide.md#terms)
 DETECTION_RADIUS_M = 5_000.0
 MIN_ELEVATION_DEG = 5.0  # a propeller aircraft lower than this above the horizon is don't-care (R73)
 FAR_RADIUS_M = 10_000.0  # R68 (was 8 km): beyond 8.1 km one side of each station is blind,

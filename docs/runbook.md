@@ -7,7 +7,7 @@ file: each one downloads and prepares its own, with a personal API key.
 - [Part 2. Second approach](#part-2-second-approach-acras-v2): package `acras_v2`, command `acras-v2`, data in `data/v2/` (`ACRAS_V2_DATA_DIR`). Sections 2.0 to 2.10.
 
 Why each step is done this way: the [rulings](../report/5_decisions.md), R1 to R58 for part 1 and R59 to R92 for part 2. Words:
-[Terms](../README.md#terms) in the root README.
+[Terms](results_guide.md#terms) in the root README.
 
 # Part 1. First approach (acras-v1)
 

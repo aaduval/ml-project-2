@@ -1,4 +1,4 @@
-"""The two figures of report/report.tex, steps.pdf and curves.pdf, made from the tables of results only (no ACRAS data).
+"""The two figures of the report, steps.pdf and curves.pdf, made from the tables of results only (no ACRAS data).
 
 uv run python scripts/analysis/report_figures.py
 """

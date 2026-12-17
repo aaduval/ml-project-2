@@ -2,7 +2,7 @@
 
 For the two approaches of the project together. The results come from the
 [experiment record](3_all_experiments.md): "§4.8" is a section of it, "entry 26" an experiment of the second approach. The reasons of the choices are in the
-[rulings](5_decisions.md) (R1 to R92), the words in the [Terms](../README.md#terms).
+[rulings](5_decisions.md) (R1 to R92), the words in the [Terms](../docs/results_guide.md#terms).
 
 **v1** is the first approach, **v2** the second. Every test of both, one line each, with its verdict: [`all_tests.csv`](../artifacts/all_tests.csv). The best of each phase: [`1_best_results.md`](1_best_results.md).
 

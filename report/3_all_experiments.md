@@ -4,7 +4,7 @@ Everything that was built, trained, measured and decided in this project, with i
 report. Aggregate numbers only. The best of it is on one page, [`1_best_results.md`](1_best_results.md). The choices and their reasons are in the
 [rulings](5_decisions.md) (R1 to R92), the data in
 [`4_data_and_preprocessing.md`](4_data_and_preprocessing.md), what worked, what did not and what is left in [`2_what_worked_what_failed.md`](2_what_worked_what_failed.md), the words in the
-[Terms](../README.md#terms) of the root README.
+[Terms](../docs/results_guide.md#terms) of the root README.
 
 The project went through **two approaches to the same task**. The first one (package `acras_v1`) reached a ceiling that three attempts could not
 pass. The second one (package `acras_v2`) started again from the raw data after the first of these three attempts had failed, while the two others were carried through. It has
@@ -1165,7 +1165,7 @@ read in the code; numbers that come from a record say so.
 
 ### 10.7 Two words for the same thing
 
-From the section [Terms](../README.md#terms) of the root `README.md`. Three words mean different things on the two sides; they come first.
+From the section [Terms](../docs/results_guide.md#terms) of the root `README.md`. Three words mean different things on the two sides; they come first.
 
 | First approach | Second approach | Careful |
 |---|---|---|

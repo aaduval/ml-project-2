@@ -491,7 +491,7 @@ https://openskynetwork.github.io/opensky-api/rest.html, and the FAA table).
 
 ### What the code does
 
-- **Propeller aircraft** = description class L, S or A with engine letter P, T or E (see the [Terms](../README.md#terms)).
+- **Propeller aircraft** = description class L, S or A with engine letter P, T or E (see the [Terms](../docs/results_guide.md#terms)).
 - A1 to A6 are weight or performance classes: a Pilatus PC-12 and a Cessna 172 both broadcast A1. Only A7
   (rotorcraft) and B6 (UAV) say what kind of aircraft it is.
 - **Order of the search** (`src/acras_v2/aircraft_types.py`): the type code sent by the aircraft, read in Doc 8643; if there is none, or if Doc 8643 does not

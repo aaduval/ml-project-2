@@ -60,7 +60,7 @@ About half of the gain comes before any new network. The choices of v2 were made
 | The same CNN in cross-validation | 84.8% on average over six trainings, at about 0.9 false alarms per hour (86.9% for the delivered one, the highest of the six) | §4.1, §4.5, [`v1/29_weeks/`](../artifacts/tables/v1/29_weeks/) |
 | Baseline, boosted trees on 20 features | 50.7% on the held-out days at 0.51 false alarms per hour | §4.13 |
 
-A core pass is within 5 km and at least **15°** above the horizon, and the result is read at one threshold. **Never put 80.8% next to 0.889 or 0.910:** they do not measure the same thing (§10.0).
+A core pass is within 5 km and at least **15°** above the horizon, and the result is read at one threshold. **80.8% cannot be compared with 0.889 or 0.910:** they do not measure the same thing (§10.0).
 Weights: [`v1_cnn/`](../artifacts/models/v1_cnn/) and [`v1_boosted_trees/`](../artifacts/models/v1_boosted_trees/).
 
 ## Best of v2, step by step
@@ -91,9 +91,9 @@ Validation days, mean over the five false alarm rates ([`recall_by_group.csv`](.
 
 ![Passages found in each group](figures/v2_recall_by_group.png)
 
-## What to say with these numbers
+## How to read these numbers
 
-- **The number to quote is 0.889**, with its interval and its 12 days. 0.910 is a validation score, after 98 settings scored on the same days.
+- **The main result is 0.889**, with its interval and its 12 days. 0.910 is a validation score, after 98 settings scored on the same days.
 - **The model rings more often than asked on new days:** 1.3 to 1.6 times the rate aimed at.
 - **A part of the false alarms are probably aircraft** that the flight data does not know: an estimated 27 to 29% at 5 per station-day (entry 43).
 - **The size of the loss from validation to test is not known well:** 12 days give a wide interval, which holds both values.
