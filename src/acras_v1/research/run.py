@@ -87,7 +87,7 @@ CRNN_EXPERIMENTS: dict[str, Callable[[Config], Any]] = {
     "x20c_crnn": _crnn(hidden=128, bidirectional=True, enc_channels=64),
 }
 
-# Plan ids (docs/v1_design/three_aircraft_types_plan.md): x0 = M0/M1 as in cv.py, x6_hgb4 = M3
+# Plan ids (three_aircraft_types_plan.md): x0 = M0/M1 as in cv.py, x6_hgb4 = M3
 # on the current window_features, x9_cnn3 = M6 without mixing. Each makes an untrained model.
 EXPERIMENTS: dict[str, Callable[[Config], Any]] = {
     "x0_hgb": lambda cfg: BaselineModel(),

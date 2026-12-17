@@ -1,4 +1,4 @@
-"""Hard-negative mining (spec docs/v1_design/hard_negatives_design.md, 5.1-5.3).
+"""Hard-negative mining (spec hard_negatives_design.md, 5.1-5.3).
 
 A round-1 model scores the whole val days of a fold's training groups; the negative windows it
 scores highest become extra training negatives for round 2. A candidate window ends on the

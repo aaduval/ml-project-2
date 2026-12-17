@@ -266,7 +266,7 @@ def fit_model(
     """`make(cfg)` fitted on `side`'s windows of `train_groups`, early-stopped on its `val_group`
     windows, and {} as mining info.
 
-    With hard_negatives (spec docs/v1_design/hard_negatives_design.md, 5.1-5.4) that model is round 1:
+    With hard_negatives (spec hard_negatives_design.md, 5.1-5.4) that model is round 1:
     with the fold `maps` (R39) it scores the training groups' val days on `side`,
     `mine_hard_negatives` mines them (nd from `maps` when use_noise_density), and a fresh
     `make(cfg)` (same seed, so same initialisation) is fitted on the stored plus the mined

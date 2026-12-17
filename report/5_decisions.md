@@ -3,7 +3,7 @@
 Every choice of the project with its reason: R1 to R58 for the first approach (package `acras_v1`), [R59 to R92](#second-approach-rulings-r59-to-r92) for the second
 (package `acras_v2`).
 
-Companion to [the plan](../docs/v1_design/detector_plan.md). The rulings R1–R32 were made while implementing Tasks 1–13; where they conflict with the plan text (notably the Task 3/6/7/8 contracts and the NONE formula), **the rulings win**. Copied from the working log, kept outside git.
+Companion to the plan of the first approach (`detector_plan.md`, in the git history only). The rulings R1–R32 were made while implementing Tasks 1–13; where they conflict with the plan text (notably the Task 3/6/7/8 contracts and the NONE formula), **the rulings win**. Copied from the working log, kept outside git.
 
 ## Global constraints
 

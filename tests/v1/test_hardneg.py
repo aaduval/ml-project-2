@@ -1,4 +1,4 @@
-"""Hard-negative mining (spec docs/v1_design/hard_negatives_design.md, 5.1-5.3)."""
+"""Hard-negative mining (spec hard_negatives_design.md, 5.1-5.3)."""
 
 import dataclasses
 import math

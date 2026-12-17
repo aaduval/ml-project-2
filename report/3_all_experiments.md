@@ -91,12 +91,12 @@ Dataset numbers already in `4_data_and_preprocessing.md` are cited, not copied i
 | [Rn] | `report/5_decisions.md`, ruling n |
 | [L …] | working log of the first approach, kept outside git |
 | [DS] | `report/4_data_and_preprocessing.md` |
-| [spec §] | `docs/v1_design/detector_design.md` |
-| [crnn-spec §] | `docs/v1_design/crnn_design.md` |
-| [hn-spec §] | `docs/v1_design/hard_negatives_design.md` |
-| [plan Tn] | `docs/v1_design/detector_plan.md`, Task n |
-| [crnn-plan], [hn-plan] | `docs/v1_design/crnn_plan.md`, `docs/v1_design/hard_negatives_plan.md` |
-| [rp §] | `docs/v1_design/three_aircraft_types_plan.md` |
+| [spec §] | `detector_design.md` |
+| [crnn-spec §] | `crnn_design.md` |
+| [hn-spec §] | `hard_negatives_design.md` |
+| [plan Tn] | `detector_plan.md`, Task n |
+| [crnn-plan], [hn-plan] | `crnn_plan.md`, `hard_negatives_plan.md` |
+| [rp §] | `three_aircraft_types_plan.md` (like the specs and plans above, a working document, in the git history only) |
 | [rb §] | `docs/runbook.md` |
 | [config] | `src/acras_v1/config.py` at 40503be |
 | [res/…] | `results/…` in the main clone (laptop). In this repository: `res/r3km_core`, `res/coarse_threshold` and `res/_before_r54` are `core_3km`, `core_5km_coarse_threshold` and `core_5km_refined_threshold` of `artifacts/tables/v1/26_weeks/`, and `res/research` is its `research/` |

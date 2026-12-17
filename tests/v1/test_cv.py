@@ -403,7 +403,7 @@ def test_select_final_refuses_a_partial_cv_table(tmp_cfg):
         select_final(tmp_cfg)
 
 
-# --- two-round fit with hard negatives (spec docs/v1_design/hard_negatives_design.md, 5.1-5.4) ---------
+# --- two-round fit with hard negatives (spec hard_negatives_design.md, 5.1-5.4) ---------
 
 
 class Recorder:

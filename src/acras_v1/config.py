@@ -105,7 +105,7 @@ class Config:
     # Spec 6.8: training windows get a time-reversed copy each (never early-stopping windows,
     # threshold days or test slots).
     augment_time_reverse: bool = True
-    # Hard negatives and motion inputs (spec docs/v1_design/hard_negatives_design.md): mined
+    # Hard negatives and motion inputs (spec hard_negatives_design.md): mined
     # false alarms join training as extra negatives (pool "jet" or "all", ratio = hard : random
     # negatives); cnn_motion feeds the CNN the motion channels. All off by default.
     hard_negatives: bool = False

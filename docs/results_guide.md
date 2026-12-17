@@ -322,7 +322,6 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 #### First approach
 
 - [`report/4_data_and_preprocessing.md`](../report/4_data_and_preprocessing.md), part 1: downloads, passes per station, quality gate (which days failed and why), station faults, delay calibration, label seconds per class, noise maps, training windows per station and cross-validation group. 29-week state, 26-week values alongside.
-- [`docs/v1_design/data_pipeline.html`](v1_design/data_pipeline.html): diagram of the pipeline from download to training windows (download the file and open it in a browser; GitHub shows its source).
 - [`artifacts/tables/v1/29_weeks/snapshots/`](../artifacts/tables/v1/29_weeks/snapshots/): label seconds, windows and inaudible passes per station and week before R54, after stage 1 and after stage 2 (used to check that adding weeks did not change the old ones).
 - [`docs/runbook.md`](runbook.md): how the data run is done, step by step.
 
@@ -350,10 +349,7 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 
 #### First approach
 
-- [`docs/v1_design/detector_design.md`](v1_design/detector_design.md): the detector design: data, labels, windows, models, evaluation protocol.
-- [`docs/v1_design/crnn_design.md`](v1_design/crnn_design.md): the CRNN, detection curves and calibrated scores.
-- [`docs/v1_design/hard_negatives_design.md`](v1_design/hard_negatives_design.md): the false-alarm investigation and the x22 arms.
-- Implementation plans (step lists): [`docs/v1_design/`](v1_design/).
+- The first designs and plans (detector, network with memory, hard negatives) were working documents. They are in the git history only; the methods are in [section 3 of the record](../report/3_all_experiments.md).
 
 #### Second approach
 

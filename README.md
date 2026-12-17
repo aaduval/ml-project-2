@@ -81,7 +81,7 @@ scripts/kuma/                  jobs of the EPFL GPU cluster
 artifacts/models/              trained weights
 artifacts/tables/              result tables behind every number
 report/                        the record of the experiments, and the figures
-docs/                          runbook, results guide, first designs of v1
+docs/                          runbook and results guide
 pyproject.toml, uv.lock, requirements.txt   dependencies, with pinned versions
 ```
 
