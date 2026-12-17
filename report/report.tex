@@ -18,12 +18,14 @@
 \title{Hearing Propellers: Detecting Propeller Aircraft\\with Passive Acoustic Stations near Geneva Airport}
 
 \author{
-  Anthonin Duval, Balthazar Bolze, TODO third member\\
+  Anthonin Duval, Balthazar Bolze, Jaafar FILALI\\
   \textit{CS-433 Machine Learning, EPFL, Switzerland}\\
   \textit{Hosting partner: IAV S\`arl, Tannay (ACRAS project, with armasuisse)}
 }
 
 \maketitle
+\pagestyle{plain}
+\thispagestyle{plain}
 
 \begin{abstract}
 Two microphone arrays near Geneva airport record sound all day long. We build a detector that gives, at every second, the probability that a propeller aircraft is within 5\km{} of a station. A first approach, a small convolutional network trained on sound around known flights, beat boosted trees and then reached a ceiling: three improvements measured on validation days vanished on the final check. A second approach rebuilt the data, the labels and the evaluation. On common days, the same network trained on the new data goes from 53\% to 72\% of the passages found (mean over 1 to 20 false alarms per day), about half of the total gain. Controlled experiments then led to an average of four networks of two kinds. On 12 whole days kept closed until the end, it finds 86\% of the propeller passages with 1.6 false alarms per station and per day. What it misses is mostly piston aircraft, and aircraft that are far away or low on the horizon.
