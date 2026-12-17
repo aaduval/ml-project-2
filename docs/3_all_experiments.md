@@ -4,7 +4,7 @@ Everything that was built, trained, measured and decided in this project, with i
 report. Aggregate numbers only. The best of it is on one page, [`1_best_results.md`](1_best_results.md). The choices and their reasons are in the
 [rulings](5_decisions.md) (R1 to R92), the data in
 [`4_data_and_preprocessing.md`](4_data_and_preprocessing.md), what worked, what did not and what is left in [`2_what_worked_what_failed.md`](2_what_worked_what_failed.md), the words in the
-[Terms](6_results_guide.md#terms) of the root README.
+[Terms](6_results_guide.md#terms) of the results guide.
 
 The project went through **two approaches to the same task**. The first one (package `acras_v1`) reached a ceiling that three attempts could not
 pass. The second one (package `acras_v2`) started again from the raw data after the first of these three attempts had failed, while the two others were carried through. It has
@@ -83,9 +83,9 @@ Dataset numbers already in `4_data_and_preprocessing.md` are cited, not copied i
 
 | Key | File |
 |---|---|
-| [Rn] | `report/5_decisions.md`, ruling n |
+| [Rn] | `docs/5_decisions.md`, ruling n |
 | [L …] | working log of the first approach, kept outside git |
-| [DS] | `report/4_data_and_preprocessing.md` |
+| [DS] | `docs/4_data_and_preprocessing.md` |
 | [spec §] | `detector_design.md` |
 | [crnn-spec §] | `crnn_design.md` |
 | [hn-spec §] | `hard_negatives_design.md` |
@@ -637,12 +637,12 @@ Run on the main clone at a9ccc24 with the R54 bundles (`models/final_cnn` thresh
 - Review list: 14 unmatched CNN events on the eval days (the 12 false alarms and 2 untracked; fewer than the 50 asked) in `results/manual_check.csv` (local, carries times).
 - Flight-data check of those 14 (`scripts/analysis/v1/fa_aircraft.py heldout`, the §6.2 method: any tracked aircraft of any class within 15 km agreeing with the sound direction on at least half the seconds): 1 matches an aircraft of UNKNOWN class (1.6 km, 18° elevation, 53 % of seconds); 6 have aircraft within 15 km but none in the sound direction (median nearest 10.8 km); 7 have no aircraft within 15 km. Chance-level match rate 0.03. Median sound elevation 25° (none below 10°). By station and period: ACRAS1-8 day 2; ACRAS2-8 day 9, night 3 (all 3 night events without any aircraft within 15 km). By day: 2025-07-02 6, 07-19 4, 12-16 3, 2026-02-21 1 [results/fa_analysis/fa_aircraft_heldout_tol10.csv, local].
 - Spectrogram pack for a visual check: `results/review/heldout_cnn/index.html` (the 14 events and 4 real propeller hits for comparison; local); verdicts not yet given.
-- Figures: `report/figures/v1_detection_curve_held_out_days.png` (detection rate against false alarms per day, both models, validation-threshold points marked), `report/figures/v1_recall_by_distance.png`.
+- Figures: `docs/figures/v1_detection_curve_held_out_days.png` (detection rate against false alarms per day, both models, validation-threshold points marked), `docs/figures/v1_recall_by_distance.png`.
 - Reference: CV test folds 0.869 [0.855, 0.881] at 0.907 FA/h (§4.1); the held-out 0.808 has Wilson interval about [0.70, 0.88].
 
 ### 4.14 Detection curves of every model (R58)
 
-`python -m acras_v1.research.curves --runs ... --split val` and `--split test --unseal` (R51 first-exceed rule), drawn for the report by `scripts/analysis/v1/plot_curves.py` into `report/figures/v1_all_models_26_weeks.png` and `v1_all_models_29_weeks.png` (validation left, test right). 26 weeks: laptop, code 240706f (the 26-week caches need the 26-week fold layout; at the current code the truth check stops with "480 truth passes got no extras"), val 4 min, test 79 min; the HGB, CNN and x20b rows reproduce the first curves exactly. 29 weeks: Kuma job 5264882, code 40503be, val 807 s, test 4,609 s [artifacts/tables/v1/26_weeks/research/curves_26w], [artifacts/tables/v1/29_weeks/research/curves_29w], [R58].
+`python -m acras_v1.research.curves --runs ... --split val` and `--split test --unseal` (R51 first-exceed rule), drawn for the report by `scripts/analysis/v1/plot_curves.py` into `docs/figures/v1_all_models_26_weeks.png` and `v1_all_models_29_weeks.png` (validation left, test right). 26 weeks: laptop, code 240706f (the 26-week caches need the 26-week fold layout; at the current code the truth check stops with "480 truth passes got no extras"), val 4 min, test 79 min; the HGB, CNN and x20b rows reproduce the first curves exactly. 29 weeks: Kuma job 5264882, code 40503be, val 807 s, test 4,609 s [artifacts/tables/v1/26_weeks/research/curves_26w], [artifacts/tables/v1/29_weeks/research/curves_29w], [R58].
 
 Recall % at 1 / 2 / 5 / 10 / 20 / 50 / 100 false alarms per 24 h; operating point (R45 thresholds): recall % at FA per 24 h.
 
@@ -847,7 +847,7 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 | Task 20 real run (evaluate-days, review-list, figures) | done on the R54 bundles (§4.13); flight-data check of the 14 review-list events done; visual check in `results/review/heldout_cnn/` waits for the user | [R57] |
 | R54 Kuma bundles and caches back on the laptop | models/final* and all result CSVs copied (`results/kuma_r54/`); data/interim and data/processed not copied | [L], [kuma/s2] |
 | R54 addendum for the failing Saturday val day 2026-05-30 | written as R54a | [R54a] |
-| `report/4_data_and_preprocessing.md` | updated to the 29-week (R54) state | [DS] |
+| `docs/4_data_and_preprocessing.md` | updated to the 29-week (R54) state | [DS] |
 | Transfer checks | R54 rerun done with the current threshold rule (§4.3) | §4.3 |
 | Noise bar S on R54 data | done: S = 0.018 on val, test SD 0.006 (§4.5) | [R47] |
 | Parked code item | per-fold CSV write not atomic: closed without a fix (user): no further `acras-v1 cv` run is planned, and a truncated fold row reads NaN and is refused by select-final | [L Task 18 residuals] |
@@ -1105,13 +1105,13 @@ The rest of the gap between the two codes comes from the labels (altitude, below
     and gives -0.005 (-0.012 to +0.003) once the ring counts.
   - State: not settled. `common_rule.py` counts these alarms, `evaluation.COMMON` leaves these seconds out. Until both use the same way, scores
     from the two codes must not be put side by side. All the numbers of §10.3.1 to §10.3.4 come from one code, so they can.
-- **Beyond 8.1 km** on one side of each station, the flight data has no aircraft at all (`README.md#terms`, "Far radius"). No
+- **Beyond 8.1 km** on one side of each station, the flight data has no aircraft at all ([Terms](6_results_guide.md#terms), "Far radius"). No
   rule repairs that.
 - **Minimum elevation.** The common rule takes 5°. The score at 15° or more is given next to it (entry 16). Each side keeps its own
   headline number.
 - **Passages that rest on one position or none.** 17 of the second approach's 1,422 passages. The second approach proposes to count a passage only when at least two
   positions were received during it. Nothing is changed for now (entry 48).
-- **Altitude.** Each side still has its own in the code, and the second approach keeps the corrected barometric one (`report/5_decisions.md`).
+- **Altitude.** Each side still has its own in the code, and the second approach keeps the corrected barometric one (`docs/5_decisions.md`).
 
 ### 10.5 What is not known
 
@@ -1160,7 +1160,7 @@ read in the code; numbers that come from a record say so.
 
 ### 10.7 Two words for the same thing
 
-From the section [Terms](6_results_guide.md#terms) of the root `README.md`. Three words mean different things on the two sides; they come first.
+From the section [Terms](6_results_guide.md#terms) of the results guide. Three words mean different things on the two sides; they come first.
 
 | First approach | Second approach | Careful |
 |---|---|---|
@@ -1299,7 +1299,7 @@ faulty Tannay hours; the first approach's held-out days and their neighbours lef
 left out by the same gap rule). About 580,000 training seconds per fold instead of 58,000. The CNN draws a new fifth of
 the positive seconds at each of its passes. A run that scores slightly different seconds than its parent (another window
 length) is compared with it on the seconds both scored (`simple_models.on_common_seconds`). Curves:
-`report/figures/earlier/v2/detection_curves_cnn.png`.
+`docs/figures/earlier/v2/detection_curves_cnn.png`.
 
 **From experiment 18 on:** the common alarm rule (`evaluation.COMMON`: alarms at most 5 s apart joined, those
 under 3 s dropped, each counted once; an alarm detects a passage when it touches it, with 10 s of tolerance) and 61
@@ -1390,7 +1390,7 @@ points at most.
 
 ### What the models do
 
-Every second gets 37 numbers computed from the last 30 seconds only (full list with the reason for each: `report/4_data_and_preprocessing.md`):
+Every second gets 37 numbers computed from the last 30 seconds only (full list with the reason for each: `docs/4_data_and_preprocessing.md`):
 
 | Group | What it measures | Why |
 |---|---|---|
@@ -1777,7 +1777,7 @@ One change at a time, aimed at a failure, kept only if the gain is clear. The or
   versions have, the sound is identical; no hour is faulty. 384 extra days remain. Each fold trains on 2 to 11 days fewer than
   before, because of the gap around its new validation days. Same settings as `cnn` and `lightgbm_extra`. Runs:
   `lightgbm_61days` (laptop), `cnn_61days`, `cnn_61days_seed1`, `cnn_61days_seed2` (Kuma, 20 min each). Analysis:
-  `scripts/analysis/v2/reference_weak_points.py`. Curves, one per station: `report/figures/earlier/v2/detection_curves_61days.png`.
+  `scripts/analysis/v2/reference_weak_points.py`. Curves, one per station: `docs/figures/earlier/v2/detection_curves_61days.png`.
 - **Result** (share of passages detected at 1, 2, 5, 10 and 20 false alarms per station-day; 1,422 passages, 331 pistons):
 
   | Run | 1 | 2 | 5 | 10 | 20 | Score | Sauverny | Tannay |
@@ -2100,7 +2100,7 @@ One change at a time, aimed at a failure, kept only if the gain is clear. The or
   | eleven networks | 11 | 0.860 | 0.874 |
 
   The best one finds 80%, 85%, 89%, 92% and 93% of the passages at 1, 2, 5, 10 and 20 false alarms per station-day; Sauverny
-  0.876, Tannay 0.877. Curves: `report/figures/earlier/v2/detection_curves_loop.png`.
+  0.876, Tannay 0.877. Curves: `docs/figures/earlier/v2/detection_curves_loop.png`.
 - **Reading:** two families together are worth more than more seeds of one: they do not make the same mistakes. Beyond four networks
   nothing is gained. The 30 s mean still adds 0.014 to 0.023 to every model.
 - **Limits:** the best of about 20 combinations, chosen and scored on the same days, so a little optimistic. The closed test days will say.
@@ -2354,7 +2354,7 @@ the fixed reference (average of 4 networks, 30 s mean): 0.877.
 ## Entry 47. The final model
 
 - **Question:** the same form as the fixed reference (two sequence networks and two window CNNs averaged, 30 s mean), with the new recipe. What does it give?
-- **Done:** the form was written in `report/5_decisions.md` (R91) before the last networks had finished training, so as not to pick the best of the many averages tried in this round.
+- **Done:** the form was written in `docs/5_decisions.md` (R91) before the last networks had finished training, so as not to pick the best of the many averages tried in this round.
   One part changed afterwards, by the keep rule: the sequence networks take the three direction numbers, as the maps lose on them (experiment 44). So: `tcn_big64`,
   `tcn_big64_seed1`, `cnn_recipe64_maps`, `cnn_recipe64_maps_seed1`. With the maps in all four, as first written,
   the result is 0.906, and 84.5% at 1 false alarm per day.

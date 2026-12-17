@@ -21,7 +21,7 @@ from acras_v2.research.runs import ROOT, _recalls, detection_curve, of_station
 
 NAMES = {"final": "final model (4 networks)", "tcn": "sequence networks (2)", "window_cnn": "window CNNs (2)"}
 TITLES = {"ACRAS1-8": "Sauverny, 12 test days", "ACRAS2-8": "Tannay, 12 test days"}
-FIGURES = ROOT / "report" / "figures"
+FIGURES = ROOT / "docs" / "figures"
 
 
 def main() -> None:

@@ -3,20 +3,20 @@
 Curated copies of results that `results/`, `models/` and the data folder (git-ignored) hold locally, kept in git so
 that a reader can check every number without the data. Aggregates and trained bundles only: no raw
 recordings, no per-second scores, no per-pass or per-event lists (they carry aircraft identifiers
-and times). The full record of what each table means is [`report/3_all_experiments.md`](../report/3_all_experiments.md): sections 1 to 9
+and times). The full record of what each table means is [`docs/3_all_experiments.md`](../docs/3_all_experiments.md): sections 1 to 9
 for the first approach, entries 1 to 54 for the second.
 
 **`v1` is the first approach, `v2` the second one.** Start with the two tables that cover both:
 
-- [`best_results.csv`](best_results.csv): the best of each phase, with its measure, its days and its source. As a page: [`report/1_best_results.md`](../report/1_best_results.md).
+- [`best_results.csv`](best_results.csv): the best of each phase, with its measure, its days and its source. As a page: [`docs/1_best_results.md`](../docs/1_best_results.md).
 - [`all_tests.csv`](all_tests.csv): every test of both phases, 82 lines: what was tested, the theme (data, inputs, network, training, after the network, ...), the verdict, the
   result and where it is told. The verdicts: `worked`; `no clear gain` (too small for the noise, or not confirmed); `worse`; `worked, not taken`; `choice` (made for another reason than a score); `analysis` (no change was tested); `final result`.
-  Written by hand from the record for v1. For v2, made from `tables/v2/experiments.csv`, with the verdict of twelve entries and three more lines written by hand from the text of the record. The scores of two alarm rules are not comparable: the rule is in the last column. As a page: [`report/2_what_worked_what_failed.md`](../report/2_what_worked_what_failed.md).
+  Written by hand from the record for v1. For v2, made from `tables/v2/experiments.csv`, with the verdict of twelve entries and three more lines written by hand from the text of the record. The scores of two alarm rules are not comparable: the rule is in the last column. As a page: [`docs/2_what_worked_what_failed.md`](../docs/2_what_worked_what_failed.md).
 
 Then the detail of each phase: [first approach](#first-approach), [second approach](#second-approach), and the [final model](#final-model).
 
 The scores of the two approaches do not follow the same rules: read
-[section 10 of the record](../report/3_all_experiments.md#10-the-two-approaches-side-by-side) before you put two numbers side by side. The one table where every model is scored
+[section 10 of the record](../docs/3_all_experiments.md#10-the-two-approaches-side-by-side) before you put two numbers side by side. The one table where every model is scored
 on the same days with the same rule is [`tables/v2/compare_approaches/steps.csv`](tables/v2/compare_approaches/steps.csv).
 
 ## First approach
@@ -26,11 +26,11 @@ on the same days with the same rule is [`tables/v2/compare_approaches/steps.csv`
 | [`tables/v1/26_weeks/`](tables/v1/26_weeks/) | cross-validation and transfer on 26 study weeks, one folder per version: `core_3km/`, `core_5km_coarse_threshold/` (R43, R44, with the transfer runs, which were not run again with the refined threshold), `core_5km_refined_threshold/` (R46). `research/`: the CNN with other seeds (`x0_cnn_seed*`), the networks with memory (`x20*_crnn`), the average of two models (X5), detection curves (`curves/`, `curves_26w/`) | `results/` on the laptop |
 | [`tables/v1/29_weeks/`](tables/v1/29_weeks/) | the same after three more weeks (R54): `cv_cnn.csv`, `cv_baseline.csv`, `transfer_*.csv`. `research/`: seeds, the versions with motion and noise channels and with their own false alarms (`x22a` to `x22d`), recall per month, `curves_29w/`. `snapshots/`: delay fit, inaudible passes, label seconds and training windows per station and week | `~/acras/repo/results` and `~/acras/logs` on Kuma |
 | [`tables/v1/held_out_days/`](tables/v1/held_out_days/) | **the best result of v1:** the 4 held-out days, read once (Task 20): `eval_{cnn,baseline}.csv`, `curve_*.csv`, `table_*.csv` (by station and season, period, distance, engine) and the log | `results/` on the laptop |
-| [`report/figures/earlier/v1/`](../report/figures/earlier/v1/) | detection rate against false alarms per day, validation days and test folds | `results/research/curves/` |
+| [`docs/figures/earlier/v1/`](../docs/figures/earlier/v1/) | detection rate against false alarms per day, validation days and test folds | `results/research/curves/` |
 | [`models/v1_cnn/`](models/v1_cnn/), [`models/v1_boosted_trees/`](models/v1_boosted_trees/) | the delivered CNN (`final` and `final_cnn` in the record: one model, two names) and the baseline (`final_baseline`); each with its threshold, Platt calibration, noise maps and provenance in `meta.json` | `models/` on Kuma, code 40503be |
 
 In both `research/` folders, `stage0/` holds the comparisons on validation days, `stage0/sealed/` the final checks on test folds (X5, x20b and x22c), and `sealed/` the test folds of each version. The
-figures for the report are `report/figures/v1_*.png`. Earlier names of these folders, as the record cites them: `laptop`, `kuma_r54` and `task20`.
+figures for the report are `docs/figures/v1_*.png`. Earlier names of these folders, as the record cites them: `laptop`, `kuma_r54` and `task20`.
 
 Left out on purpose:
 - `results/review/` (spectrogram images of false alarms) and `results/fa_analysis/` (per-event
@@ -56,10 +56,10 @@ Scripts that produced the Kuma tables and the false-alarm analyses are in `scrip
 | `tables/v2/averages.csv`, `groups/`, `curves_*/` | these files still call the final model "proposed model", its name when they were made. In `compare_approaches/common_rule.csv`, the rule called `proposed` is the common alarm rule (R84), and no model | |
 | `tables/v2/checks.csv` | 200 numbers of these tables next to their reference (`runs.csv` for a run, the record for an average): 192 are equal, 8 differ for a reason written in the line | `report_tables.py`, every part |
 | [`tables/v2/test_days/`](tables/v2/test_days/) | the final scoring (entry 54): `final_model.json` (frozen thresholds, calibration, fingerprints of the weights), `final_test.json` (passages found and false alarms at the fixed thresholds, curve, per station and engine, for the final model and its two families; second reading without the hum) | `acras-v2 final freeze` and `final score`, Kuma, once |
-| [`report/figures/earlier/v2/`](../report/figures/earlier/v2/) | share of passages detected against false alarms per station-day, validation days: `detection_curves_loop.png` (61 days, one panel per station: LightGBM, first window CNN, first kept sequence network, average of four networks, 0.877), `detection_curves_61days.png` (61 days, the first references), `detection_curves_cnn.png` and `detection_curves.png` (44 days, old alarm rule: first CNNs, then simple models) | `acras-v2 curves` on the laptop |
+| [`docs/figures/earlier/v2/`](../docs/figures/earlier/v2/) | share of passages detected against false alarms per station-day, validation days: `detection_curves_loop.png` (61 days, one panel per station: LightGBM, first window CNN, first kept sequence network, average of four networks, 0.877), `detection_curves_61days.png` (61 days, the first references), `detection_curves_cnn.png` and `detection_curves.png` (44 days, old alarm rule: first CNNs, then simple models) | `acras-v2 curves` on the laptop |
 | [`models/v2_final_model/`](models/v2_final_model/) | the four runs of the [final model](#final-model), 25 MB | trained on Kuma, code 3d60e10 and 5ec2f29 |
 
-The figures made for the report are in [`report/figures/`](../report/figures/): `v2_detection_curve_test_days.png`, `v2_detection_curve_test_days_by_station.png`, `v2_detection_curve_validation.png`, `v2_recall_by_group.png`,
+The figures made for the report are in [`docs/figures/`](../docs/figures/): `v2_detection_curve_test_days.png`, `v2_detection_curve_test_days_by_station.png`, `v2_detection_curve_validation.png`, `v2_recall_by_group.png`,
 `v2_audibility_vs_distance.png` and `v1_to_v2_steps_same_days.png`.
 
 ### Columns of `runs.csv`

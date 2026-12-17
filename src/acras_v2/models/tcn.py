@@ -1,5 +1,5 @@
 """A network that reads a sequence: one output per second, from about the last two minutes
-(report/2_what_worked_what_failed.md, step 10).
+(docs/2_what_worked_what_failed.md, step 10).
 
     model = "tcn" in a run config; trained on Kuma like the CNN (cnn.run_cnn)
 

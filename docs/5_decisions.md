@@ -106,7 +106,7 @@ examples and the first models, R84 to R91 the common scoring and the experiments
 
 - "We" and "our" mean the second approach in these rulings. D1 to D3 are three decision points of the data build (R64, R70).
 - "The spec" in R65 to R69 is the first specification of the second approach. It is not in this repository: its rules are in these rulings and in the [Terms](6_results_guide.md#terms).
-- Experiments are numbered as in [`report/3_all_experiments.md`](3_all_experiments.md#11-second-approach-all-the-experiments).
+- Experiments are numbered as in [`docs/3_all_experiments.md`](3_all_experiments.md#11-second-approach-all-the-experiments).
 - A bare file name such as `signs.py` is a module of `src/acras_v2/` (at its root, in `models/` or in `research/`).
 
 ### R59. Keep partner documents and ACRAS data out of git
@@ -184,7 +184,7 @@ the data through the ACRAS API instead.
   before downloading acoustic data.
 - **Day selection:** training days enriched in propeller passages and bad weather; test days drawn at random per
   season, not enriched, so false alarms per day reflect real conditions.
-- **Event-level evaluation:** passages, detected passages and false alarms as defined in `README.md#terms`; curve of
+- **Event-level evaluation:** passages, detected passages and false alarms as defined in the [Terms](6_results_guide.md#terms); curve of
   % passages detected vs false alarms per station per day (log x-axis).
 - **Deliverable to IAV:** a Python class fed with SONIC messages, plus a demo on a replayed window.
 - **Storage:** compressed raw API cache; one frame array per station-day; labels in a separate table per
@@ -207,7 +207,7 @@ the data through the ACRAS API instead.
 
 ### R64. First look at the API: go (D1), 60 days (D2)
 
-Facts in `report/4_data_and_preprocessing.md`.
+Facts in `docs/4_data_and_preprocessing.md`.
 
 - **D1: go, far radius 8 km** (was 10 km). Why: our account only sees flights inside the "Genève" zone box, whose
   edge is 8.1 km from each station on one side, so 8 km is the largest radius fully covered by the flight data. A
@@ -308,7 +308,7 @@ Recommendation: the redefinition, since the weather shortcut would produce exact
   line of 40 to 500 Hz above a ±5 min per-bin background, after a 5 s average. Chosen over 1 s and 9 s averages on
   one training day, 2025-08-11 (best separation of close passages from background). Deliberately simple and non-causal: it is an
   analysis for the far radius, not a detector, and gives a lower bound on the audible range. Table: section "Audibility vs
-  distance" of `report/4_data_and_preprocessing.md`.
+  distance" of `docs/4_data_and_preprocessing.md`.
 - **Why there is no sharp limit of hearing:** a source that spreads its sound in all directions loses 20·log₁₀(r₂/r₁) dB, which is 6 dB
   from 5 to 10 km; the air absorbs about 0.4 to 1 dB/km more at 125 to 250 Hz. Wind and temperature gradients move the limit by
   more than distance does.
@@ -356,7 +356,7 @@ Recommendation: the redefinition, since the weather shortcut would produce exact
   be leakage. Fixed: `evaluate` takes a `threshold`, and refuses test days without one.
 - **Model order:** constant (B0), strongest line (B1), logistic regression, LightGBM, then a small CNN. The three
   weather variants and the meteo-only diagnostic are dropped to make room (replaces R62). Why the CNN is not optional: the results of the first approach show a CNN clearly ahead of boosted
-  trees on simple features. Details, settings to test and leakage rules in `report/2_what_worked_what_failed.md`.
+  trees on simple features. Details, settings to test and leakage rules in `docs/2_what_worked_what_failed.md`.
 
 ### R72. Station-days with a sensor fault left out
 
@@ -470,7 +470,7 @@ Recommendation: the redefinition, since the weather shortcut would produce exact
   starting values, never tuned (experiment 11 tested the CNN only).
 - **Result:** score 0.647 for LightGBM, 0.252 for logistic regression, 0.040 for the strongest line alone. Controls: 0.002
   with detections shifted by one hour, 0.010 with shuffled labels. Details in
-  `report/3_all_experiments.md`.
+  `docs/3_all_experiments.md`.
 - **Extra hours:** downloaded with the 10 minutes before each passage, pistons first, station-days in random order so that a
   partial download still covers the whole period.
 - **Open:** averaging the detections over the last 10 s (score 0.700 on validation, not adopted).

@@ -236,7 +236,7 @@ def test_make_figures_draws_the_supervisors_graph(tiny_study_with_eval, monkeypa
     assert points["baseline"]["fa_day"] == pytest.approx(fa_day)
     assert points["baseline"]["recall_core"] == pytest.approx(
         100 * ev["n_core_hit"].sum() / ev["n_core_passes"].sum())
-    assert png == cfg.report_dir() / "figures" / "v1_detection_curve_held_out_days.png" and png.exists()
+    assert png == cfg.docs_dir() / "figures" / "v1_detection_curve_held_out_days.png" and png.exists()
     assert {p.name for p in paths} >= {
         "v1_detection_curve_held_out_days.png", "v1_recall_by_distance.png", "table_station_season.csv",
         "table_period.csv", "table_band.csv", "table_engine.csv"}
@@ -298,7 +298,7 @@ def test_report_commands_target_an_arm(tiny_study_with_eval):
     assert report_cli(cfg, "review-list", "--exp", ARM) == 0  # the bundle evaluate-days read
     assert (res / "manual_check_mo.csv").exists() and not (res / "manual_check.csv").exists()
     assert report_cli(cfg, "figures", "--exp", ARM) == 0
-    figs = cfg.report_dir() / "figures"
+    figs = cfg.docs_dir() / "figures"
     assert (figs / "v1_detection_curve_held_out_days_mo.png").exists() and (res / "table_band_mo.csv").exists()
     assert not (figs / "v1_detection_curve_held_out_days.png").exists()
 

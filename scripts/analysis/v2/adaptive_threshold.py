@@ -1,4 +1,4 @@
-"""Does a threshold that follows the last hour help, as radars do? No training (report/3_all_experiments.md).
+"""Does a threshold that follows the last hour help, as radars do? No training (docs/3_all_experiments.md).
 
     uv run python scripts/analysis/v2/adaptive_threshold.py cnn_1hz+cnn_1hz_seed1+tcn_1hz+tcn_1hz_seed1
 

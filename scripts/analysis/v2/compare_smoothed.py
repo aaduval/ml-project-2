@@ -1,4 +1,4 @@
-"""Runs or averages of runs against a base, as they are and after the 30 s mean of the final model (report/2_what_worked_what_failed.md, step 4b).
+"""Runs or averages of runs against a base, as they are and after the 30 s mean of the final model (docs/2_what_worked_what_failed.md, step 4b).
 
     uv run python scripts/analysis/v2/compare_smoothed.py --base tcn_average tcn_average_seed1 -- tcn_side tcn_side_seed1
     uv run python scripts/analysis/v2/compare_smoothed.py --base a+b+c+d -- e+f+g+h          # averages of the log-odds

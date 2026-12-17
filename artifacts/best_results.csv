@@ -1,7 +1,7 @@
 phase,model,measure,value,interval_95,days,false_alarms,status,source
 v1,"boosted trees, 20 features",recall_core,0.507,,4 held-out days,0.51 per hour,baseline,artifacts/tables/v1/held_out_days/table_period.csv
 v1,CNN as delivered,recall_core,0.808,0.70 to 0.88,"4 held-out days, read once",0.60 per hour,best of v1,artifacts/tables/v1/held_out_days/table_period.csv
-v1,"CNN, mean of six trainings",recall_core,0.848,,"cross-validation, test folds",about 0.9 per hour,best of v1,"report/3_all_experiments.md, section 4.5"
+v1,"CNN, mean of six trainings",recall_core,0.848,,"cross-validation, test folds",about 0.9 per hour,best of v1,"docs/3_all_experiments.md, section 4.5"
 v1 and v2,CNN of v1 as delivered,score,0.533,,26 common days,1 to 20 per station-day,start of the comparison,artifacts/tables/v2/compare_approaches/steps.csv
 v1 and v2,"same network, data, labels, preprocessing and training of v2",score,0.722,,26 common days,1 to 20 per station-day,step,artifacts/tables/v2/compare_approaches/steps.csv
 v1 and v2,final model,score,0.891,,26 common days,1 to 20 per station-day,end of the comparison,artifacts/tables/v2/compare_approaches/steps.csv

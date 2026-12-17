@@ -6,14 +6,14 @@ file: each one downloads and prepares its own, with a personal API key.
 - [Part 1. First approach](#part-1-first-approach-acras-v1): package `acras_v1`, command `acras-v1`, data in `data/` (`ACRAS_DATA_DIR`). Sections 1 to 6.
 - [Part 2. Second approach](#part-2-second-approach-acras-v2): package `acras_v2`, command `acras-v2`, data in `data/v2/` (`ACRAS_V2_DATA_DIR`). Sections 2.0 to 2.10.
 
-Why each step is done this way: the [rulings](../report/5_decisions.md), R1 to R58 for part 1 and R59 to R92 for part 2. Words:
-[Terms](../report/6_results_guide.md#terms) in the root README.
+Why each step is done this way: the [rulings](5_decisions.md), R1 to R58 for part 1 and R59 to R92 for part 2. Words:
+[Terms](6_results_guide.md#terms) in the results guide.
 
 # Part 1. First approach (acras-v1)
 
 How to download and preprocess the ACRAS dataset on a laptop (plan Task 19): download (§3),
 quality gate (§4), preprocessing into labelled training windows (§5), data summary (§6).
-Model training is in the section "Running the code" of the root README (`acras-v1 cv`, `acras-v1 train-final`) and, for the cluster, in `scripts/kuma/`.
+Model training is `acras-v1 cv`, then `acras-v1 train-final`, and, for the cluster, in `scripts/kuma/`.
 
 ## Rules
 
@@ -141,7 +141,7 @@ download do not change: slots use their own radii (`slot_prop_km`, `slot_other_k
 ## 6. Data summary
 
 Write the aggregate numbers from §4 and §5 (passes per station, `delta_s`, label counts, windows per station and label,
-days replaced by the quality gate) to `report/4_data_and_preprocessing.md`, commit it on your own branch and open a PR
+days replaced by the quality gate) to `docs/4_data_and_preprocessing.md`, commit it on your own branch and open a PR
 into `development`. Never commit data files.
 
 ## Known limits
@@ -153,7 +153,7 @@ into `development`. Never commit data files.
 # Part 2. Second approach (acras-v2)
 
 How to download the data, build the labels and the inputs, train, score and use the detector of the second approach. The plan behind these steps is in
-[`report/2_what_worked_what_failed.md`](../report/2_what_worked_what_failed.md).
+[`docs/2_what_worked_what_failed.md`](2_what_worked_what_failed.md).
 
 The steps were run on one laptop, one after the other as the project grew. Nobody has run them again in one go from an empty data folder.
 
@@ -252,7 +252,7 @@ What to expect (aggregate numbers of our build):
 
 | Stage | Number |
 |---|---|
-| `build`, the 60 days chosen first | 120 station-days; their share of valid sound is in [`report/4_data_and_preprocessing.md`](../report/4_data_and_preprocessing.md) |
+| `build`, the 60 days chosen first | 120 station-days; their share of valid sound is in [`docs/4_data_and_preprocessing.md`](4_data_and_preprocessing.md) |
 | `build-extra`, hours with a propeller or a helicopter | 7,368 hours downloaded, 6,844 kept, 471 without sound, 53 faulty (28 min with 6 processes) |
 | `packs` | 32.1 million seconds |
 | Scored passages on the 61 validation days | 1,422: 331 pistons and 1,091 turboprops |
@@ -301,7 +301,7 @@ uv run acras-v2 errors tcn_big64                                                
 uv run acras-v2 curves tcn_big64 cnn_61days lightgbm_61days --out curves.png             # one panel per station
 ```
 
-Without `--out`, `curves` writes `artifacts/figures/v2/detection_curves.png`.
+Without `--out`, `curves` writes `docs/figures/detection_curves.png`.
 
 ## 2.7 Use the final model
 
@@ -328,7 +328,7 @@ uv run python scripts/analysis/v2/report_tables.py curves figures   # or only so
 uv run python scripts/analysis/v2/steps_on_common_days.py           # from the first approach to the final model on the same 26 days, about 5 min
 ```
 
-The last one writes `artifacts/tables/v2/compare_approaches/steps.csv` and `report/figures/v1_to_v2_steps_same_days.png`. It also needs the probabilities of the first approach's CNN
+The last one writes `artifacts/tables/v2/compare_approaches/steps.csv` and `docs/figures/v1_to_v2_steps_same_days.png`. It also needs the probabilities of the first approach's CNN
 on these days (`data/v2/runs/first_cnn/`).
 
 ## 2.9 Data summary
@@ -337,7 +337,7 @@ on these days (`data/v2/runs/first_cnn/`).
 uv run acras-v2 report                  # writes results/data_summary_v2.md
 ```
 
-The file holds aggregate numbers only and is not in git. Its numbers are then copied by hand into the part of [`report/4_data_and_preprocessing.md`](../report/4_data_and_preprocessing.md) about
+The file holds aggregate numbers only and is not in git. Its numbers are then copied by hand into the part of [`docs/4_data_and_preprocessing.md`](4_data_and_preprocessing.md) about
 the second approach: the command does not write there, so that it cannot erase the rest of that page. Run `uv run acras-v2 audibility` before it, for the section on how far a
 propeller stands out.
 
@@ -348,4 +348,4 @@ propeller stands out.
   `artifacts/tables/v2/test_days/final_model.json`.
 - On a day that is not a validation day, the five folds of each run are averaged. This form has not been scored.
 - A few training files are older than the rule that would drop them: see
-  [`report/2_what_worked_what_failed.md`](../report/2_what_worked_what_failed.md#known-flaws-in-the-training-files-and-the-training).
+  [`docs/2_what_worked_what_failed.md`](2_what_worked_what_failed.md#known-flaws-in-the-training-files-and-the-training).

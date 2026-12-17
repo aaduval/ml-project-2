@@ -267,7 +267,7 @@ def _cv_table(cfg: Config) -> pd.DataFrame | None:
 
 
 def make_figures(cfg: Config) -> list[Path]:
-    """Aggregate figures (report/figures/) and tables (results/table_*.csv) from the results of
+    """Aggregate figures (docs/figures/) and tables (results/table_*.csv) from the results of
     each kind that has them; returns the paths written. Every name ends in run_suffix(cfg)
     (empty with the default flags), like the results it reads.
 
@@ -279,7 +279,7 @@ def make_figures(cfg: Config) -> list[Path]:
       table_band (PROP passes) and table_engine (core passes).
     - table_cv: `paired_cv` CNN - baseline per CV fold, plus the energy-only reference row.
     """
-    figs, sfx = cfg.report_dir() / "figures", run_suffix(cfg)
+    figs, sfx = cfg.docs_dir() / "figures", run_suffix(cfg)
     curves, evals = _by_kind(cfg, "curve"), _by_kind(cfg, "eval")
     passes = _by_kind(cfg, "eval_passes")
     written, tables = [], {}

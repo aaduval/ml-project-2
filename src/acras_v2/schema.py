@@ -1,4 +1,4 @@
-"""Table formats shared by the label builder, the dataset and the evaluation (see report/6_results_guide.md#terms).
+"""Table formats shared by the label builder, the dataset and the evaluation (see docs/6_results_guide.md#terms).
 
 Label table: data/v2/labels_elev5/<station>/<YYYY-MM-DD>.parquet, one row per second of the UTC day (86,400 rows).
 

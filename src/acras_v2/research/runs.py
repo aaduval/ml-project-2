@@ -1,5 +1,5 @@
 """Experiments: scoring a run over its folds, comparing two runs, and the results table
-(report/2_what_worked_what_failed.md, step 3).
+(docs/2_what_worked_what_failed.md, step 3).
 
     cfg = load_config("cnn")
     counts = [day_counts(detections_of_fold_k, *load_labels(validation_days_of_fold_k)) for k in range(5)]
@@ -37,7 +37,7 @@ from acras_v2.labels import LABELS_VERSION
 from acras_v2.models.training import SPLITS, fold_days, load_split
 
 TABLES_DIR = ROOT / "artifacts" / "tables" / "v2"
-FIGURES = ROOT / "artifacts" / "figures" / "v2"
+FIGURES = ROOT / "docs" / "figures"
 RUNS_CSV = TABLES_DIR / "runs.csv"
 RUNS_DATA = DATA / "runs"  # counts per day of every run (git-ignored)
 REQUIRED = ("name", "question", "parent", "change", "model", "seed")

@@ -217,7 +217,7 @@ class Config:
     cnn_max_epochs: int = 20
     cnn_patience: int = 3
     data_root: Path | None = None
-    out_root: Path | None = None  # parent of models/, results/, report/; None = the repo root
+    out_root: Path | None = None  # parent of models/, results/, docs/; None = the repo root
 
     def data_dir(self) -> Path:
         """Data directory: explicit root if set, else the module default."""
@@ -232,8 +232,8 @@ class Config:
     def results_dir(self) -> Path:
         return self._out("results")
 
-    def report_dir(self) -> Path:
-        return self._out("report")
+    def docs_dir(self) -> Path:
+        return self._out("docs")
 
 
 CFG = Config()

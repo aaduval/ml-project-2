@@ -507,7 +507,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="bundle whose evaluate-days events to sample (default: models/final, "
                          "with --exp the arm's models/final_{model}{suffix})")
     rl.add_argument("--exp", help=_EXP_HELP)
-    fg = sub.add_parser("figures", help="Report figures and tables -> report/figures/, results/.")
+    fg = sub.add_parser("figures", help="Report figures and tables -> docs/figures/, results/.")
     fg.add_argument("--exp", help=_EXP_HELP)
     return parser
 

@@ -1,4 +1,4 @@
-"""What averaging models and smoothing would bring at the end (report/2_what_worked_what_failed.md: never used to compare experiments).
+"""What averaging models and smoothing would bring at the end (docs/2_what_worked_what_failed.md: never used to compare experiments).
 
     uv run python scripts/analysis/v2/mix_and_smooth.py cnn_base cnn_base+cnn_base_seed1 cnn_base+tcn
 

@@ -2,7 +2,7 @@
 
 Both tables are downloaded by script into data/v2/tables/ with their release information and never committed
 (licences: ICAO personal non-commercial use without redistribution; OpenSky non-profit research, cite
-Schäfer et al., IPSN 2014). See report/4_data_and_preprocessing.md.
+Schäfer et al., IPSN 2014). See docs/4_data_and_preprocessing.md.
 
 Class rule: description class L, S or A with engine letter P, T or E = propeller aircraft;
 class H = helicopter; engine J = jet; anything else or missing = unknown.

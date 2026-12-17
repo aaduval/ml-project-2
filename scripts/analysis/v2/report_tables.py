@@ -6,7 +6,7 @@
 
 Parts: curves, groups, averages, seeds, history, two_approaches, false_alarms, audibility, experiments, figures.
 
-Writes aggregate numbers only, to artifacts/tables/v2/ (csv) and report/figures/v2_*.png. Never an aircraft
+Writes aggregate numbers only, to artifacts/tables/v2/ (csv) and docs/figures/v2_*.png. Never an aircraft
 address, a single passage or alarm, a time, or a value per second. Trains nothing and writes nothing in the data folder.
 `figures` and `experiments` read only files of the repository, so the figures can be drawn again without the data.
 
@@ -21,7 +21,7 @@ Reads, in the data folder (git-ignored, on the laptop that holds the data):
 - false_alarm_audio/aircraft.parquet: the closest aircraft of each false alarm (false_alarm_aircraft.py);
 - derived/audibility.parquet: the line excess of the seconds around passages (research/audibility.py).
 Reads, in the repository: artifacts/tables/v2/runs.csv, artifacts/models/v2_final_model/<run>/cnn_meta_*.json (training
-log), report/3_all_experiments.md (to check experiments.csv).
+log), docs/3_all_experiments.md (to check experiments.csv).
 
 Validation days only: nothing here reads the 12 test days (see final_test.py). Every model is scored by the functions of
 the project (research.runs.recalls, compare, of_station; final_model.averaged and smoothed through mix_and_smooth.py).
@@ -66,9 +66,9 @@ from acras_v2.research.runs import (
     split_name,
 )
 
-FIGURES = ROOT / "report" / "figures"
-RECORD = ROOT / "report" / "3_all_experiments.md"
-DECISIONS = "report/5_decisions.md"
+FIGURES = ROOT / "docs" / "figures"
+RECORD = ROOT / "docs" / "3_all_experiments.md"
+DECISIONS = "docs/5_decisions.md"
 CACHE = DERIVED / "smoothed_counts"  # written by compare_smoothed.py; read only here
 STATIONS = {"ACRAS1-8": "Sauverny", "ACRAS2-8": "Tannay"}
 RECALLS = [f"recall_{r:g}fa" for r in OPERATING_POINTS]  # the names of runs.csv

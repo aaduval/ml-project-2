@@ -144,8 +144,8 @@ def test_output_dirs_default_to_repo_and_follow_out_root(tmp_path):
     assert CFG.models_dir().name == "models"
     assert (CFG.models_dir().parent / "pyproject.toml").exists()
     cfg = replace(CFG, out_root=tmp_path)
-    assert (cfg.models_dir(), cfg.results_dir(), cfg.report_dir()) == (
-        tmp_path / "models", tmp_path / "results", tmp_path / "report",
+    assert (cfg.models_dir(), cfg.results_dir(), cfg.docs_dir()) == (
+        tmp_path / "models", tmp_path / "results", tmp_path / "docs",
     )
 
 

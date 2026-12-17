@@ -4,7 +4,7 @@
 
 Days: the 26 validation days that are more than one day away from every day the first approach used (compare_approaches.py).
 Every model is scored on the seconds that all of them scored, and no network is scored on a day it was trained on. Writes
-artifacts/tables/v2/compare_approaches/steps.csv and report/figures/v1_to_v2_steps_same_days.png. The choices of the second
+artifacts/tables/v2/compare_approaches/steps.csv and docs/figures/v1_to_v2_steps_same_days.png. The choices of the second
 approach were made on validation days that hold these 26, so its last steps are a little optimistic.
 """
 

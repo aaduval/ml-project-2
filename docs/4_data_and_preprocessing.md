@@ -3,7 +3,7 @@
 What data the project uses, where it comes from, what is wrong with it and what the models read. Aggregate numbers only: the data itself, the aircraft
 identifiers and the partner documents are not in git. Both approaches use the same two stations (Sauverny ACRAS1-8, Tannay ACRAS2-8) and the same API, but
 not the same days, labels or files. The choices cited (R1 to R92) are in the [rulings](5_decisions.md), the experiments in
-[`3_all_experiments.md`](3_all_experiments.md), the commands in [`docs/runbook.md`](../docs/runbook.md).
+[`3_all_experiments.md`](3_all_experiments.md), the commands in [`docs/runbook.md`](runbook.md).
 
 **Contents**
 
@@ -28,7 +28,7 @@ not the same days, labels or files. The choices cited (R1 to R92) are in the [ru
 
 Data run on one laptop, following `docs/runbook.md` §1 to §5 with 26 study weeks
 (13 summer, 13 winter; ruling R35). Aggregate numbers only; no data files are committed. The rulings cited are in
-`report/5_decisions.md`.
+`docs/5_decisions.md`.
 
 **Updated for ruling R43 (5 km training radius).** Calibration, labels, noise maps and
 training windows were regenerated with core radii of 5 km for PROP and JET and 3 km

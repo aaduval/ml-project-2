@@ -2,7 +2,7 @@
 
     uv run python scripts/analysis/v2/short_passages.py tcn_big64+tcn_big64_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1
 
-The flight feed sometimes repeats an old position with a new time ("Ghost positions", end of report/3_all_experiments.md): the aircraft seems to
+The flight feed sometimes repeats an old position with a new time ("Ghost positions", end of docs/3_all_experiments.md): the aircraft seems to
 jump back, and a short passage appears where nothing flies. For each scorable passage of the 61 validation days: the
 positions received from 60 s before it to 60 s after it, and
     ghost     a step backwards to a place where the aircraft was at least 5 s before, or a speed no such aircraft reaches

@@ -35,4 +35,4 @@ p = predict(sonic_records, "ACRAS2-8", model_dir=Path("artifacts/models/v1_cnn")
 
 `sonic_records` is a reply of the API. Give at least 60 s of earlier sound (600 s recommended).
 
-More on both: [Delivered models](../../report/6_results_guide.md#10-delivered-models).
+More on both: [Delivered models](../../docs/6_results_guide.md#10-delivered-models).

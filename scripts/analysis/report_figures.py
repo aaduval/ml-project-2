@@ -32,7 +32,7 @@ STYLE = {
 
 def save(fig: plt.Figure, name: str) -> None:
     fig.tight_layout(pad=0.3)
-    fig.savefig(ROOT / "report" / "figures" / f"{name}.pdf")
+    fig.savefig(ROOT / "docs" / "figures" / f"{name}.pdf")
     plt.close(fig)
 
 

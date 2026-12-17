@@ -1,4 +1,4 @@
-"""Do the eight microphones, taken apart, hear the pistons that leave no visible sign? (report/3_all_experiments.md)
+"""Do the eight microphones, taken apart, hear the pistons that leave no visible sign? (docs/3_all_experiments.md)
 
     uv run python scripts/analysis/v2/eight_microphones.py download     # WAV clips of one minute, data/v2/audio_clips (never in git)
     uv run python scripts/analysis/v2/eight_microphones.py compare
