@@ -1,0 +1,11 @@
+name = "cnn_log"
+question = "Does the logarithmic scale help the window CNN too?"
+parent = "cnn_base"
+change = "frequencies that grow by 2% per band instead of 5 Hz bands"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+
+inputs = ["log", "d"]

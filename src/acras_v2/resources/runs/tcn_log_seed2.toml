@@ -1,0 +1,11 @@
+name = "tcn_log_seed2"
+question = "Do inputs that bring out the lines of an engine help with faint pistons?"
+parent = "tcn_average_seed2"
+change = "frequencies that grow by 2% per band instead of 5 Hz bands"
+model = "tcn"
+seed = 2
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]

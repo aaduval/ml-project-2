@@ -1,0 +1,11 @@
+name = "tcn_average_decay"
+question = "Do averaged weights and a decaying learning rate add up?"
+parent = "tcn_average"
+change = "learning rate down to 0 along a half cosine, on top of the averaged weights"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+decay = true

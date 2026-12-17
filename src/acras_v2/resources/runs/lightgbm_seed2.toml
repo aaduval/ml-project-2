@@ -1,0 +1,6 @@
+name = "lightgbm_seed2"
+question = "How noisy is LightGBM from one seed to the next?"
+parent = "lightgbm"
+change = "seed 2"
+model = "lightgbm"
+seed = 2

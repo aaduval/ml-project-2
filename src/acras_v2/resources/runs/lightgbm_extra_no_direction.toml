@@ -1,0 +1,8 @@
+name = "lightgbm_extra_no_direction"
+question = "What does direction add?"
+parent = "lightgbm_extra"
+change = "without the 7 direction features"
+model = "lightgbm"
+seed = 0
+extra = true
+without = ["elevation_deg", "elevation_spread_deg", "elevation_change_deg", "azimuth_speed_deg_s", "azimuth_jumps_deg", "direction_peak", "direction_contrast"]

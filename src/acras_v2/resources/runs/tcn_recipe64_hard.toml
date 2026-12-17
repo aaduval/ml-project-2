@@ -1,0 +1,18 @@
+name = "tcn_recipe64_hard"
+question = "Do still harder examples help, with a long training?"
+parent = "tcn_recipe64"
+change = "mix 0.8, weakened by up to 15 dB, frequencies moved by up to 8%, two hidden parts, level changed by up to 5 dB"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+mix = 0.8
+weaken_db = 15.0
+stretch = 0.08
+mask = 2
+shift_db = 5.0
+epochs = 64

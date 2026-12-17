@@ -1,0 +1,18 @@
+name = "tcn_recipe32_late60"
+question = "What is a later answer worth with the full recipe?"
+parent = "tcn_recipe32"
+change = "the probability of a second is given 60 s later"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 32
+late = 60

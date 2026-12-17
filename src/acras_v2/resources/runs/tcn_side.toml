@@ -1,0 +1,11 @@
+name = "tcn_side"
+question = "Does learning about the other aircraft help?"
+parent = "tcn_average"
+change = "four side tasks: propeller within 10 km, jet, helicopter, closeness"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+side = 0.3

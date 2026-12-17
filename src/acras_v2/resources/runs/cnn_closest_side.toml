@@ -1,0 +1,12 @@
+name = "cnn_closest_side"
+question = "Do the side tasks help the window CNN too?"
+parent = "cnn_closest1"
+change = "four side tasks: propeller within 10 km, jet, helicopter, closeness"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+
+closest_km = 1.0
+side = 0.3

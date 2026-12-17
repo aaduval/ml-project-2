@@ -1,0 +1,17 @@
+name = "cnn_recipe64_maps_seed1"
+question = "What does the window CNN give with everything that helped?"
+parent = "cnn_recipe32_maps_seed1"
+change = "64 passes instead of 32"
+model = "cnn"
+seed = 1
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "dir"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 64

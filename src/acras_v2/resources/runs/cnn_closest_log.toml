@@ -1,0 +1,12 @@
+name = "cnn_closest_log"
+question = "Does the logarithmic scale add to the passage weights, for the window CNN?"
+parent = "cnn_closest1"
+change = "frequencies that grow by 2% per band instead of 5 Hz bands"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+
+inputs = ["log", "d"]
+closest_km = 1.0

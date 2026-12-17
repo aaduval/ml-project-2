@@ -1,0 +1,10 @@
+name = "cnn_drop_faint"
+question = "Does the CNN learn better without the passages that leave no visible sign?"
+parent = "cnn_base"
+change = "passages with neither direction nor tonal line left out of the training"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+drop_faint = true

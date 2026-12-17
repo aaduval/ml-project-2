@@ -1,0 +1,11 @@
+name = "tcn_channels"
+question = "Which settings of the sequence network matter?"
+parent = "tcn_average"
+change = "twice the filters in the frequency blocks"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+channels = [32, 64, 64, 64]

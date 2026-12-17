@@ -1,0 +1,10 @@
+name = "cnn_epochs16_seed1"
+question = "Are model size and learning rate right?"
+parent = "cnn_seed1"
+change = "16 passes instead of 8"
+model = "cnn"
+seed = 1
+extra = true
+
+[settings]
+epochs = 16

@@ -1,0 +1,10 @@
+name = "cnn_vlf"
+question = "Do the very low frequencies (0 to 40 Hz) help?"
+parent = "cnn_base"
+change = "VLF spectrogram in its own branch, hidden in 15% of the training windows"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+inputs = ["z", "d", "vlf"]

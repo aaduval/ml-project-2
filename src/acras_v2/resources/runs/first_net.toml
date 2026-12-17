@@ -1,0 +1,13 @@
+name = "first_net"
+question = "Does the gain over the first approach come from the data or from the network?"
+parent = "cnn_base"
+change = "the network of the first approach (48,289 weights, 20 s, VLF and direction maps) trained on the new data with the new procedure"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+network = "first_cnn"
+inputs = ["z", "vlf", "dir"]
+window = 20
+batch = 128

@@ -1,0 +1,17 @@
+name = "tcn_recipe64"
+question = "How long can the recipe be trained, now that the examples change at each pass?"
+parent = "tcn_recipe"
+change = "64 passes instead of 16"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 64

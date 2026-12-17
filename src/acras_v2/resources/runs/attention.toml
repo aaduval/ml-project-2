@@ -1,0 +1,11 @@
+name = "attention"
+question = "Does another kind of memory do better, or make different mistakes?"
+parent = "tcn_average"
+change = "two attention layers over the past instead of the dilated convolutions"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+memory = "attention"

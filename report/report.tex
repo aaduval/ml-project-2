@@ -1,0 +1,297 @@
+% CS-433 project 2 report, from the course template (epfml/ML_course, projects/project1/latex-example-paper).
+% At most 4 pages up to the conclusion. Ethical risks, acknowledgements, references and appendix go on extra pages.
+% Numbers come from the result tables of the repository; no aircraft address, no recording.
+\documentclass[10pt,conference,compsocconf]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\graphicspath{{figures/}}
+\newcommand{\km}{\,km}
+\newcommand{\Hz}{\,Hz}
+\newcommand{\s}{\,s}
+
+\begin{document}
+\title{Hearing Propellers: Detecting Propeller Aircraft\\with Passive Acoustic Stations near Geneva Airport}
+
+\author{
+  Anthonin Duval, Balthazar Bolze, Jaafar FILALI\\
+  \textit{CS-433 Machine Learning, EPFL, Switzerland}\\
+  \textit{Hosting partner: IAV S\`arl, Tannay (ACRAS project, with armasuisse)}
+}
+
+\maketitle
+\pagestyle{plain}
+\thispagestyle{plain}
+
+\begin{abstract}
+Two microphone arrays near Geneva airport record sound all day long. We build a detector that gives, at every second, the probability that a propeller aircraft is within 5\km{} of a station. A first approach, a small convolutional network trained on sound around known flights, beat boosted trees and then reached a ceiling: three improvements measured on validation days vanished on the final check. A second approach rebuilt the data, the labels and the evaluation. On common days, the same network trained on the new data goes from 53\% to 72\% of the passages found (mean over 1 to 20 false alarms per day), about half of the total gain. Controlled experiments then led to an average of four networks of two kinds. On 12 whole days kept closed until the end, it finds 86\% of the propeller passages with 1.6 false alarms per station and per day. What it misses is mostly piston aircraft, and aircraft that are far away or low on the horizon.
+\end{abstract}
+
+\section{Introduction}
+Radar and ADS-B, the position signal that aircraft broadcast, both have gaps: a light aircraft without a transponder is invisible to ADS-B. Sound cannot be switched off. The ACRAS project of IAV and armasuisse tests ground stations of eight microphones that listen for aircraft. Two of them, in Sauverny (ACRAS1-8) and Tannay (ACRAS2-8), stand 3.8\km{} apart near Geneva airport. Our task is the propeller detector: at each second and for each station, give the probability that a propeller aircraft, turboprop or piston, is close. A person reads it next to the outputs of the jet and helicopter detectors of two other teams.
+
+Earlier work trains networks on short clips of low aircraft labelled with ADS-B~\cite{downward2023aerosonicdb}. Our problem differs in two ways. The detector runs on whole days, where only 1 to 1.5\% of the seconds are positive. And most flights near an airport are jets, with road and rail noise at Tannay.
+
+The story of this project has two parts. We first built a detector that reached a ceiling. We then asked whether the network or everything around it was the limit, and started again from the raw data. Our contributions are: (i) an evaluation by events on whole days, with a fixed rule to accept a change; (ii) a measure of what the data and the network each bring; (iii) a detector tested once on 12 closed days; (iv) an analysis of what it misses and of what its false alarms are.
+
+\section{Data and labels}
+\label{sec:data}
+\textbf{Sound.} The stations send one record per second: a spectrum with 1\Hz{} bins up to 800\Hz{}, and how strongly coherent sound arrives from each azimuth (180 bins) and elevation (45 bins). The period covers June 2025 to December 2026.
+
+\textbf{Labels} come from flight tracks. A second is \emph{positive} if a propeller aircraft is within 5\km{}, the radius advised by IAV, and at least 5$^\circ$ above the horizon, at the time the sound left it. It is \emph{ignored}, in training and in scores, if the aircraft is between 5 and 10\km{} or lower than 5$^\circ$, if an aircraft of unknown type is within 10\km{}, or near a gap in the flight data. Every other second is \emph{negative}, jets included. A \emph{passage} is a stretch of positive seconds of one aircraft.
+
+\textbf{Splits.} Neighbouring seconds are far from independent, so we split by whole day, both stations together. 61 days form five folds (1,422 passages, 331 of pistons). Every hour with a propeller or a helicopter from 384 other days is used for training only, about 8,000 passages per fold. Days next to a scored day leave the training. 12 days, 3 drawn at random per season, stayed closed until the final model was frozen.
+
+\textbf{Preprocessing.} We keep 40 to 800\Hz{} and subtract from each bin the median of its past 10 minutes, so 0\,dB means ``as loud as usual here''. The new CNN first read 152 bands of 5\Hz{}; the final networks read 152 bands that grow by 2\% each. The direction is always relative. The absolute azimuth alone, without any sound, separates propellers from the rest at Sauverny with an area under the ROC curve of 0.71: a model that sees it learns the flight paths of the site, a spurious correlation that fails at the next one.
+
+\section{Methods}
+\label{sec:methods}
+\subsection{How we measure}
+Accuracy is useless here: always answering ``no'' is right on more than 98\% of the seconds. We count events. Seconds above a threshold form alarms; alarms at most 5\s{} apart are joined and those under 3\s{} dropped. An alarm finds a passage if it touches it within 10\s{}; an alarm on negative seconds only is false. Our \textbf{score} is the mean share of passages found at 1, 2, 5, 10 and 20 false alarms per station-day.
+
+\textbf{Accepting a change.} Choosing the best of $K$ models on the same data has a price. For $K$ models, $n$ independent samples and a loss in $[0,1]$, all the true risks are within
+\begin{equation}
+\sqrt{\ln(2K/\delta)/(2n)}
+\label{eq:bound}
+\end{equation}
+of the measured ones with probability $1-\delta$~\cite[Lec.~4a]{cs433}. The bound grows slowly with $K$, but $n$ is small for us: the passages of one day share their weather and their traffic. We therefore change one thing at a time and keep it (two exceptions are in the appendix) only if the 95\% interval of its gain is above zero (paired bootstrap over days~\cite{efron1993bootstrap}), if at least 4 of 5 folds improve, if no station loses more than 0.03, and, for gains under 0.02, if a second seed agrees.
+
+\subsection{Baselines}
+We climb from simple to complex: a constant; the strength of the strongest narrow line in the spectrum; logistic regression on 37 hand-made features of the last 30\s{} (loudness per band, lines, harmonics, relative direction); and gradient-boosted trees (LightGBM~\cite{ke2017lightgbm}) on the same features, with 400 trees, 31 leaves and a learning rate of 0.05.
+
+\subsection{Networks}
+All networks minimise the binary cross-entropy, the negative log-likelihood of a Bernoulli model as in logistic regression, with Adam~\cite{kingma2015adam} and a learning rate of $10^{-3}$. In the second approach, each pass draws a new fifth of the positive seconds and 3 negatives for each, a quarter of them loud and a quarter with a jet or a helicopter close.
+
+\textbf{First network} (first approach): 20\s{} windows, one branch of convolutions for the spectrum and one for the direction, averaged over time and frequency; 48,289 weights.
+
+\textbf{Window network} (CNN): the last 30\s{} as an image. Four blocks (3$\times$3 convolution, batch normalisation~\cite{ioffe2015batch}, ReLU, max pooling; 16, 32, 64 and 64 filters), then a dense layer of 64 units. Unlike the first network, it keeps the position in frequency. The final version also has two branches for full maps of azimuth and elevation, the azimuth turned around the main direction of the sound; 154,817 weights.
+
+\textbf{Sequence network} (TCN~\cite{bai2018tcn}): the same kind of blocks (32, 64, 64 and 64 filters) pool in frequency only. Six residual blocks of width 128, with causal convolutions dilated by 1 to 32\s{}, then give every second a memory of 135\s{}. The loss covers all the seconds of 240\s{} sequences; 465,089 weights.
+
+\subsection{Final detector}
+The log-odds of two window networks and two sequence networks (two seeds each) are averaged, then averaged over the last 30\s{}. Platt scaling~\cite{platt1999probabilistic}, fitted on validation days, turns the result into a probability. Only past sound is used, so the detector can run live.
+
+\section{Results}
+\label{sec:results}
+\subsection{The first approach and its ceiling}
+The first approach used sound around the known flights of 29 weeks, and aircraft above 15$^\circ$. On 4 held-out days, its CNN found 59 of 73 passages (81\%) at 0.60 false alarms per hour, against 37 (51\%) at 0.51 for boosted trees. Before reading these days, we had tried to improve it at the rate where it was tuned, about 1 false alarm per hour. On validation days, averaging it with the trees, giving it a recurrent memory, and training it on its own false alarms gained 3.5, 3.1 and 4.1 points. On test folds read once, the gains were 0.9, 0.6 and 0.2 points ($p = 0.44$, $0.73$, $0.72$). This is what (\ref{eq:bound}) warns about: the best of many tries on few passages is partly the luckiest one. The rule of Section~\ref{sec:methods} answers this problem.
+
+\subsection{Was it the network or the data?}
+To find out, we trained the \emph{same} first network with the new data, labels, preprocessing and training. Fig.~\ref{fig:steps} compares all the steps on 26 common days. The score, which is not comparable with the 81\% above, goes from 0.533 to 0.722, a gain of 0.188 (0.142 to 0.231) without changing one layer. The new CNN adds 0.069 (0.045 to 0.097). So about half of the total gain came without a new network. The test does not separate data, labels and training. One part was measured alone: without the extra hours, the new CNN loses 7.9 points and is hardly better than the trees (Table~\ref{tab:ladder}). The trees gain nothing from these hours. This fits the bias-variance picture~\cite[Lec.~4b]{cs433}: fixed features limit what more data can teach, while the network was limited by its data.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{steps}
+  \caption{Score of each step on the same 26 days (598 passages), with the same rules. Changing the data and the training of an unchanged network brings about half of the total gain. Our choices were made on validation days that include these, so the second approach (purple) is slightly favoured.}
+  \label{fig:steps}
+\end{figure}
+
+\begin{table}[tbp]
+  \centering
+  \caption{From a constant to the final detector. Share of passages found (\%) at 1, 5 and 20 false alarms per station-day, and score. Rows of different blocks use different days.}
+  \label{tab:ladder}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    Model & 1 & 5 & 20 & Score \\
+    \midrule
+    \multicolumn{5}{l}{\emph{44 validation days}} \\
+    Constant & 0 & 0 & 0 & 0.000 \\
+    Strongest line & 1 & 4 & 14 & 0.057 \\
+    Logistic regression, 37 features & 18 & 36 & 52 & 0.346 \\
+    LightGBM, 37 features & 57 & 72 & 84 & 0.712 \\
+    LightGBM, with extra hours & 57 & 73 & 84 & 0.713 \\
+    New CNN, without extra hours & 57 & 77 & 85 & 0.732 \\
+    New CNN, with extra hours & 72 & 82 & 89 & 0.811 \\
+    \midrule
+    \multicolumn{5}{l}{\emph{61 validation days}} \\
+    LightGBM, with extra hours & 56 & 74 & 86 & 0.722 \\
+    New CNN (mean of 3 seeds) & 71 & 84 & 90 & 0.817 \\
+    \textbf{Final detector} & \textbf{86} & \textbf{92} & \textbf{95} & \textbf{0.910} \\
+    \midrule
+    \multicolumn{5}{l}{\emph{12 test days, scored once}} \\
+    \textbf{Final detector} & \textbf{84} & \textbf{90} & \textbf{92} & \textbf{0.889} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{One change at a time}
+Each experiment aimed at one weakness seen in the errors. Table~\ref{tab:ablation} gives the main ones, out of 98 settings scored on the 61 days.
+
+\textbf{Do not ask for the impossible.} We count passages, yet the loss asked for a ``yes'' at every second, even at 5\km{} where nothing can be heard. Weighting a positive second by $e^{-(d-d_{\min})}$, with $d$ the distance in km and $d_{\min}$ the closest approach (floor at 0.1), gains 1.7 points.
+
+\textbf{Match the convolution to the physics.} A faster propeller multiplies all its harmonics by one factor. On a logarithmic axis this is a shift, and convolutions are equivariant to shifts: a filter learned at 80\Hz{} works at 120\Hz{}. Gain: 1.2 points, with a fifth of the size of the 1\Hz{} input.
+
+\textbf{Overfitting first, capacity second.} The sequence network learned its examples by heart after 8 passes, and neither dropout nor more filters helped. We then made each pass different: half of the sequences are mixed with another one and weakened by up to 10\,dB, all frequencies move by up to 5\%, a part is hidden as in SpecAugment~\cite{park2019specaugment}. With this augmentation, 32 then 64 passes gain 1.8 points, and only then does doubling the filters help (0.7). At 128 passes the training loss still falls and the score drops: overfitting is back. Direction maps follow the same logic: they gain 2.2 points for the CNN once the examples change at each pass, and nothing proven before.
+
+\textbf{Reduce the variance.} Averaging the weights over the last 1,000 steps or so removes the noise of the last gradient steps (1.7 points for the TCN). The two families make different errors, so averaging four networks brings 0.901 against 0.884 for the best single one, and the 30\s{} mean brings 0.910.
+
+\begin{table}[tbp]
+  \centering
+  \caption{Main changes, gain in score in points with its 95\% interval, and folds improved. Each one is measured against the base of its time, on 44 days for the first two rows and on 61 for the others.}
+  \label{tab:ablation}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{llcc}
+    \toprule
+    Change & Network & Gain & Folds \\
+    \midrule
+    \multicolumn{4}{l}{\emph{Kept}} \\
+    Extra hours in training & CNN & $+7.9$ (5.9, 10.3) & 5/5 \\
+    Position in frequency kept & CNN & $+2.0$ (0.5, 3.3) & 5/5 \\
+    Averaged weights & TCN & $+1.7$ (1.1, 2.4) & 5/5 \\
+    Clearest seconds count more & TCN & $+1.7$ (1.1, 2.2) & 5/5 \\
+    Logarithmic frequencies & TCN & $+1.2$ (0.6, 1.7) & 5/5 \\
+    Augmentation, 32 passes & TCN & $+1.2$ (0.7, 1.8) & 5/5 \\
+    64 passes instead of 32 & TCN & $+0.6$ (0.2, 1.0) & 5/5 \\
+    Twice the filters & TCN & $+0.7$ (0.1, 1.1) & 4/5 \\
+    Direction maps & CNN & $+2.2$ (1.3, 3.1) & 5/5 \\
+    \midrule
+    \multicolumn{4}{l}{\emph{Not kept}} \\
+    Spectrum from 0 to 40\Hz{} & CNN & $+0.5$ ($-0.7$, 1.4) & 4/5 \\
+    852 more passages (summer) & CNN & $+0.5$ ($-0.2$, 1.4) & 4/5 \\
+    GRU instead of the TCN memory & TCN & $-0.7$ ($-1.5$, 0.2) & 1/5 \\
+    128 passes instead of 64 & TCN & $-0.8$ ($-1.3$, $-0.2$) & 0/5 \\
+    Training on its own false alarms & TCN & $-1.7$ ($-2.9$, $-1.0$) & 0/5 \\
+    Pistons weighted 3 times more & CNN & $-2.6$ ($-3.7$, $-1.7$) & 0/5 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{The closed days}
+We froze the networks, the thresholds and the calibration, then scored the 12 test days once. The score is \textbf{0.889} (0.812 to 0.939), against 0.910 on validation. The small drop is expected after 98 settings compared on the same days. With the threshold that aimed at 1 false alarm per station-day, the detector finds \textbf{86\%} of the 210 passages (78 to 91\%, mean of the five versions trained on the folds) and gives 1.6 false alarms (1.0 to 2.2). Thresholds read on a few days are a little too low for new ones, at every rate we aimed at (Fig.~\ref{fig:curves}). The Brier score of the probability is 0.0040, 55\% better than always giving the base rate.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\columnwidth]{curves}
+  \caption{Detection curves. Validation: 61 days, thresholds read on the scored days. Test: 12 closed days, thresholds fixed before on the validation days, with 95\% intervals over days; each point lies at the rate obtained. The axis starts at 50\%.}
+  \label{fig:curves}
+\end{figure}
+
+\section{Discussion}
+\textbf{What is missed.} On validation days, the final score is 0.958 for turboprops and 0.750 for pistons, 0.963 above 15$^\circ$ and 0.483 between 5 and 10$^\circ$. A low aircraft is far, and its sound skims the ground. Some of these passages leave no sign that we could measure in the spectrum, nor in the raw signal of the eight microphones. About 55\% of the extra passages are of one type, the PC-12, so the networks heard little variety. Simply weighting pistons more only moves errors to the turboprops.
+
+\textbf{What the false alarms are.} Jets are not the cause: one is within 5\km{} during 23\% of the surest false alarms, and during 37\% of random moments. The two stations give a better clue. At 5 false alarms per day, when one station gives a false alarm the other one rings within 3 minutes in 19\% of the cases, against 3\% by chance and 59\% for real passages. We estimate that 29\% (19 to 38\%) of these false alarms are real aircraft without ADS-B. Our labels, and so our scores, are limited by the flight data.
+
+\textbf{Limits.} We did not test the final detector at a station it never heard. For the first network, a threshold chosen at Sauverny gave 8.5 false alarms per hour at Tannay, so a new site needs days of its own to set the threshold. The intervals cover the choice of the days, and only partly the randomness of the training.
+
+\textbf{Next steps.} Connect the detector to the live stream; have the 521 saved false alarms judged by ear; drop the positions that contradict the flight track; merge with the jet and helicopter teams into one classifier with four classes. Answering 30\s{} later already gives 0.916 on validation, if the user accepts the delay.
+
+\section{Conclusion}
+A detector of propeller aircraft built from sound alone finds 86\% of the passages on days it never heard, with 1.6 false alarms per station and per day. The largest single step came from the data, the labels and the training of an unchanged network. The next ones came from small, controlled changes, each tied to a precise weakness. A strict rule to accept them, and days kept closed until the end, are what make the final number believable.
+
+\section*{Ethical risks}
+\textbf{Risk: dual use.} The stations come from a surveillance project supported by armasuisse, the Swiss defence procurement office. Our detector could become one link in a chain that identifies, and possibly targets, aircraft. Those directly affected are pilots and passengers, above all of light aircraft without a transponder: the detector makes visible people who are invisible today, some for good reasons. The worst impact, a civil aircraft taken for a threat, is severe. We judge it unlikely at this stage: the range is 5\km{}, and the output names a class, never an aircraft or a person. It would become more likely if the output triggered an action without a human. Dual use of models built for harmless purposes is documented in other fields~\cite{urbina2022dual}. People living near a station are a second group: raw sound can contain voices.
+
+\textbf{Evaluation.} We measured how the errors are shared between groups, as fairness criteria suggest~\cite[Lec.~10a]{cs433}. On the test days, at the same threshold, 92\% of the turboprops are found and 64\% of the pistons. An average would hide this: someone who reads ``no alarm'' as ``nobody there'' is wrong mostly about small private aircraft. We also estimated, on validation days, that 29\% of the false alarms at 5 per day may be real aircraft, so ``false'' does not mean ``nothing''.
+
+\textbf{What we changed.} The output is a calibrated probability for a person to read, with no automatic decision. Errors are reported per group and with the whole detection curve, so that a user sees the limits. The networks read one spectrum per second, too coarse to understand speech; the short raw clips we saved stay on one laptop. We publish neither aircraft addresses nor sound. \textbf{What we could not change} is the later use of the detector: that depends on the partner, and the only barrier on our side is to state clearly what it must not be used for, namely any automatic action against an aircraft.
+
+\section*{Acknowledgements}
+We thank Vincent Chritin and Eric Van Lancker (IAV) for the data and their advice, Beat Ott (armasuisse), the CS-433 teaching team, and SCITAS for the Kuma cluster.
+
+\bibliographystyle{IEEEtran}
+\bibliography{literature}
+
+\clearpage
+\appendices
+\section{Link with the course}
+Table~\ref{tab:course} lists where the ideas of CS-433 were used, and what they gave here.
+
+\begin{table*}[tbp]
+  \centering
+  \caption{Concepts of the course in this project (lecture numbers of fall 2026).}
+  \label{tab:course}
+  \footnotesize
+  \begin{tabular}{p{0.07\textwidth}p{0.27\textwidth}p{0.56\textwidth}}
+    \toprule
+    Lecture & Concept & Where it appears \\
+    \midrule
+    2a & SGD, Adam & Training of every network. Averaging the weights of the last steps reduces the noise of the stochastic gradient: $+1.7$ points for the TCN, nothing proven for the CNN. \\
+    3b, 4b & Under- and overfitting, bias and variance & More data helped the CNN and not the boosted trees. Larger networks helped only once augmentation had reduced overfitting. Averaging networks and seeds reduces the variance. \\
+    3c, 5b & Maximum likelihood, logistic regression & Binary cross-entropy of every network; logistic regression as a baseline (0.346). \\
+    3d, 8b & Regularisation, dropout, augmentation & Dropout alone: no gain. Augmentation with a long training: $+1.8$ points. The second approach avoids early stopping, as it would choose with the validation days. \\
+    4a & Validation, cross-validation, union bound over $K$ models & Five folds of whole days; 12 closed days; the rule to accept a change; the failure of the first approach, where gains of 3 to 4 points shrank below 1. \\
+    5a & Classification with rare positives & 1 to 1.5\% of positive seconds: accuracy replaced by events; 3 negatives drawn per positive. \\
+    8a & Batch normalisation & In every convolution block. \\
+    8b & Convolution, shift equivariance, residual blocks & Logarithmic frequency axis, which turns a change of engine speed into a shift; dilated residual blocks of the TCN. \\
+    9a & Attention & Tried instead of the dilated convolutions: $-1.1$ points (one seed), not kept. \\
+    10a & Calibration (Platt), error rates per group & Calibrated output; results by engine, distance and elevation; ethics section. \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\section{Settings needed to reproduce the final detector}
+\textbf{Inputs.} Spectrum in dB, 40 to 800\Hz{}, minus the median per 1\Hz{} bin of the past 10 minutes (updated every minute, at least 5 valid minutes), divided by 10\,dB, averaged over 152 bands that grow by 2\%. Direction for the TCN: elevation, azimuth speed and peak strength of the strongest direction. Direction for the CNN: azimuth map (180 bins, circular padding) turned around the main direction of the window, and elevation map (45 bins), each read by four blocks of 8, 16, 32 and 32 filters.
+
+\textbf{Sampling.} One positive second in five, drawn again at each pass; 3 negatives per positive: 25\% among the loudest seconds, 25\% with a jet or a helicopter within 5\km{}, 50\% at random. Weight of a positive second: $\max(0.1, e^{-(d-d_{\min})})$, distances in km.
+
+\textbf{Augmentation.} With probability 0.5, the sequence is weakened by 0 to 10\,dB and another one of the batch is added in power; frequencies are scaled by up to $\pm5\%$; up to 20\s{} in a row (all bands) and up to 20 neighbouring bands (all seconds) are set to the background; the whole level moves by up to $\pm3$\,dB.
+
+\textbf{Training.} 64 passes, Adam, learning rate $10^{-3}$, running mean of the weights with a factor of 0.999. CNN: batches of 256 windows of 30\s{}. TCN: 30,000 sequences of 240\s{} per pass, batches of 16, dropout 0.1, filters of 3 steps, dilations 1, 2, 4, 8, 16 and 32\s{}. About one hour per fold on a slice of an NVIDIA H100. Seeds 0 and 1. No early stopping. Two settings of the CNN, the running mean of the weights and the 64 passes, were carried over from the TCN without passing our rule on the CNN itself.
+
+\textbf{Decision.} Mean of the four log-odds, mean over the last 30\s{}, then Platt scaling. The thresholds of each fold and the scaling are in a file of the repository; the command that runs the detector gives the probability before the scaling. Code: PyTorch~\cite{paszke2019pytorch}, scikit-learn~\cite{pedregosa2011scikit}. The ACRAS data belong to IAV and armasuisse and need a personal access key; the repository contains the download scripts, the result tables and the trained weights.
+
+\section{Test days at fixed thresholds}
+Table~\ref{tab:test} gives the result a user would get: thresholds fixed on validation days, then applied to the 12 closed days (210 passages: 44 pistons, 166 turboprops). One more passage has no sound. The score is 0.876 at Sauverny and 0.895 at Tannay. The versions trained on each fold agree (0.886 to 0.891).
+
+\begin{table}[tbp]
+  \centering
+  \caption{The 12 test days, scored once. FA: false alarms per station-day. 95\% intervals over days.}
+  \label{tab:test}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{rcccc}
+    \toprule
+    FA aimed & FA obtained & Found (\%) & Pistons & Turboprops \\
+    \midrule
+    1 & 1.6 (1.0, 2.2) & 85.9 (78, 91) & 64 & 92 \\
+    2 & 2.8 (2.0, 3.8) & 87.8 (81, 93) & 71 & 92 \\
+    5 & 6.8 (5.0, 8.7) & 90.8 (84, 96) & 84 & 93 \\
+    10 & 13.3 (10.3, 16.8) & 92.3 (85, 97) & 88 & 93 \\
+    20 & 26.0 (20.5, 32.4) & 92.8 (85, 97) & 89 & 94 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{First approach: transfer between sites and seasons}
+The first network was trained, and its threshold chosen, on one season or station, then tested on the other (Table~\ref{tab:transfer}). The share of passages found holds better than the false alarms. This test was not done for the final detector.
+
+\begin{table}[tbp]
+  \centering
+  \caption{First network, passages above 15$^\circ$, limit of 1 false alarm per hour where it was trained.}
+  \label{tab:transfer}
+  \footnotesize
+  \begin{tabular}{llcc}
+    \toprule
+    Trained on & Tested on & Found (\%) & False alarms per hour \\
+    \midrule
+    Summer & Winter & 69 & 0.51 \\
+    Winter & Summer & 85 & 2.55 \\
+    Tannay & Sauverny & 78 & 0.65 \\
+    Sauverny & Tannay & 73 & 8.47 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Use of AI tools}
+\label{sec:ai}
+% TODO group: check every sentence, above all the part on the first approach (Anthonin).
+We used Claude Code (Anthropic), a coding agent, throughout the project. The repository holds a detailed log, step by step.
+
+\textbf{Code.} The agent wrote the code of the second approach: data download, labels, features, models, training and evaluation. It also wrote much of the code of the first one, from specifications and plans split into tasks. The code is covered by automatic tests.
+
+\textbf{Experiments.} The agent proposed most of the plans and evaluation rules, launched training runs on the cluster and recorded the results. It worked alone for one night on the data, then for one afternoon and one night on the experiments, on plans and acceptance rules that we had approved before. It could not merge its work into the main version nor open the test days.
+
+\textbf{Our part.} We chose the subject, the target, the data to take and the order of the models. We corrected and approved the plans and the rules, read the results, chose the final model, and decided when to open the test days.
+
+\textbf{Text.} The text of this report was drafted with Claude Code from our experiment records, then reviewed and corrected by the authors. The figures and the slides of our oral presentation were prepared the same way.
+
+\textbf{Not checked by hand.} Some choices of detail were made by the agent alone and were not confirmed one by one. Nobody has listened to the saved false alarms yet. The authors are responsible for the whole content.
+
+\end{document}

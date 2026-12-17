@@ -1,10 +1,56 @@
-.env
+# ACRAS data and partner documents (IAV / armasuisse terms of use: never publish).
+# First approach: data/raw, data/interim, data/processed. Second: data/v2.
 /data/
-.DS_Store
-__pycache__/
-.venv/
-.coverage
+project-description/
+
+# Local outputs of both pipelines; what is worth sharing is copied to artifacts/
 /models/
 /results/
-.pytest_cache/
+/outputs/
 /logs/
+*.pt
+*.pth
+*.ckpt
+!artifacts/models/**
+
+# Secrets (API keys, credentials)
+.env
+.env.*
+!.env.example
+*.key
+secrets/
+
+# Per-second scores and sound, wherever a script writes them
+*.parquet
+*.wav
+
+# Settings of the AI assistant
+/CLAUDE.md
+/.claude/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
+# LaTeX build files
+/report/*.aux
+/report/*.log
+/report/*.out
+/report/*.synctex.gz
+/report/*.fdb_latexmk
+/report/*.fls
+/report/*.bbl
+/report/*.blg
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

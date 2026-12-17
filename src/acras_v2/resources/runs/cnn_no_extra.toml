@@ -1,0 +1,7 @@
+name = "cnn_no_extra"
+question = "Do the extra passages help?"
+parent = "cnn"
+change = "no extra hours in training"
+model = "cnn"
+seed = 0
+extra = false

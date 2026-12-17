@@ -1,0 +1,11 @@
+name = "tcn_lines"
+question = "Do inputs that bring out the lines of an engine help with faint pistons?"
+parent = "tcn_average"
+change = "a second channel: the lines alone, after a mean over 8 s"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["z", "lines", "d"]

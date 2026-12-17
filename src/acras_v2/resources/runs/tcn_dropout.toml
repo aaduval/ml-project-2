@@ -1,0 +1,11 @@
+name = "tcn_dropout"
+question = "The sequence network learns by heart when it trains longer: does more dropout help?"
+parent = "tcn_average"
+change = "dropout of 0.3 instead of 0.1 in the time blocks"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+dropout = 0.3

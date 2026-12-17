@@ -1,0 +1,11 @@
+name = "tcn_batch32"
+question = "Which settings of the sequence network matter?"
+parent = "tcn_average"
+change = "32 sequences per step instead of 16"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+batch = 32

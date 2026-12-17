@@ -1,0 +1,12 @@
+average,runs,networks,entry,days,station_days_heard,passages,score_as_it_is,score_30s_mean,gain_of_the_30s_mean,recall_1fa_30s_mean,recall_2fa_30s_mean,recall_5fa_30s_mean,recall_10fa_30s_mean,recall_20fa_30s_mean,score_ACRAS1-8_30s_mean,score_ACRAS2-8_30s_mean
+first reference: one seed,cnn_base,1,31,61,113.0,1422,0.8186,0.8384,0.0198,0.7356,0.8003,0.8608,0.891,0.9044,0.8451,0.837
+first reference: three seeds,cnn_61days+cnn_61days_seed1+cnn_61days_seed2,3,31,61,113.0,1422,0.836,0.8523,0.0163,0.7665,0.8214,0.8678,0.8931,0.9128,0.8529,0.852
+sequence network with averaged weights: one seed,tcn_average,1,31,61,113.0,1422,0.8331,0.8558,0.0228,0.7714,0.8235,0.8755,0.8945,0.9142,0.8525,0.8568
+sequence network with averaged weights: three seeds,tcn_average+tcn_average_seed1+tcn_average_seed2,3,31,61,113.0,1422,0.8405,0.8599,0.0194,0.7799,0.8242,0.8776,0.8994,0.9184,0.8588,0.8574
+CNN at 1 Hz: two seeds,cnn_1hz+cnn_1hz_seed1,2,31,61,113.0,1422,0.8463,0.8654,0.0191,0.7848,0.827,0.8783,0.9093,0.9276,0.8665,0.862
+sequence network at 1 Hz: two seeds,tcn_1hz+tcn_1hz_seed1,2,31,61,113.0,1422,0.8447,0.8643,0.0195,0.7897,0.8326,0.8762,0.903,0.9198,0.864,0.8656
+two CNN and two sequence networks at 1 Hz: the fixed reference,cnn_1hz+cnn_1hz_seed1+tcn_1hz+tcn_1hz_seed1,4,31,61,113.0,1422,0.8616,0.8772,0.0156,0.7989,0.8481,0.8868,0.9184,0.9339,0.8762,0.877
+proposed model: two sequence networks and two window CNN,tcn_big64+tcn_big64_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1,4,47,61,113.0,1422,0.901,0.9096,0.0086,0.8572,0.8833,0.9219,0.936,0.9494,0.9028,0.9151
+proposed model with the direction maps in all four networks,tcn_big64_maps+tcn_big64_maps_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1,4,47,61,113.0,1422,0.8959,0.9056,0.0097,0.8446,0.8762,0.9191,0.9374,0.9508,0.9006,0.9094
+proposed model with sequence networks that answer 30 s later,tcn_big64_late30+tcn_big64_late30_seed1+cnn_recipe64_maps+cnn_recipe64_maps_seed1,4,47,61,113.0,1422,0.9096,0.9158,0.0062,0.8622,0.8987,0.9248,0.9395,0.9536,0.9076,0.9208
+proposed model with the larger window CNN,tcn_big64+tcn_big64_seed1+cnn_big64_maps+cnn_big64_maps_seed1,4,50,61,113.0,1422,0.9004,0.9115,0.0111,0.8558,0.8931,0.9212,0.9395,0.948,0.9028,0.916

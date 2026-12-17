@@ -1,0 +1,20 @@
+name = "tcn_big64_late30_seed1"
+question = "What is a later answer worth with the final network?"
+parent = "tcn_big64_seed1"
+change = "the probability of a second is given 30 s later"
+model = "tcn"
+seed = 1
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 64
+width = 128
+channels = [32, 64, 64, 64]
+late = 30

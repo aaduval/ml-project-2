@@ -1,0 +1,6 @@
+model,run,days,station_days_heard,passages,score,recall_1fa,recall_2fa,recall_5fa,recall_10fa,recall_20fa
+First approach as delivered (trained on 29 study weeks),,26,45.2,598,0.5334,0.2425,0.3746,0.5736,0.7023,0.7742
+First network trained on the new data (seed 0),first_net,26,45.2,598,0.709,0.4883,0.6371,0.7492,0.8094,0.8612
+First network trained on the new data (seed 1),first_net_seed1,26,45.2,598,0.7341,0.5602,0.6355,0.7625,0.8328,0.8796
+New CNN (seed 0),cnn_base,26,45.2,598,0.789,0.6773,0.7408,0.7977,0.8445,0.8846
+New CNN (seed 1),cnn_base_seed1,26,45.2,598,0.7916,0.6722,0.7441,0.8127,0.8512,0.8779

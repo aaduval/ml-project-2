@@ -1,0 +1,10 @@
+name = "cnn_decay"
+question = "Two seeds averaged gain 0.016: does a steadier training give part of it to one network?"
+parent = "cnn_base"
+change = "learning rate from 0.001 down to 0 along a half cosine"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+decay = true

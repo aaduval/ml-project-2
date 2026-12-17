@@ -1,0 +1,11 @@
+name = "tcn_neg10"
+question = "Which settings of the sequence network matter?"
+parent = "tcn_average"
+change = "10 sequences around a negative second for each one around a positive, instead of 3"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+neg_per_pos = 10.0

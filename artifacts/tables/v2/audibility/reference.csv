@@ -1,0 +1,5 @@
+station,station_name,station_days,kind_of_seconds,seconds,p50_db,p90_db,p95_db,p99_db
+ACRAS1-8,Sauverny,48,background,117811,11.1,22.2,26.1,32.0
+ACRAS1-8,Sauverny,48,jet,11939,10.0,13.6,15.2,19.9
+ACRAS2-8,Tannay,48,background,99853,12.4,22.5,25.6,30.2
+ACRAS2-8,Tannay,48,jet,303044,11.0,17.8,20.9,27.2

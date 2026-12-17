@@ -1,0 +1,12 @@
+name = "cnn_60s_leaky_seed1"
+question = "Does a window of 60 s help once the output cannot saturate?"
+parent = "cnn_leaky_seed1"
+change = "window of 60 s; the last time step and the maximum over the steps"
+model = "cnn"
+seed = 1
+extra = true
+
+[settings]
+leaky_head = true
+window = 60
+time = "pool"

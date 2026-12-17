@@ -1,0 +1,11 @@
+name = "tcn_focal"
+question = "Should the training look more at the seconds it gets wrong?"
+parent = "tcn_average"
+change = "focal loss, power 2"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+focal = 2.0

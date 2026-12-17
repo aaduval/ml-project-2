@@ -1,0 +1,6 @@
+name = "line"
+question = "How far do simple models get?"
+parent = "constant"
+change = "one feature: the strongest narrow line"
+model = "line"
+seed = 0

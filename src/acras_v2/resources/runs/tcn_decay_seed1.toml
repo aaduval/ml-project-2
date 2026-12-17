@@ -1,0 +1,10 @@
+name = "tcn_decay_seed1"
+question = "Does a steadier training help the sequence network?"
+parent = "tcn_seed1"
+change = "learning rate from 0.001 down to 0 along a half cosine"
+model = "tcn"
+seed = 1
+extra = true
+
+[settings]
+decay = true

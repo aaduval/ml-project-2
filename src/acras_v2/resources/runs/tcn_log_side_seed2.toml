@@ -1,0 +1,13 @@
+name = "tcn_log_side_seed2"
+question = "Do the side tasks still help on the logarithmic scale?"
+parent = "tcn_closest_log_seed2"
+change = "four side tasks: propeller within 10 km, jet, helicopter, closeness"
+model = "tcn"
+seed = 2
+extra = true
+
+[settings]
+average = 0.999
+inputs = ["log", "d"]
+closest_km = 1.0
+side = 0.3

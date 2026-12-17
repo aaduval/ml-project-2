@@ -1,0 +1,11 @@
+name = "cnn_60s_pool"
+question = "Does a window of 60 s help when its time steps are pooled?"
+parent = "cnn_base"
+change = "window of 60 s; the last time step and the maximum over the steps, in place of all the steps"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+window = 60
+time = "pool"

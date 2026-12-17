@@ -1,0 +1,7 @@
+name = "cnn_base"
+question = "Does the base change when the holes in the flight data leave its training?"
+parent = "cnn_61days"
+change = "label rule 5 in the training: seconds in a hole of the flight data are not used"
+model = "cnn"
+seed = 0
+extra = true

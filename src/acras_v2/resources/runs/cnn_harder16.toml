@@ -1,0 +1,16 @@
+name = "cnn_harder16"
+question = "Do harder examples and a longer training help the window CNN?"
+parent = "cnn_base"
+change = "harder examples, 16 passes"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+
+mix = 0.5
+stretch = 0.05
+mask = 1
+shift_db = 3.0
+epochs = 16
+average = 0.999

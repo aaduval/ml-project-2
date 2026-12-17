@@ -1,0 +1,11 @@
+name = "tcn_long"
+question = "Which settings of the sequence network matter?"
+parent = "tcn_average"
+change = "context of 4 min 20 s instead of 2 min 15 s (one more block, 64 s apart)"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+dilations = [1, 2, 4, 8, 16, 32, 64]

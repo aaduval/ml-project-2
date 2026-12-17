@@ -1,0 +1,7 @@
+name = "cnn_seed2"
+question = "How noisy is the CNN from one seed to the next?"
+parent = "cnn"
+change = "seed 2"
+model = "cnn"
+seed = 2
+extra = true

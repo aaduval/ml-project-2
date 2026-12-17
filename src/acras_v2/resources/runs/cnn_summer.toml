@@ -1,0 +1,8 @@
+name = "cnn_summer"
+question = "Do the passages of summer 2025 help?"
+parent = "cnn_61days"
+change = "summer 2025 (2025-06-16 to 08-06, LF only) added to the training"
+model = "cnn"
+seed = 0
+extra = true
+summer = true

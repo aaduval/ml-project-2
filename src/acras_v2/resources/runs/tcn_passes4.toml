@@ -1,0 +1,11 @@
+name = "tcn_passes4"
+question = "The sequence network learns by heart when it trains longer: does a shorter training help?"
+parent = "tcn_average"
+change = "4 passes instead of 8"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+epochs = 4

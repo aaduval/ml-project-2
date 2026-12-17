@@ -1,0 +1,11 @@
+name = "tcn_late15"
+question = "What is a later answer worth?"
+parent = "tcn_average"
+change = "the probability of a second is given 15 s later"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+late = 15

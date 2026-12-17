@@ -1,0 +1,11 @@
+name = "cnn_closest1"
+question = "Do the passage weights help the window CNN?"
+parent = "cnn_base"
+change = "positive seconds count less away from the closest approach: factor e per km"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+
+closest_km = 1.0

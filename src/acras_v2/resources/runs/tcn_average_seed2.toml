@@ -1,0 +1,10 @@
+name = "tcn_average_seed2"
+question = "Does the base of the loop still beat the first reference with a third seed?"
+parent = "cnn_61days_seed2"
+change = "sequence network (TCN), running mean of the weights"
+model = "tcn"
+seed = 2
+extra = true
+
+[settings]
+average = 0.999

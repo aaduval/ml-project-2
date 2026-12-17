@@ -1,0 +1,11 @@
+name = "tcn_mix"
+question = "Do harder examples help with faint passages and with learning by heart?"
+parent = "tcn_average"
+change = "half of the sequences weakened by up to 10 dB and mixed with another one"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+mix = 0.5

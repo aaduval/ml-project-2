@@ -1,0 +1,7 @@
+name = "tcn"
+question = "Does a network that reads about two minutes beat the 30 s window?"
+parent = "cnn_base"
+change = "sequence network (TCN), 135 s of context, one output per second"
+model = "tcn"
+seed = 0
+extra = true

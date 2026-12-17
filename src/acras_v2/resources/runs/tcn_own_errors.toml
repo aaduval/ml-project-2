@@ -1,0 +1,11 @@
+name = "tcn_own_errors"
+question = "Can the network learn from its own false alarms?"
+parent = "tcn_average"
+change = "from pass 5 on, a quarter of the negatives come from its worst false alarms instead of the loudest seconds"
+model = "tcn"
+seed = 0
+extra = true
+
+[settings]
+average = 0.999
+mine = "harder"

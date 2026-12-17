@@ -1,0 +1,10 @@
+name = "cnn_no_direction"
+question = "What does direction add?"
+parent = "cnn"
+change = "no direction series"
+model = "cnn"
+seed = 0
+extra = true
+
+[settings]
+direction = false
