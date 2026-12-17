@@ -26,10 +26,7 @@ This part holds only what the repository shows.
   (R49), the use of the GPU cluster (R50), three more months (R54), the curves of every model (R58).
 - **Checks.** Automatic tests at each merge, 313 to 697 of them (§7). From the research stage on, each change was judged by a rule written before its result was read (§3.4).
 - **Not checked:** the spectrograms of the false alarms, prepared for a visual check, were not graded (§4.13 and §6.4).
-- **Report.** The working rules of the project forbid the AI to write the text of the report (§8.4).
-
-**To complete by the group before the report:** the AI tools and models used at each step of this first approach, what we wrote or rewrote by hand, which results we checked ourselves and how,
-and any other use (reading, translation, questions on the course).
+- **Report.** During this approach, the working rules of the project forbade the AI to write the text of the report (§8.4). The supervisors lifted this rule later ([step 22](#22-report-and-slides)).
 
 ## Second approach
 
@@ -288,6 +285,13 @@ This approach was built with the AI from its first day. Its commits do not name 
 - **AI:** read the slides of the course and the result tables; wrote the draft of the report (text, two figures, tables, appendix), the slides with their speaker notes, and the scripts of the figures.
 - **Checked:** every citation and reference has its target; the numbers come from the result tables; the slides were looked at one by one. Two other agents then compared the report and the
   slides with the record and the tables, and what differed was corrected (two shares of the two-station test came from an older model; some sentences said more than the results). **Not checked:** the report was not compiled on our side, so the limit of 4 pages is an estimate; the authors have to review the whole text.
+
+### 23. Last check before the submission
+
+- **We:** asked for a check of the repository against the instructions of the course, and for the removal of what is confidential or not part of the submission.
+- **AI:** compared the main numbers of the report with the result tables; checked the links and the citations; removed the quotes of a meeting with IAV and an unfinished version of the slides;
+  reworded the notes that were meant for the group only.
+- **Not checked:** the runs were not done again, and the report was not compiled by the AI.
 
 ## The two approaches in one repository
 

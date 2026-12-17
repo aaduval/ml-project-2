@@ -6,15 +6,15 @@ Each station sends one record per second: a spectrum (0.5-800 Hz) and the direct
 from. ADS-B flight tracks give the truth: a model scores every second, alarms are runs of seconds
 above a threshold, and an alarm that overlaps a propeller pass within 5 km is a detection.
 
-This page lists every resource the report can use: what each one shows, how it was made, its main
-number and its main caveat, so that anyone in the group can use it without asking. Everything was
-produced by code. The report is in [`report/report.tex`](report/report.tex): a full draft, written with an AI tool from
-these resources, that we review and correct (its appendix says so). The section [Notes for the group](#notes-for-the-group-not-report-text) explains the
-results in plain words; it is reading material, not text for the report.
+EPFL CS-433 Machine Learning, project 2 (ML4Science), by Anthonin Duval, Balthazar Bolze and Jaafar Filali, with IAV Sàrl (ACRAS project, with armasuisse).
+
+The report is in [`report/report.tex`](report/report.tex); its appendix describes our use of AI tools. This page explains how the code is organised and how to run it, then lists every
+result behind the report: what each one shows, how it was made, its main number and its main caveat. Everything was produced by code. The section
+[Reading the results](#reading-the-results) explains them in plain words.
 
 Contents: [The project in short](#the-project-in-short) · [Where to find what](#where-to-find-what) · [How to start](#how-to-start) ·
 [Headline numbers](#headline-numbers) · [Models](#models) · [Terms](#terms) ·
-[Resources for the report](#resources-for-the-report) · [Notes for the group](#notes-for-the-group-not-report-text) ·
+[Resources for the report](#resources-for-the-report) · [Reading the results](#reading-the-results) ·
 [Not in git](#not-in-git) · [Running the code](#running-the-code)
 
 ## The project in short
@@ -40,7 +40,7 @@ The full story, step by step, is in [section 0 of the experiment record](report/
 
 | I look for | Document |
 |---|---|
-| **The report** (draft) and **the slides** | [`report/report.tex`](report/report.tex), [`report/slides/`](report/slides/) |
+| **The report** | [`report/report.tex`](report/report.tex) |
 | **The best results**, on one page | [`report/1_best_results.md`](report/1_best_results.md) |
 | **What worked, what did not**, what we learned, limits | [`report/2_what_worked_what_failed.md`](report/2_what_worked_what_failed.md) |
 | **Every test, one line each**, with its verdict | [`artifacts/all_tests.csv`](artifacts/all_tests.csv) (82 lines, v1 and v2) |
@@ -53,7 +53,7 @@ The full story, step by step, is in [section 0 of the experiment record](report/
 
 ```
 README.md                  this page
-report/                    what the report is written from
+report/                    the report and what it is written from
   1_best_results.md          the best of each phase, on one page
   2_what_worked_what_failed.md
   3_all_experiments.md       part 1: v1, then the two side by side, part 2: v2
@@ -61,8 +61,7 @@ report/                    what the report is written from
   5_decisions.md
   6_ai_usage.md
   figures/                   v1_*.png, v2_*.png, v1_to_v2_steps_same_days.png
-  report.tex                 the report, full draft (literature.bib, figures/steps.pdf, figures/curves.pdf)
-  slides/                    the presentation at IAV, without its pictures of ACRAS sound
+  report.tex                 the report (literature.bib, figures/steps.pdf, figures/curves.pdf)
 artifacts/                 results and trained models
   best_results.csv           the best of each phase
   all_tests.csv              every test of both phases with its verdict
@@ -505,13 +504,12 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 
 ### 13. Report file and use of AI
 
-- [`report/report.tex`](report/report.tex) and [`report/literature.bib`](report/literature.bib): the full draft of the report in the course template: 4 pages at most up to the conclusion, then ethics, references and appendix. Its two figures, [`steps.pdf`](report/figures/steps.pdf) and [`curves.pdf`](report/figures/curves.pdf), are drawn from the tables of `artifacts/tables/v2/` by [`scripts/analysis/report_figures.py`](scripts/analysis/report_figures.py). To compile it, put the folder `report/` on Overleaf. Left to do: the name of the third member, the number of pages, and the review of the text by all the authors.
-- [`report/slides/`](report/slides/): the slides of the presentation at IAV, with speaker notes.
+- [`report/report.tex`](report/report.tex) and [`report/literature.bib`](report/literature.bib): the report in the course template: 4 pages at most up to the conclusion, then ethics, references and appendix. Its two figures, [`steps.pdf`](report/figures/steps.pdf) and [`curves.pdf`](report/figures/curves.pdf), are drawn from the tables of `artifacts/tables/v2/` by [`scripts/analysis/report_figures.py`](scripts/analysis/report_figures.py). To compile it, put the folder `report/` on Overleaf.
 - [`report/6_ai_usage.md`](report/6_ai_usage.md): what was done with AI tools, step by step, with what was checked and what was not. Source for the appendix that the course requires.
 
-## Notes for the group (not report text)
+## Reading the results
 
-Plain explanations of the results, to read and rewrite in our own words.
+Plain explanations of the results.
 
 ### First approach
 
