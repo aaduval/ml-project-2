@@ -3,8 +3,8 @@ import sys
 
 import pandas as pd
 
-from acras.config import CFG
-from acras.labels import inaudible_path
+from acras_v1.config import CFG
+from acras_v1.labels import inaudible_path
 
 d = pd.read_parquet(inaudible_path(CFG))
 day = pd.to_datetime(d["start_ts"], unit="s", utc=True).dt.normalize()

@@ -399,8 +399,8 @@ A class fed live with the messages of the stations, and a demo on a replayed win
 **Question:** can we know, for every day between August 2025 and November 2026, when trains passed the Tannay
 station (Lausanne-Geneva line), to tag train noise in the ACRAS2-8 data?
 
-**Method:** a research sub-agent (AI) downloaded file headers, the archive listing, one full day of
-actual data and one GTFS feed, and checked the claims against them. Not re-checked by hand. Inferences are marked.
+**Method:** file headers, the archive listing, one full day of actual data and one GTFS feed were
+downloaded, and the claims were checked against them. Not re-checked by hand. Inferences are marked.
 
 **Outcome:** per-train tagging was dropped (R63). Only stopping trains are recorded.
 

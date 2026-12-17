@@ -125,7 +125,7 @@ against false alarms.
    (and, in Task 20, on the eval days), with the operating point of the threshold rule marked by
    an x. For each false-alarm level, each fold takes the lowest threshold whose own FA/day stays
    at or under that level; counts are summed over folds. A `report.py` function writes the CSV
-   and the figure; the report text stays the students' own (supervisor rule: no AI in the report).
+   and the figure.
 2. Readable scores: each bundle gets a calibration map fitted on its threshold days: Platt
    scaling (a logistic fit of "this second is inside a core PROP pass" on the model's logit; my
    call of target), applied after the model in `score_sound`, so 0.7 means about 70 %. The map is

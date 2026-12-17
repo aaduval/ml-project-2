@@ -53,6 +53,6 @@ PYEOF
 )
 echo "$(date '+%H:%M:%S') registered arm (R56 min rule): ${BEST:-none}"
 test -n "$BEST" || { echo "no arm passed the W-screen: the R54 CNN stays (R55)"; exit 0; }
-pystep 19_wfinal_$BEST -m acras.research.stage0 --pair --runs x0_cnn,$BEST --split test --unseal
+pystep 19_wfinal_$BEST -m acras_v1.research.stage0 --pair --runs x0_cnn,$BEST --split test --unseal
 step 20_train_final_$BEST train-final --model cnn --exp $BEST
 echo "$(date '+%H:%M:%S') all done"

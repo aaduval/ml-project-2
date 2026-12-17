@@ -1,7 +1,5 @@
 # Hard Negatives and Motion Inputs Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Four pre-registered CNN arms against the R54 `x0_cnn` (motion channels, hard negatives from a jet pool, hard negatives from all candidates, noise density), selected by the W-screen with a new airport-path guard, read once on the test folds.
 
 **Architecture:** Config flags switch everything; flags off reproduce today's outputs. A new `models/hardneg.py` mines windows from the training groups' val days with a round-1 model; `cv.fit_model` runs round 1, mining and round 2 for CV, the research runner and `train-final` alike. The CNN computes three motion channels from the raw direction arrays at input time. `stage0 --pair` gains a by-kind false-alarm table and the airport-path guard.

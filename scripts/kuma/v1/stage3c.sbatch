@@ -25,6 +25,6 @@ test "$(git rev-parse --short HEAD)" = "40503be" || { echo "repo is not at 40503
 test -d results/research/x0_cnn || { echo "x0_cnn reference missing: run stage 2 first"; exit 3; }
 # Rerun of x22c's fold 4 only (job 5245390 hit the home quota while saving it; run_experiment keeps
 # the rows of folds 0-3 already in results/research/x22c_cnn_hn_all.csv), then x22c's screen.
-pystep 17_research_x22c_cnn_hn_all_fold4 -m acras.research.run --exp x22c_cnn_hn_all --folds 4
-pystep 18_screen_x22c_cnn_hn_all -m acras.research.stage0 --pair --runs x0_cnn,x22c_cnn_hn_all --split val
+pystep 17_research_x22c_cnn_hn_all_fold4 -m acras_v1.research.run --exp x22c_cnn_hn_all --folds 4
+pystep 18_screen_x22c_cnn_hn_all -m acras_v1.research.stage0 --pair --runs x0_cnn,x22c_cnn_hn_all --split val
 echo "$(date '+%H:%M:%S') all done"

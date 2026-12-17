@@ -13,4 +13,4 @@ ssh -o BatchMode=yes kuma "squeue -u \$USER -h | grep -q . && { echo 'a job is r
   cd ~/acras/repo && test -z \"\$(git status --porcelain --untracked-files=no)\" && \
   git fetch -q ~/acras/dev.bundle development && git merge -q --ff-only FETCH_HEAD && \
   git rev-parse --short HEAD && git diff --quiet e922293 HEAD -- pyproject.toml uv.lock && echo deps-unchanged && \
-  .venv/bin/python -c 'import acras.models.hardneg, acras.research.airport; print(\"import ok\")'" 2>&1 | grep -v -E "SCITAS EPFL|Authorized use|scitas-doc"
+  .venv/bin/python -c 'import acras_v1.models.hardneg, acras_v1.research.airport; print(\"import ok\")'" 2>&1 | grep -v -E "SCITAS EPFL|Authorized use|scitas-doc"

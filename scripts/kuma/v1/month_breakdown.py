@@ -7,11 +7,11 @@ results/research/month_breakdown_test.csv."""
 import numpy as np
 import pandas as pd
 
-from acras.config import CFG
-from acras.evaluate import match_events, wilson_interval
-from acras.labels import HOUR_S
-from acras.research import stage0 as s0
-from acras.research.attribution import FA_OUTCOMES
+from acras_v1.config import CFG
+from acras_v1.evaluate import match_events, wilson_interval
+from acras_v1.labels import HOUR_S
+from acras_v1.research import stage0 as s0
+from acras_v1.research.attribution import FA_OUTCOMES
 
 cfg = CFG
 runs = ["x0_hgb", "x0_cnn"]

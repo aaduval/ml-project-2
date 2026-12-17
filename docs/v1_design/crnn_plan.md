@@ -1,7 +1,5 @@
 # CRNN candidate, detection curve and readable scores — implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add a 20 s convolutional-recurrent model (`crnn`) selected on val days and read once on
 the test folds, the supervisors' detection-rate-against-false-alarms graph, and calibrated 0-1
 output scores.
@@ -46,8 +44,6 @@ to any metric.
   the API key never leaves the laptop.
 - Commits carry no `Co-Authored-By` trailer (R27). Gate before any merge: `uv run pytest -q -W
   error` and `uv run ruff check src tests`, both exit 0 on the exact head.
-- The project report is the students' own work: code may produce tables and figures, never report
-  prose.
 
 ## Review Focus
 
@@ -309,7 +305,7 @@ Run: `uv run pytest tests/v1/research/test_stage0_cli.py -k "pair or w_screen" -
 Expected: FAIL (`AttributeError: module 'acras_v1.research.stage0' has no attribute 'pair'`).
 
 - [ ] **Step 3: Implement** `pair`, `station_recall` (`strata_recall` station rows over the
-pooled `pass_table`s; logic as `/Users/anthonin/.claude/jobs/af28ac61/tmp/x5_station.py`,
+pooled `pass_table`s; logic as the earlier script `x5_station.py`,
 generalised to `FoldSplit`s), `w_screen`, and the `--pair` parser and `main` branch (two runs,
 reference first, as `--x5`; the existing sealed check already runs before `load_folds`).
 

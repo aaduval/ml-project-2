@@ -23,6 +23,6 @@ pystep() {
 test "$(git rev-parse --short HEAD)" = "40503be" || { echo "repo is not at 40503be"; exit 3; }
 test -d results/research/x0_cnn || { echo "x0_cnn reference missing: run stage 2 first"; exit 3; }
 RUNS=x0_hgb,x0_cnn,x22a_cnn_mo,x22b_cnn_hn_jet,x22c_cnn_hn_all,x22d_cnn_nd
-pystep 21_curves_val -m acras.research.curves --runs $RUNS --split val --out results/research/curves_r54
-pystep 22_curves_test -m acras.research.curves --runs $RUNS --split test --unseal --out results/research/curves_r54
+pystep 21_curves_val -m acras_v1.research.curves --runs $RUNS --split val --out results/research/curves_r54
+pystep 22_curves_test -m acras_v1.research.curves --runs $RUNS --split test --unseal --out results/research/curves_r54
 echo "$(date '+%H:%M:%S') all done"

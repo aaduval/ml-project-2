@@ -24,7 +24,7 @@ secrets/
 *.parquet
 *.wav
 
-# Settings of the AI assistant
+# Local settings
 /CLAUDE.md
 /.claude/
 

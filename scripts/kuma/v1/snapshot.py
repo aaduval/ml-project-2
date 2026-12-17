@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from acras.config import CFG
-from acras.dataset import week_groups, windows_dir
-from acras.labels import Label, calibration_path, inaudible_path
+from acras_v1.config import CFG
+from acras_v1.dataset import week_groups, windows_dir
+from acras_v1.labels import Label, calibration_path, inaudible_path
 
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)

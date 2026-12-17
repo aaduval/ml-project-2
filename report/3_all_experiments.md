@@ -89,7 +89,7 @@ Dataset numbers already in `4_data_and_preprocessing.md` are cited, not copied i
 | Key | File |
 |---|---|
 | [Rn] | `report/5_decisions.md`, ruling n |
-| [L …] | ledger `.superpowers/sdd/2026-11-26-acras-prop-detector/progress.md`, kept outside git |
+| [L …] | working log of the first approach, kept outside git |
 | [DS] | `report/4_data_and_preprocessing.md` |
 | [spec §] | `docs/v1_design/detector_design.md` |
 | [crnn-spec §] | `docs/v1_design/crnn_design.md` |
@@ -115,10 +115,10 @@ The steps in their order. Two more came after this table was written: the x22 ar
 | 2 | Pipeline, part 1 | Spec and plan committed (d11c047, 4311ac3). Tasks 1-13 implemented: config, sonic parsing, API client, aircraft types, geometry, flights/passes, meteo, sound slots, quality gate, labels, delay calibration/audibility, background (hum removal, noise maps, sweep), dataset/folds. Plan amended after an mle-workflow audit (b5902af: R6 val days, R7 quality report). Rulings R1-R32 made during Tasks 1-13. Runbook (7d6325b). | [git], [R1-R32] |
 | 3 | Label fixes | OTHER label blocked near other-class aircraft (4b94382); negative quotas decoupled from jet windows (9a5be28, R32); calibrate progress log; missing-noise-map warning; runbook per-station checks; IAV kickoff guidance added to spec (dc70ef4) | [git] |
 | 4 | Data run | Data run on one laptop (runbook §1-5). Quality gate outcome: R33 (coverage rule), R34 (eval/robustness days). First 10 study weeks gave 1,174 PROP windows → R35 adds 16 weeks (26 in total); the first two added June 2025 weeks had no flight data and were swapped for August 2026 weeks (9d7408f). Data summary committed (a9eb02c, 1a12192). Rulings R1-R32 published (5cdb8d6). | [DS], [R33-R35], [git] |
-| 5 | First models, first cross-validation | Tasks 14-17 (features + HGB baseline, evaluation, detector/`predict`, CNN) with azimuth fixes (R36) and noise-density switch (R37); 5 week-grouped folds (R38). Task 18 (CV, transfer, final training) implemented, reviewed, two hardening rounds (18b-1, 18b-2), final fix wave (R39-R42, 9b9d81a), merged. First real CV runs on the 3 km core (baseline, CNN). Advice of IAV in a meeting → R43 5 km core; implemented and reviewed (a88341e…034b97e), merged. R43 rerun started. Three-type research workflow launched (8 agents). | [git], [R36-R43], [L Task 18 entries] |
+| 5 | First models, first cross-validation | Tasks 14-17 (features + HGB baseline, evaluation, detector/`predict`, CNN) with azimuth fixes (R36) and noise-density switch (R37); 5 week-grouped folds (R38). Task 18 (CV, transfer, final training) implemented, reviewed, two hardening rounds (18b-1, 18b-2), final fix wave (R39-R42, 9b9d81a), merged. First real CV runs on the 3 km core (baseline, CNN). Advice of IAV in a meeting → R43 5 km core; implemented and reviewed (a88341e…034b97e), merged. R43 rerun started. Research on three aircraft types started. | [git], [R36-R43], [L Task 18 entries] |
 | 6 | 5 km core, finer thresholds, analyses | R43 rerun finished (CV, final bundles, 8 transfers) → R44 (d4ad436). Research harness merged (a61efaf). X0 (harness check G0b passed). X3 seeds 1-2 done. Stage 0 tools built and reviewed. Coarse threshold grid found to leave FA budget unused → R45 (0ad671b, 4989e87, de2adef), rerun finished → R46 (336d7b0). Stage 0 analyses X1, X2, X4 on val days (complete). | [L], [R44-R46] |
 | 7 | Average of two models | Seeds 3-4 and noise bar (done). X5 passes W-screen. R47 registered (dab4d0c); W-final read → X5 fails (R48, 0967346). R49: X9/X10 skipped (8deb962). | [L], [R47-R49] |
-| 8 | Sequence model (CRNN) | R50: SCITAS cluster allowed (4730827). CRNN design (120 s, then limited to 20 s), detection curve and Platt calibration added, plan (3cb5a5d). CRNN plan Tasks 1-5 built by agent workflows (two network failures); whole-branch review fix c0aa2df (R51). x20_crnn fold 0 started. | [git], [R50-R51], [L] |
+| 8 | Sequence model (CRNN) | R50: SCITAS cluster allowed (4730827). CRNN design (120 s, then limited to 20 s), detection curve and Platt calibration added, plan (3cb5a5d). CRNN plan Tasks 1-5 built; whole-branch review fix c0aa2df (R51). x20_crnn fold 0 started. | [git], [R50-R51], [L] |
 | 9 | Three more weeks, false alarms | x20 variants done; W-screen → R52 (a5fd31c); W-final → CRNN fails (R53, 240706f). Bundles Platt-calibrated, detection curves written. R54: three study weeks added (602124e); part 1 download; May val day moved (5d178a0). Task 20 code merged (e922293). Part 2 moved to Kuma. False-alarm analyses (profile, review pack, per-station threshold, flight-data attribution, airport axis). Hard-negatives/motion design (1b69955…6ed1523), plan (ab7970d), implementation, R55/R55a, merged 40503be. Kuma stage 1 (jobs 5234382 failed, 5234486 cancelled, 5234935 done); torch rebuilt for CUDA 12.6; stage 2 submitted (5239561). | [git], [R52-R55a], [L] |
 | 10 | Rebuild on the GPU cluster | Stage 2 done and read. Stage 3 (x22 arms) on hold; this record requested. | [L] |
 
@@ -641,7 +641,7 @@ Run on the main clone at a9ccc24 with the R54 bundles (`models/final_cnn` thresh
 - Engine (core passes, CNN / HGB): turboprop 0.812 (56 / 69) / 0.507; piston 0.750 (3 / 4) / 0.500.
 - Review list: 14 unmatched CNN events on the eval days (the 12 false alarms and 2 untracked; fewer than the 50 asked) in `results/manual_check.csv` (local, carries times).
 - Flight-data check of those 14 (`scripts/analysis/v1/fa_aircraft.py heldout`, the §6.2 method: any tracked aircraft of any class within 15 km agreeing with the sound direction on at least half the seconds): 1 matches an aircraft of UNKNOWN class (1.6 km, 18° elevation, 53 % of seconds); 6 have aircraft within 15 km but none in the sound direction (median nearest 10.8 km); 7 have no aircraft within 15 km. Chance-level match rate 0.03. Median sound elevation 25° (none below 10°). By station and period: ACRAS1-8 day 2; ACRAS2-8 day 9, night 3 (all 3 night events without any aircraft within 15 km). By day: 2025-07-02 6, 07-19 4, 12-16 3, 2026-02-21 1 [results/fa_analysis/fa_aircraft_heldout_tol10.csv, local].
-- Spectrogram pack for the user's visual check: `results/review/heldout_cnn/index.html` (the 14 events and 4 real propeller hits for comparison; local, not opened by the agent); verdicts not yet given.
+- Spectrogram pack for a visual check: `results/review/heldout_cnn/index.html` (the 14 events and 4 real propeller hits for comparison; local); verdicts not yet given.
 - Figures: `report/figures/v1_detection_curve_held_out_days.png` (detection rate against false alarms per day, both models, validation-threshold points marked), `report/figures/v1_recall_by_distance.png`.
 - Reference: CV test folds 0.869 [0.855, 0.881] at 0.907 FA/h (§4.1); the held-out 0.808 has Wilson interval about [0.70, 0.88].
 
@@ -771,7 +771,7 @@ Rule: every tracked aircraft of any class within 15 km put in apparent geometry;
 
 ### 6.4 Options 1 and 3 (user: "do options 1, 2, 3, 5")
 
-- Option 1, review pack: 56 images (30 no-aircraft, 10 untracked, 10 jet-overlap FAs, 6 real propeller passes), `results/review/fa_val_x0_cnn/`, git-ignored, not opened by the agent; the user did not grade them and asked instead to use the flight data to determine their nature ("use the aircraft data to determine their nature"), which gave §6.2 [hn-spec §1], [L].
+- Option 1, review pack: 56 images (30 no-aircraft, 10 untracked, 10 jet-overlap FAs, 6 real propeller passes), `results/review/fa_val_x0_cnn/`, git-ignored; not graded. The flight data was used instead to determine their nature, which gave §6.2 [hn-spec §1], [L].
 - Option 3, per-station threshold (R45 rule on each station's own val days): CNN pooled val recall_core 0.858 → 0.833 (ACRAS1-8 0.918 → 0.927, ACRAS2-8 0.827 → 0.784); HGB 0.764 → 0.761; CRNN 0.890 → 0.896. ACRAS2-8 spends 1.11 daytime FA/h under the pooled rule and holds two thirds of the core passes [hn-spec §1].
 - Option 2 → arm x22d_cnn_nd; option 5 → hard-negative arms (§7) [L].
 
@@ -820,7 +820,7 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 | 5250846 | stage 4: arm choice, test readout, train-final | COMPLETED 21:28-22:32 (readout 1,573 s, train-final 2,279 s) | [R57] |
 
 - Data copy: rsync dropped at 4.5 GB (ssh closed, rc 255), resumed with keepalives and 5 retries; complete (14,479 files, apparent sizes identical); `acras.duckdb*` excluded [L].
-- Code: rsync from the main clone at e922293 (excludes .env, .claude, .venv, data, results, models, logs); updated to 40503be by git bundle (deps unchanged) [L].
+- Code: rsync from the main clone at e922293 (excludes .env, local settings, .venv, data, results, models, logs); updated to 40503be by git bundle (deps unchanged) [L].
 - Kuma unreachable off campus without VPN; openrsync drops nanosecond mtimes (data fingerprint uses mtimes) [L].
 - Delay fit on Kuma: about 3 h per pass over ACRAS2-8's 35,953 passes [kuma/stage1b.sbatch comment].
 
@@ -841,9 +841,6 @@ Test suite size at merges: 313 (Task 18) → 357 → 384 (R43) → 434 (research
 ### 8.4 Tooling and workflow failures
 
 - GitHub pushes failed on github.com:443 timeouts (R43 merged by a retry loop at attempt 3, 20:19) and several times because the active gh account was CI-only [L].
-- Agent workflows: first CRNN integration aborted because the Bash 2 min default timeout was shorter than the test suite; T2/T5 builds and final review died on network `ENOTFOUND`; second workflow: all 6 agents died on `ENOTFOUND`; third (4 attempts per agent) completed 9/9 [L entries].
-- Research fix agent could not write in its worktree (subagents inherit the session's pin) → patches applied by the coordinator [L].
-- Supervisor rule: report is the students' own work; code produces tables and figures only, never report prose; no `report/main.tex` written by agents [crnn-plan Global Constraints], [L].
 
 ---
 

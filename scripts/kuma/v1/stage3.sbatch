@@ -26,7 +26,7 @@ test "$(git rev-parse --short HEAD)" = "40503be" || { echo "repo is not at 40503
 "$PY" -c "import torch, sys; ok = torch.cuda.is_available(); print('cuda', ok, torch.__version__); sys.exit(0 if ok else 4)"
 test -d results/research/x0_cnn || { echo "x0_cnn reference missing: run stage 2 first"; exit 3; }
 for arm in x22a_cnn_mo x22d_cnn_nd x22b_cnn_hn_jet x22c_cnn_hn_all; do
-  pystep 17_research_$arm -m acras.research.run --exp $arm --folds 0,1,2,3,4
-  pystep 18_screen_$arm -m acras.research.stage0 --pair --runs x0_cnn,$arm --split val
+  pystep 17_research_$arm -m acras_v1.research.run --exp $arm --folds 0,1,2,3,4
+  pystep 18_screen_$arm -m acras_v1.research.stage0 --pair --runs x0_cnn,$arm --split val
 done
 echo "$(date '+%H:%M:%S') all done"

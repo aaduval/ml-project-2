@@ -8,7 +8,7 @@ above a threshold, and an alarm that overlaps a propeller pass within 5 km is a 
 
 EPFL CS-433 Machine Learning, project 2 (ML4Science), by Anthonin Duval, Balthazar Bolze and Jaafar Filali, with IAV Sàrl (ACRAS project, with armasuisse).
 
-The report is in [`report/report.tex`](report/report.tex); its appendix describes our use of AI tools. This page explains how the code is organised and how to run it, then lists every
+The report is in [`report/report.tex`](report/report.tex). This page explains how the code is organised and how to run it, then lists every
 result behind the report: what each one shows, how it was made, its main number and its main caveat. Everything was produced by code. The section
 [Reading the results](#reading-the-results) explains them in plain words.
 
@@ -72,6 +72,7 @@ Why distance matters: [how far a propeller is heard](report/figures/v2_audibilit
 | **What worked, what did not**, what we learned, limits | [`report/2_what_worked_what_failed.md`](report/2_what_worked_what_failed.md) |
 | **Every test, one line each**, with its verdict | [`artifacts/all_tests.csv`](artifacts/all_tests.csv) (82 lines, v1 and v2) |
 | Every experiment in detail, with its numbers | [`report/3_all_experiments.md`](report/3_all_experiments.md) |
+| **The trained models**, and how to load them | [`artifacts/models/`](artifacts/models/README.md) |
 | The data, the labels and the preprocessing | [`report/4_data_and_preprocessing.md`](report/4_data_and_preprocessing.md) |
 | Every choice and its reason (R1 to R92) | [`report/5_decisions.md`](report/5_decisions.md) |
 | How to run everything | [`docs/runbook.md`](docs/runbook.md) |
@@ -540,7 +541,6 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 ### 13. Report file
 
 - [`report/report.tex`](report/report.tex) and [`report/literature.bib`](report/literature.bib): the report in the course template: 4 pages at most up to the conclusion, then ethics, references and appendix. Its two figures, [`steps.pdf`](report/figures/steps.pdf) and [`curves.pdf`](report/figures/curves.pdf), are drawn from the tables of `artifacts/tables/v2/` by [`scripts/analysis/report_figures.py`](scripts/analysis/report_figures.py). To compile it, put the folder `report/` on Overleaf.
-- The use of AI tools is described in the appendix of the report.
 
 ## Reading the results
 

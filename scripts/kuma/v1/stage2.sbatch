@@ -45,7 +45,7 @@ step 12_cal_final calibrate-bundle --model-dir models/final
 step 13_cal_final_cnn calibrate-bundle --model-dir models/final_cnn
 step 14_cal_final_baseline calibrate-bundle --model-dir models/final_baseline
 for exp in x0_cnn x0_hgb; do
-  pystep 15_research_$exp -m acras.research.run --exp $exp --folds 0,1,2,3,4
+  pystep 15_research_$exp -m acras_v1.research.run --exp $exp --folds 0,1,2,3,4
 done
 pystep 16_month_breakdown ~/acras/month_breakdown.py
 echo "$(date '+%H:%M:%S') all done"

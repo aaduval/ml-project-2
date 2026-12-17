@@ -2,8 +2,6 @@
 
 Amended 2026-11-26 after an mle-workflow audit (Tasks 8–20); binding rulings R1–R32 (they override this text where they conflict) are in [5_decisions.md](../../report/5_decisions.md).
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A Python package that downloads ACRAS flight/sound/weather data in rolling batches, labels every second "propeller aircraft audible / not / unsure" from ADS-B geometry, trains a gradient-boosting baseline and a small CNN, and evaluates them on continuous days with false alarms per hour — plus a `predict()` entry point for IAV.
 
 **Architecture:** One package `src/acras_v1/`, one module per pipeline stage. Stages talk through files under `data/` (Parquet for tables, NPZ for sound and windows), so any stage can be rerun alone. All tunable numbers live in `src/acras_v1/config.py`. A single CLI (`acras <stage>`) runs each stage.

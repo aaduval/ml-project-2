@@ -31,6 +31,6 @@ test "$(git rev-parse --short HEAD)" = "40503be" || { echo "repo is not at 40503
 "$PY" -c "import torch, sys; ok = torch.cuda.is_available(); print('cuda', ok, torch.__version__); sys.exit(0 if ok else 4)"
 test -d results/research/x0_cnn || { echo "x0_cnn reference missing: run stage 2 first"; exit 3; }
 for s in 1 2 3 4; do
-  pystep 34_x0_cnn_seed$s -m acras.research.run --exp x0_cnn --seed $s --folds 0,1,2,3,4
+  pystep 34_x0_cnn_seed$s -m acras_v1.research.run --exp x0_cnn --seed $s --folds 0,1,2,3,4
 done
 echo "$(date '+%H:%M:%S') all done"
