@@ -55,7 +55,7 @@ station-day (the ×), the trees 37 (51 %).
 
 ![Passages found in each group](report/figures/v2_recall_by_group.png)
 
-Why distance matters: [how far a propeller is heard](report/figures/v2_audibility_vs_distance.png). Every other figure is listed in the [results guide](docs/results_guide.md#figures-and-tables-one-by-one).
+Why distance matters: [how far a propeller is heard](report/figures/v2_audibility_vs_distance.png). Every other figure is listed in the [results guide](report/6_results_guide.md#figures-and-tables-one-by-one).
 
 ## Where to find what
 
@@ -71,7 +71,7 @@ Why distance matters: [how far a propeller is heard](report/figures/v2_audibilit
 | Every choice and its reason | [`report/5_decisions.md`](report/5_decisions.md) |
 | **The trained models**, and how to load them | [`artifacts/models/`](artifacts/models/README.md) |
 | How to run everything, from the download to the detector | [`docs/runbook.md`](docs/runbook.md) |
-| Definitions, and how each table and figure was made | [`docs/results_guide.md`](docs/results_guide.md) |
+| Definitions, and how each table and figure was made | [`report/6_results_guide.md`](report/6_results_guide.md) |
 
 ```
 src/acras_v1/, src/acras_v2/   the code of each approach: data, labels, features, models, evaluation
@@ -80,8 +80,8 @@ scripts/analysis/              analyses and figures, no training
 scripts/kuma/                  jobs of the EPFL GPU cluster
 artifacts/models/              trained weights
 artifacts/tables/              result tables behind every number
-report/                        the record of the experiments, and the figures
-docs/                          runbook and results guide
+report/                        the record of the experiments, the results guide and the figures
+docs/                          runbook
 pyproject.toml, uv.lock, requirements.txt   dependencies, with pinned versions
 ```
 
@@ -146,7 +146,7 @@ uv run acras-v2 download flights --days 2025-11-20 2025-11-21
 uv run acras-v2 download sonic --days 2025-11-21
 ```
 
-The full data take about 13 GB for v1 (`data/`) and 120 GB for v2 (`data/v2/`). [What is left out of git, and why](docs/results_guide.md#not-in-git).
+The full data take about 13 GB for v1 (`data/`) and 120 GB for v2 (`data/v2/`). [What is left out of git, and why](report/6_results_guide.md#not-in-git).
 
 ## External resources
 

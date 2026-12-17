@@ -4,7 +4,7 @@ Everything that was built, trained, measured and decided in this project, with i
 report. Aggregate numbers only. The best of it is on one page, [`1_best_results.md`](1_best_results.md). The choices and their reasons are in the
 [rulings](5_decisions.md) (R1 to R92), the data in
 [`4_data_and_preprocessing.md`](4_data_and_preprocessing.md), what worked, what did not and what is left in [`2_what_worked_what_failed.md`](2_what_worked_what_failed.md), the words in the
-[Terms](../docs/results_guide.md#terms) of the root README.
+[Terms](6_results_guide.md#terms) of the root README.
 
 The project went through **two approaches to the same task**. The first one (package `acras_v1`) reached a ceiling that three attempts could not
 pass. The second one (package `acras_v2`) started again from the raw data after the first of these three attempts had failed, while the two others were carried through. It has
@@ -12,7 +12,7 @@ other labels, other inputs and other training examples, and led to the final mod
 
 **Contents**
 
-- [0. The project in steps](#0-the-project-in-steps): the whole story on one page, and one table on the same days
+- [0. The project in steps](#0-the-project-in-steps): the whole story on one page, and the same days for both approaches
 - **Part 1, first approach:** sections 1 to 9 ([timeline](#1-timeline), [data](#2-data-and-preprocessing), [evaluation](#3-evaluation-protocol),
   [runs](#4-training-runs-and-readouts), [failures](#5-failures-and-changes-made-because-of-them), [false alarms](#6-false-alarm-investigation),
   [What was built for the last trainings of v1](#7-what-was-built-for-the-last-trainings-of-v1), [infrastructure](#8-infrastructure), [open items](#9-open-items))
@@ -51,13 +51,8 @@ The numbers of steps 2 to 7 and those of steps 9 to 12 do not follow the same ru
 26 whole days, 598 passages, one alarm rule, the same seconds for every model. Each day is scored only by networks that did not train on it. Score: mean share of the passages found at
 1, 2, 5, 10 and 20 false alarms per station-day.
 
-| Model | Found at 1 per day | Found at 5 per day | Score | Gain over the step before |
-|---|---|---|---|---|
-| First approach, CNN as delivered | 24% | 57% | 0.533 | |
-| Same network, with the new data, labels, preprocessing and training | 52% | 76% | 0.722 | **+0.188** |
-| New CNN, with its own inputs | 67% | 81% | 0.790 | +0.069 |
-| Four networks at 1 Hz, 30 s mean | 77% | 87% | 0.858 | +0.068 |
-| **Final model** | **83%** | **91%** | **0.891** | +0.033 |
+From the CNN of the first approach to the final model, the score goes 0.533, 0.722, 0.790, 0.858, **0.891**. The table is in [`1_best_results.md`](1_best_results.md#from-v1-to-v2-on-the-same-days), and with
+its intervals in §10.3.4.
 
 ![The same days for everyone](figures/v1_to_v2_steps_same_days.png)
 
@@ -1165,7 +1160,7 @@ read in the code; numbers that come from a record say so.
 
 ### 10.7 Two words for the same thing
 
-From the section [Terms](../docs/results_guide.md#terms) of the root `README.md`. Three words mean different things on the two sides; they come first.
+From the section [Terms](6_results_guide.md#terms) of the root `README.md`. Three words mean different things on the two sides; they come first.
 
 | First approach | Second approach | Careful |
 |---|---|---|
@@ -1304,7 +1299,7 @@ faulty Tannay hours; the first approach's held-out days and their neighbours lef
 left out by the same gap rule). About 580,000 training seconds per fold instead of 58,000. The CNN draws a new fifth of
 the positive seconds at each of its passes. A run that scores slightly different seconds than its parent (another window
 length) is compared with it on the seconds both scored (`simple_models.on_common_seconds`). Curves:
-`artifacts/figures/v2/detection_curves_cnn.png`.
+`report/figures/earlier/v2/detection_curves_cnn.png`.
 
 **From experiment 18 on:** the common alarm rule (`evaluation.COMMON`: alarms at most 5 s apart joined, those
 under 3 s dropped, each counted once; an alarm detects a passage when it touches it, with 10 s of tolerance) and 61
@@ -1391,7 +1386,7 @@ points at most.
 | **LightGBM** | **0.641** | **50%** | **56%** | **66%** | **71%** | **77%** | 5/5 |
 
 
-![Detection curves](../artifacts/figures/v2/detection_curves.png)
+![Detection curves](figures/earlier/v2/detection_curves.png)
 
 ### What the models do
 
@@ -1782,7 +1777,7 @@ One change at a time, aimed at a failure, kept only if the gain is clear. The or
   versions have, the sound is identical; no hour is faulty. 384 extra days remain. Each fold trains on 2 to 11 days fewer than
   before, because of the gap around its new validation days. Same settings as `cnn` and `lightgbm_extra`. Runs:
   `lightgbm_61days` (laptop), `cnn_61days`, `cnn_61days_seed1`, `cnn_61days_seed2` (Kuma, 20 min each). Analysis:
-  `scripts/analysis/v2/reference_weak_points.py`. Curves, one per station: `artifacts/figures/v2/detection_curves_61days.png`.
+  `scripts/analysis/v2/reference_weak_points.py`. Curves, one per station: `report/figures/earlier/v2/detection_curves_61days.png`.
 - **Result** (share of passages detected at 1, 2, 5, 10 and 20 false alarms per station-day; 1,422 passages, 331 pistons):
 
   | Run | 1 | 2 | 5 | 10 | 20 | Score | Sauverny | Tannay |
@@ -2105,7 +2100,7 @@ One change at a time, aimed at a failure, kept only if the gain is clear. The or
   | eleven networks | 11 | 0.860 | 0.874 |
 
   The best one finds 80%, 85%, 89%, 92% and 93% of the passages at 1, 2, 5, 10 and 20 false alarms per station-day; Sauverny
-  0.876, Tannay 0.877. Curves: `artifacts/figures/v2/detection_curves_loop.png`.
+  0.876, Tannay 0.877. Curves: `report/figures/earlier/v2/detection_curves_loop.png`.
 - **Reading:** two families together are worth more than more seeds of one: they do not make the same mistakes. Beyond four networks
   nothing is gained. The 30 s mean still adds 0.014 to 0.023 to every model.
 - **Limits:** the best of about 20 combinations, chosen and scored on the same days, so a little optimistic. The closed test days will say.

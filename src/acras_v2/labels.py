@@ -1,4 +1,4 @@
-"""Frame labels at emission time, from ADS-B flight data (see docs/results_guide.md#terms).
+"""Frame labels at emission time, from ADS-B flight data (see report/6_results_guide.md#terms).
 
 For each station and each second t of a UTC day (the time the station heard the sound), every aircraft is placed
 at its emission time t_e, the solution of t_e = t - r(t_e)/c, found by fixed-point iteration (it converges because

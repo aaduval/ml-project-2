@@ -1,4 +1,4 @@
-"""Evaluation of a detector against the label tables (see docs/results_guide.md#terms, sections "Frame labels" and
+"""Evaluation of a detector against the label tables (see report/6_results_guide.md#terms, sections "Frame labels" and
 "Evaluation").
 
 Detections (station, t, probability) are joined to the label table on (station, t). Frames without a detection row
