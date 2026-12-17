@@ -12,7 +12,7 @@ The report is in [`report/report.tex`](report/report.tex); its appendix describe
 result behind the report: what each one shows, how it was made, its main number and its main caveat. Everything was produced by code. The section
 [Reading the results](#reading-the-results) explains them in plain words.
 
-Contents: [The project in short](#the-project-in-short) · [Where to find what](#where-to-find-what) · [How to start](#how-to-start) ·
+Contents: [The project in short](#the-project-in-short) · [The story in six figures](#the-story-in-six-figures) · [Where to find what](#where-to-find-what) · [How to start](#how-to-start) ·
 [Headline numbers](#headline-numbers) · [Models](#models) · [Terms](#terms) ·
 [Resources for the report](#resources-for-the-report) · [Reading the results](#reading-the-results) ·
 [Not in git](#not-in-git) · [Running the code](#running-the-code)
@@ -29,10 +29,37 @@ We went through two approaches to the same task.
    first approach, trained this new way, already brings half of the final gain. One experiment after the other then led to the **final model**: four networks averaged,
    then a mean over the last 30 s. On 12 whole days kept closed until it was frozen, it scores **0.889** (95 % interval 0.812 to 0.939), against 0.910 on the validation days.
 
-![From the first approach to the final model, on the same days](report/figures/v1_to_v2_steps_same_days.png)
-
 The full story, step by step, is in [section 0 of the experiment record](report/3_all_experiments.md#0-the-project-in-steps); what worked and what did not is in
 [`report/2_what_worked_what_failed.md`](report/2_what_worked_what_failed.md).
+
+## The story in six figures
+
+**1. The first approach works, and the CNN beats the boosted trees.** On 4 held-out days, read once, the CNN finds 59 of the 73 core passes (81 %) at about 14 false alarms per
+station-day (the ×), the trees 37 (51 %).
+
+![First approach on the held-out days](report/figures/v1_detection_curve_held_out_days.png)
+
+**2. Then it reaches a ceiling.** On the validation days (left) one version looks better than the CNN. On the test folds (right) no version is above it.
+
+![Every model of the first approach, validation days and test folds](report/figures/v1_all_models_29_weeks.png)
+
+**3. The second approach starts again from the data.** The same network with the new data, labels, preprocessing and training brings about half of the total gain; new networks bring the rest.
+
+![From the first approach to the final model, on the same days](report/figures/v1_to_v2_steps_same_days.png)
+
+**4. One controlled change after the other leads to the final model**, from 0.722 for the boosted trees to 0.910 on the 61 validation days.
+
+![Detection curves on the validation days](report/figures/v2_detection_curve_validation.png)
+
+**5. The final check on 12 closed days**, scored once with the frozen model: 0.889 (95 % interval 0.812 to 0.939), and 86 % of the passages at 1.6 false alarms per station-day.
+
+![Detection curve on the test days](report/figures/v2_detection_curve_test_days.png)
+
+**6. What is still missed:** pistons, and aircraft that are far away or low above the horizon (validation days).
+
+![Passages found in each group](report/figures/v2_recall_by_group.png)
+
+Why distance matters: [how far a propeller is heard](report/figures/v2_audibility_vs_distance.png). Every other figure is listed in [Resources for the report](#resources-for-the-report).
 
 ## Where to find what
 
@@ -47,7 +74,6 @@ The full story, step by step, is in [section 0 of the experiment record](report/
 | Every experiment in detail, with its numbers | [`report/3_all_experiments.md`](report/3_all_experiments.md) |
 | The data, the labels and the preprocessing | [`report/4_data_and_preprocessing.md`](report/4_data_and_preprocessing.md) |
 | Every choice and its reason (R1 to R92) | [`report/5_decisions.md`](report/5_decisions.md) |
-| The use of AI tools | [`report/6_ai_usage.md`](report/6_ai_usage.md) |
 | How to run everything | [`docs/runbook.md`](docs/runbook.md) |
 | The words | [Terms](#terms), on this page |
 
@@ -59,7 +85,6 @@ report/                    the report and what it is written from
   3_all_experiments.md       part 1: v1, then the two side by side, part 2: v2
   4_data_and_preprocessing.md
   5_decisions.md
-  6_ai_usage.md
   figures/                   v1_*.png, v2_*.png, v1_to_v2_steps_same_days.png
   report.tex                 the report (literature.bib, figures/steps.pdf, figures/curves.pdf)
 artifacts/                 results and trained models
@@ -74,6 +99,7 @@ tests/v1, tests/v2
 scripts/analysis/v1, v2    analyses without training; report_figures.py draws the two figures of the report
 scripts/kuma/v1, v2        jobs of the GPU cluster
 docs/runbook.md            how to run both
+requirements.txt           pinned versions of every library (pyproject.toml and uv.lock hold the same for uv)
 docs/v1_design/            first plans and designs of v1 (working documents)
 ```
 
@@ -95,6 +121,15 @@ cp .env.example .env         # then write your personal ACRAS API key in it; nee
 uv run acras-v1 --help          # first approach
 uv run acras-v2 --help       # second approach
 uv run pytest                # all the tests; `tests/v1` or `tests/v2` for one approach only
+```
+
+Without uv, with Python 3.12 and pip (`requirements.txt` pins every external library):
+
+```bash
+python -m venv .venv         # then activate it
+pip install -r requirements.txt
+pip install --no-deps -e .   # the commands acras-v1 and acras-v2
+pip install pytest           # only to run the tests
 ```
 
 The tables, the figures and the trained models are in git. The data is not: each person downloads it
@@ -502,10 +537,10 @@ The four figures below are older. They were made by `acras-v2 curves` on the lap
 - [`artifacts/tables/v2/compare_approaches/`](artifacts/tables/v2/compare_approaches/): the 26 common days. `steps.csv` (from the first approach to the final model, figure [`v1_to_v2_steps_same_days.png`](report/figures/v1_to_v2_steps_same_days.png)), `common_rule.csv` (common alarm rule), `first_rules.csv` (rules of the first approach), `crossed_test.csv` (the first network on the new data), `groups.csv`, `smoothed.csv`, `hit_rules.csv`, `gate.csv`. Made by [`steps_on_common_days.py`](scripts/analysis/v2/steps_on_common_days.py), [`compare_approaches.py`](scripts/analysis/v2/compare_approaches.py), [`common_rule.py`](scripts/analysis/v2/common_rule.py) and [`crossed_test.py`](scripts/analysis/v2/crossed_test.py) (laptop, no training). Main numbers: 0.533, 0.722, 0.790, 0.858, 0.891. Caveat: validation days of the second approach.
 - The common rule is coded twice: [`src/acras_v1/research/common_rule.py`](src/acras_v1/research/common_rule.py) and `COMMON` in [`src/acras_v2/evaluation.py`](src/acras_v2/evaluation.py). They differ on aircraft between 5 and 10 km (record §10.2 and §10.4): never put a number of one next to a number of the other.
 
-### 13. Report file and use of AI
+### 13. Report file
 
 - [`report/report.tex`](report/report.tex) and [`report/literature.bib`](report/literature.bib): the report in the course template: 4 pages at most up to the conclusion, then ethics, references and appendix. Its two figures, [`steps.pdf`](report/figures/steps.pdf) and [`curves.pdf`](report/figures/curves.pdf), are drawn from the tables of `artifacts/tables/v2/` by [`scripts/analysis/report_figures.py`](scripts/analysis/report_figures.py). To compile it, put the folder `report/` on Overleaf.
-- [`report/6_ai_usage.md`](report/6_ai_usage.md): what was done with AI tools, step by step, with what was checked and what was not. Source for the appendix that the course requires.
+- The use of AI tools is described in the appendix of the report.
 
 ## Reading the results
 
